@@ -32,6 +32,9 @@ pub const TAG_FIT: u16 = 1;
 #[derive(Debug, Default)]
 pub struct Surface {
     pub vertices: Vec<[[f32; 4]; 3]>,
+    /// Shared longitudinal texture on masked ribbons (kind -2). The last
+    /// colour channel on those vertices is V instead of roughness.
+    pub groom: [[f32; 4]; 16],
     #[cfg(target_os = "macos")]
     pub(crate) upload: std::sync::OnceLock<wgpu::Buffer>,
 }

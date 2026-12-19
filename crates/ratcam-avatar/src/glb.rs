@@ -1,4 +1,4 @@
-//! Runtime assets: embedded glTF 2.0 triangle meshes (including opaque hair cards).
+//! Runtime assets: embedded glTF 2.0 triangle meshes (including masked hair cards).
 //! Retain indexed geometry; resolve morph names per mesh, then deform in world space.
 //! Import is opt-in. No filesystem references in a GLB are followed.
 use anyhow::{Context, Result, ensure};
@@ -23,6 +23,7 @@ struct Node {
 struct Part {
     node: usize,
     positions: Vec<Vec3>,
+    groom_normals: Vec<Vec3>,
     indices: Vec<u32>,
     morphs: Vec<(String, f32, Vec<Vec3>)>,
     skin: Option<Skin>,
@@ -37,6 +38,7 @@ struct Skin {
 }
 
 pub struct Material {
+    pub name: Option<String>,
     pub factor: Vec4,
     pub metallic: f32,
     pub roughness: f32,
@@ -63,6 +65,7 @@ pub struct Frame<'a> {
 
 pub struct Mesh<'a> {
     pub positions: Vec<Vec3>,
+    pub groom_normals: Vec<Vec3>,
     pub indices: &'a [u32],
     pub colors: &'a [Vec4],
     pub uv: &'a [Vec2],
@@ -74,7 +77,10 @@ impl Mesh<'_> {
     /// Linear base color at a vertex. GPU clients can instead sample the retained
     /// sRGB texture after interpolating UVs and linear vertex colors.
     pub fn base_color(&self, vertex: usize) -> Vec4 {
-        let mut color = self.material.factor * self.colors[vertex];
+        self.material.factor * self.colors[vertex] * self.texel(self.uv.get(vertex).copied().unwrap_or_default())
+    }
+
+    pub(crate) fn texel(&self, uv: Vec2) -> Vec4 {
         if let Some(image) = self.texture {
             let coord = |u: f32, mode, n| {
                 let t = match mode {
@@ -84,7 +90,6 @@ impl Mesh<'_> {
                 };
                 ((t * n as f32) as u32).min(n - 1)
             };
-            let uv = self.uv[vertex];
             let [s, t] = self.material.wrap;
             let rgba = image
                 .get_pixel(
@@ -101,9 +106,10 @@ impl Mesh<'_> {
                     ((c + 0.055) / 1.055).powf(2.4)
                 };
             }
-            color *= texel;
+            texel
+        } else {
+            Vec4::ONE
         }
-        color
     }
 }
 
@@ -289,6 +295,7 @@ impl Asset {
                     .unwrap_or_else(|| vec![Vec4::ONE; len]);
                 ensure!(color.len() == len, "color count mismatch");
                 let mut material = Material {
+                    name: mat.name().map(str::to_owned),
                     factor: pbr.base_color_factor().into(),
                     metallic: pbr.metallic_factor(),
                     roughness: pbr.roughness_factor(),
@@ -311,8 +318,15 @@ impl Asset {
                         .collect();
                     ensure!(uv.len() == len, "UV count mismatch");
                 }
+                // The groom's authored normals follow the pelt, not each
+                // ribbon's flat face. Other materials use posed topology.
+                let groom_normals = if mat.name() == Some("Groom") && material.cutoff.is_some() {
+                    reader.read_normals().map(|n| n.map(Vec3::from).collect::<Vec<_>>()).unwrap_or_default()
+                } else { Vec::new() };
+                ensure!(groom_normals.is_empty() || groom_normals.len() == len, "normal count mismatch");
                 parts.push(Part {
                     node: index,
+                    groom_normals,
                     positions,
                     indices,
                     morphs,
@@ -351,6 +365,7 @@ impl Asset {
             .iter()
             .map(|part| {
                 let mut positions = part.positions.clone();
+                let mut groom_normals = part.groom_normals.clone();
                 for (name, default, delta) in &part.morphs {
                     let w = pose.weights.get(name).unwrap_or(default).clamp(0., 1.);
                     if w != 0. {
@@ -366,6 +381,18 @@ impl Asset {
                         .iter()
                         .map(|&(i, bind)| world[i] * bind)
                         .collect();
+                    if !groom_normals.is_empty() {
+                        let normals: Vec<_> = palette.iter().map(|m| m.inverse().transpose()).collect();
+                        for (n, (ids, weights)) in groom_normals.iter_mut().zip(&skin.influences) {
+                            let mut sum = Vec3::ZERO;
+                            for j in 0..4 {
+                                if weights[j] > 0. {
+                                    sum += normals[ids[j] as usize].transform_vector3(*n) * weights[j];
+                                }
+                            }
+                            *n = sum.normalize_or_zero();
+                        }
+                    }
                     for (p, (ids, weights)) in positions.iter_mut().zip(&skin.influences) {
                         let mut pos = Vec3::ZERO;
                         for j in 0..4 {
@@ -376,12 +403,17 @@ impl Asset {
                         *p = pos;
                     }
                 } else {
+                    if !groom_normals.is_empty() {
+                        let normal = world[part.node].inverse().transpose();
+                        for n in &mut groom_normals { *n = normal.transform_vector3(*n).normalize_or_zero(); }
+                    }
                     for p in &mut positions {
                         *p = world[part.node].transform_point3(*p);
                     }
                 }
                 Mesh {
                     positions,
+                    groom_normals,
                     indices: &part.indices,
                     colors: &part.color,
                     uv: &part.uv,

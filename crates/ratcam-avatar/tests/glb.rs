@@ -40,10 +40,10 @@ fn fixture() -> Vec<u8> {
         "nodes":[{"name":"prop_r","translation":[0,1,0]}, {"mesh":0,"skin":0,"translation":[10,0,0]},
                  {"name":"head","translation":[1,0,0],"children":[0,3]}, {"mesh":1}],
         "skins":[{"joints":[2],"inverseBindMatrices":4}],
-        "meshes":[{"extras":{"targetNames":["blink"]},"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":2,"WEIGHTS_0":3,"TEXCOORD_0":6,"COLOR_0":7},"indices":1,"targets":[{"POSITION":5}],"material":0}]},
+        "meshes":[{"extras":{"targetNames":["blink"]},"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":2,"WEIGHTS_0":3,"TEXCOORD_0":6,"COLOR_0":7,"NORMAL":5},"indices":1,"targets":[{"POSITION":5}],"material":0}]},
                   {"extras":{"targetNames":["jaw_open"]},"primitives":[{"attributes":{"POSITION":0},"indices":1,"targets":[{"POSITION":5}]}]}],
         "images":[{"bufferView":8,"mimeType":"image/png"}],"textures":[{"source":0}],
-        "materials":[{"doubleSided":true,"pbrMetallicRoughness":{"baseColorFactor":[0.5,1,1,1],"baseColorTexture":{"index":0}}}],
+        "materials":[{"name":"Groom","alphaMode":"MASK","alphaCutoff":0.3,"doubleSided":true,"pbrMetallicRoughness":{"baseColorFactor":[0.5,1,1,1],"baseColorTexture":{"index":0}}}],
         "buffers":[{"byteLength":blob.len()}], "bufferViews":views,
         "accessors":[
             {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},
@@ -79,6 +79,9 @@ fn morph_then_skin_and_attach_in_world_space() {
     assert_eq!(mesh.indices, &[0, 1, 2]);
     assert_eq!(mesh.positions[0], Vec3::ZERO);
     assert!(mesh.material.double_sided);
+    assert_eq!(mesh.material.cutoff, Some(0.3));
+    assert_eq!(mesh.material.name.as_deref(), Some("Groom"));
+    assert_eq!(mesh.groom_normals[0], Vec3::X);
     let color = mesh.base_color(0);
     assert!((color.x - 0.053965).abs() < 1e-5 && color.y == 1. && color.z == 0.);
     pose.weights.insert("blink".into(), 0.5);
@@ -90,6 +93,7 @@ fn morph_then_skin_and_attach_in_world_space() {
     let near = |a: Vec3, b| assert!(a.abs_diff_eq(b, 1e-5), "{a:?} vs {b:?}");
     near(frame.meshes[0].positions[0], Vec3::new(2., -1., 0.));
     near(frame.meshes[1].positions[0], 2. * Vec3::X);
+    near(frame.meshes[0].groom_normals[0], Vec3::Y);
     near(
         frame.sockets["prop_r"].transform_point3(Vec3::ZERO),
         Vec3::ZERO,

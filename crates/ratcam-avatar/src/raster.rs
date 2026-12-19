@@ -200,7 +200,11 @@ pub fn render(scene: &Scene, cam: &Camera, style: &Style, canvas: &mut Canvas) {
             let (Some(a), Some(b), Some(c)) = (pos(0), pos(1), pos(2)) else { continue };
             let normal = Vec4::from(tri[0][1]).truncate();
             let light = 0.33 + 0.72 * normal.dot(key).abs();
-            let base = Vec4::from(tri[0][2]).truncate();
+            let mut base = Vec4::from(tri[0][2]).truncate();
+            if tri[0][1][3] == -2. {
+                // Flat CPU preview samples the middle of the guard hair.
+                base *= Vec4::from(body.groom[8]).truncate();
+            }
             let color = (base.powf(0.5) * light).to_array();
             raster_tri(canvas, a, b, c, color, [tri[0][0][3],tri[1][0][3],tri[2][0][3]]);
         }

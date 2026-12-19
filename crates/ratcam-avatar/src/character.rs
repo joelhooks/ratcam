@@ -171,6 +171,30 @@ impl Character {
         let mut surface = Surface::default();
         surface.vertices.reserve(self.vertex_count);
         for (mesh, colors) in frame.meshes.iter().zip(&self.colors) {
+            if let Some(cutoff) = mesh
+                .material
+                .cutoff
+                .filter(|_| !mesh.groom_normals.is_empty() && mesh.texture.is_some())
+            {
+                // The groom image varies only along V. Preserve the bright
+                // guard-hair band between root and tip, absent at the vertices.
+                surface.groom = std::array::from_fn(|i| {
+                    let c = mesh.texel(glam::Vec2::new(0.5, (i as f32 + 0.5) / 16.));
+                    c.with_w(c.w - cutoff + 0.5).to_array()
+                });
+                for &i in mesh.indices {
+                    let i = i as usize;
+                    let tint = mesh.colors[i] * mesh.material.factor;
+                    surface.vertices.push([
+                        (mesh.positions[i] - self.origin)
+                            .extend(colors[i].w)
+                            .to_array(),
+                        mesh.groom_normals[i].extend(-2.).to_array(),
+                        tint.with_w(mesh.uv[i].y).to_array(),
+                    ]);
+                }
+                continue;
+            }
             // Indexed, area-weighted normals preserve the exporter's split
             // vertices. Never weld neighbouring cards by quantized position.
             let mut normals = vec![Vec3::ZERO; mesh.positions.len()];

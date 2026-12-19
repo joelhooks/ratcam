@@ -197,9 +197,14 @@ impl Engine {
             contact(scene, cam, size),
         ];
         let globals = globals.map(|v| v.to_array());
+        let mut uniforms = [[0.; 4]; 27];
+        uniforms[..11].copy_from_slice(&globals);
+        if let Some(body) = &scene.body {
+            uniforms[11..].copy_from_slice(&body.groom);
+        }
         let ub = self.device.create_buffer_init(&w::util::BufferInitDescriptor {
             label: None,
-            contents: bytemuck::cast_slice(&globals),
+            contents: bytemuck::cast_slice(&uniforms),
             usage: w::BufferUsages::UNIFORM,
         });
         let group = self.device.create_bind_group(&w::BindGroupDescriptor {
