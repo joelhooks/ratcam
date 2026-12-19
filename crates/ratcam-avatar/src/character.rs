@@ -21,6 +21,8 @@ struct Rotation {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Config {
+    #[serde(default)]
+    version: u32,
     meters_per_head_unit: f32,
     #[serde(default)]
     head_fit_pivot: Vec3,
@@ -87,6 +89,19 @@ impl Character {
         self.pose_speaking(preset, p, Default::default(), scene)
     }
 
+    /// Before v4 the visemes are offsets on top of an independent jaw.
+    pub fn speech_weights(&self, p: &Pose, cue: crate::speech::Mouth) -> crate::speech::Mouth {
+        let rig_jaw = (p.jaw_deg / 26.).clamp(0., 1.);
+        if self.config.version >= 4 {
+            cue.articulated(rig_jaw)
+        } else {
+            crate::speech::Mouth {
+                jaw: rig_jaw.max(cue.jaw),
+                ..cue
+            }
+        }
+    }
+
     pub fn pose_speaking(
         &self,
         preset: Option<&str>,
@@ -100,9 +115,10 @@ impl Character {
         };
         let mut pose = glb::Pose::default();
         pose.weights.insert(name.clone(), 1.);
+        let speech = self.speech_weights(p, mouth);
         for (key, weight) in [
             ("blink", p.lid_close),
-            ("jaw_open", (p.jaw_deg / 26.).max(mouth.jaw)),
+            ("jaw_open", speech.jaw),
             ("ear_back", p.ear_flatten),
             ("ear_perk", p.ear_rotate / 35.),
             ("whisker_sweep", p.whisker_sweep + 0.22 * mouth.jaw),
@@ -110,7 +126,7 @@ impl Character {
         ] {
             pose.weights.insert(key.to_owned(), weight.clamp(0., 1.));
         }
-        for (name, weight) in crate::speech::SHAPES.into_iter().zip(mouth.weights) {
+        for (name, weight) in crate::speech::SHAPES.into_iter().zip(speech.weights) {
             if weight > 0. {
                 pose.weights.insert(name.to_owned(), weight);
             }

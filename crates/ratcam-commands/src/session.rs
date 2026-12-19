@@ -201,6 +201,14 @@ impl Session {
         self.speech.as_ref().map(|track| track.at(self.time)).unwrap_or_default()
     }
 
+    /// The actual jaw and six viseme morphs, not the incoming acoustic cue.
+    pub fn mouth_weights(&self) -> ratcam_avatar::speech::Mouth {
+        let cue = self.mouth();
+        self.avatar.as_ref().map_or(cue, |avatar| {
+            avatar.speech_weights(&self.model.rig.pose(self.time), cue)
+        })
+    }
+
     /// A copy with the same model, cameras and library, for offscreen renders.
     pub fn clone_for_render(&self) -> Session {
         let mut s = Session::new(None);

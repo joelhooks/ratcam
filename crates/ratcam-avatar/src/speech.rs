@@ -19,6 +19,24 @@ pub struct Mouth {
 }
 
 impl Mouth {
+    /// The complete sculpts already contain a gape. Share a unit budget
+    /// between them and the independent jaw instead of opening twice.
+    pub(crate) fn articulated(self, rig_jaw: f32) -> Self {
+        let weights = self.weights.map(|w| w.clamp(0., 1.));
+        let energy = weights.iter().sum::<f32>().min(1.);
+        let jaw = rig_jaw.max(self.jaw * (1. - 0.80 * energy)).clamp(0., 1.);
+        // Suppress cross-talk between rounded and spread shapes while
+        // retaining the acoustic envelope (in particular quiet closures).
+        let sharp = weights.map(|w| w * w);
+        // Leave room for rounding when summing all seven f32 channels.
+        let remaining = (1. - jaw - 8. * f32::EPSILON).max(0.);
+        let scale = energy.min(remaining) / sharp.iter().sum::<f32>().max(1e-6);
+        Self {
+            jaw,
+            weights: sharp.map(|w| w * scale),
+        }
+    }
+
     fn mix(self, b: Self, t: f32) -> Self {
         Self {
             jaw: self.jaw + t * (b.jaw - self.jaw),
@@ -168,6 +186,36 @@ fn features(window: &[f32], rate: f32) -> (f32, [f32; 6]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn complete_sculpts_do_not_stack_two_gapes() {
+        let cue = Mouth {
+            jaw: 1.,
+            weights: [0.7, 0.3, 0., 0., 0., 0.],
+        };
+        for manual in [0., 0.4, 0.9, 1.] {
+            let mixed = cue.articulated(manual);
+            assert!(mixed.jaw >= manual);
+            let total = mixed.jaw + mixed.weights.iter().sum::<f32>();
+            assert!((0.99999..=1.).contains(&total));
+        }
+        let noisy = Mouth {
+            jaw: 1.,
+            weights: [0.15, 0.18, 0.23, 0.2, 0.12, 0.15],
+        };
+        for i in 0..=1000 {
+            let mixed = noisy.articulated(i as f32 / 1000.);
+            assert!(mixed.jaw + mixed.weights.iter().sum::<f32>() <= 1.);
+        }
+        let closed = Mouth {
+            jaw: 0.,
+            weights: [0., 0., 0., 0.5, 0., 0.],
+        }
+        .articulated(0.);
+        assert_eq!(closed.weights[3], 0.5);
+        assert_eq!(closed.jaw, 0.);
+        assert_eq!(Mouth::default().articulated(0.75).jaw, 0.75);
+    }
 
     #[test]
     fn vowel_peak_and_pause_stay_on_their_sample_clock() {

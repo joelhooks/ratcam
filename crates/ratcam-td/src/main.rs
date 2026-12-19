@@ -213,7 +213,7 @@ fn capture_program() {
         s.session.tick((now - last).as_secs_f64());
         last = now;
         s.render_if_dirty();
-        cues.push((s.session.time, s.session.mouth()));
+        cues.push((s.session.time, s.session.mouth_weights()));
         let frame = s.program.rgba();
         assert_eq!(frame.len(),512*288*4);
         out.write_all(&frame).unwrap();
@@ -225,12 +225,13 @@ fn capture_program() {
     if let Some(path) = std::env::var_os("RATCAM_MOUTH_TRACE") {
         let mut log = std::fs::File::create_new(path).unwrap();
         for (time, cue) in &cues {
-            writeln!(log, "{time:.6} {:.5} {}",
-                     cue.jaw, cue.weights.map(|w| format!("{w:.5}")).join(" ")).unwrap();
+            writeln!(log, "{time:.6} {:.8} {}",
+                     cue.jaw, cue.weights.map(|w| format!("{w:.8}")).join(" ")).unwrap();
         }
     }
     if std::env::var_os("RATCAM_SPEECH_WAV").is_some() {
-        assert!(cues.iter().any(|(_, m)| m.jaw > 0.5), "no audible speech");
+        assert!(cues.iter().any(|(_, m)| m.jaw > 0.5 || m.weights.iter().any(|&w| w > 0.5)),
+                "no audible speech");
     }
 }
 
