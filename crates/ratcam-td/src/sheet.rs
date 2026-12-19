@@ -96,7 +96,7 @@ pub fn view(s: &State) -> El {
             .items_center()
             .justify_between()
             .child(t("SHITRAT_FACIAL_RIG // RATCAM TD · REALTIME 3D AVATAR", 20.0, 700.0, FG))
-            .child(t(format!("rig + raster {:.1} ms · {} tris · cpu raster", s.hud.render_ms, tris), 14.0, 500.0, GOLD)),
+            .child(t(format!("rig + raster {:.1} ms · {} tris · {}", s.hud.render_ms, tris, ratcam_avatar::raster::backend()), 14.0, 500.0, GOLD)),
     );
     for (sh, px) in &s.sheet {
         let Some((x, y, w, h)) = frame(sh.id) else { continue };

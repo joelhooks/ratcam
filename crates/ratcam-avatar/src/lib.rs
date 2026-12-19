@@ -5,7 +5,7 @@
 //! * [`emotion`]: the valence × arousal blend space and expression presets.
 //! * [`rat`]: a procedural low-poly rat head built from a pose, plus its attachment sockets.
 //! * [`fits`]: the composable wardrobe: items as data (RON), slots, conflicts, outfits.
-//! * [`raster`]: a small CPU rasterizer that draws a [`mesh::Scene`] into RGBA for the
+//! * [`raster`]: a Metal viewport with a CPU fallback that draws a [`mesh::Scene`] into RGBA for the
 //!   editor's viewports and headless proofs.
 
 pub mod emotion;

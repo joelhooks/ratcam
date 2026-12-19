@@ -4,7 +4,7 @@
 //! command on the session; agents call the same commands over the control socket
 //! (`ratcam_commands::control`) and their calls show live here, in the agent-activity strip.
 //!
-//! Viewports render on the CPU (`ratcam_avatar::raster`) into Rune `Pixels`.
+//! Viewports render on Metal or CPU (`ratcam_avatar::raster`) into Rune `Pixels`.
 //! Headless proofs: `ratcam-td --snap out.png --scene throne --size 1440x900 --scale 2`.
 //! `RATCAM_BATCH=file.json` applies a command batch at start (used by `ratcam eval --editor-png`).
 

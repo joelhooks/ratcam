@@ -1,7 +1,16 @@
-//! A small CPU rasterizer: flat-shaded triangles with a depth buffer, depth-tested and
-//! overlay lines, optional wireframe and a ground grid. It's the viewport renderer for v0;
-//! the editor shows its RGBA through Rune `Pixels`. A wgpu pass can replace it later
-//! without changing the scene format.
+//! Shared RGBA viewport for interactive and headless clients. Prefer Metal on macOS;
+//! keep the software path for other hosts, oversized targets and unavailable adapters.
+
+#[cfg(target_os = "macos")]
+mod metal;
+
+pub fn backend() -> &'static str {
+    #[cfg(target_os = "macos")]
+    if metal::active() {
+        return "wgpu · Metal";
+    }
+    "cpu raster"
+}
 
 use crate::mesh::{Rgb, Scene};
 use glam::{Mat4, Vec3, Vec4};
@@ -142,6 +151,10 @@ const FILL: Vec3 = Vec3::new(-0.7, 0.1, 0.4);
 
 /// Render `scene` from `cam` into `canvas`.
 pub fn render(scene: &Scene, cam: &Camera, style: &Style, canvas: &mut Canvas) {
+    #[cfg(target_os = "macos")]
+    if metal::draw(scene, cam, style, canvas) {
+        return;
+    }
     canvas.clear(style);
     let (w, h) = (canvas.w as f32, canvas.h as f32);
     let vp = cam.view_proj(w / h);

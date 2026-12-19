@@ -1815,11 +1815,14 @@ name = "ratcam-avatar"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bytemuck",
+ "futures-lite",
  "glam",
  "png",
  "ron",
  "schemars",
  "serde",
+ "wgpu",
 ]
 
 [[package]]
