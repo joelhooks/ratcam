@@ -94,6 +94,9 @@ pub struct Activity {
     pub command: String,
     pub ok: bool,
     pub ms: f64,
+    /// Set only on the call that created a history entry (not its coalesced edits).
+    #[serde(skip)]
+    pub undo_point: bool,
     /// The error, or a short form of the params.
     pub note: String,
 }
@@ -201,6 +204,7 @@ impl Session {
         if cmd.effect != Effect::Read {
             self.dirty = true;
         }
+        let mut undo_point = false;
         if r.is_ok() && cmd.undoable && self.batch_depth == 0 && self.model != before {
             let now = self.clock.elapsed().as_secs_f64();
             let merge = match (&opts.coalesce, &self.last_coalesce) {
@@ -208,6 +212,7 @@ impl Session {
                 _ => false,
             };
             if !merge {
+                undo_point = true;
                 self.undo.push(before);
                 if self.undo.len() > 500 {
                     self.undo.remove(0);
@@ -220,6 +225,7 @@ impl Session {
             self.seq += 1;
             self.activity.push_front(Activity {
                 seq: self.seq,
+                undo_point,
                 source: if self.batch_depth > 0 && source != Source::Performance { Source::Batch } else { source },
                 command: name.to_string(),
                 ok: r.is_ok(),

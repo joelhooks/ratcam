@@ -2,6 +2,8 @@
 //! performance HUD, the wardrobe and the agent-activity strip. Handlers only call commands
 //! (`State::act`); they never mutate the session directly.
 
+mod desk;
+pub(crate) use desk::last_round;
 use crate::{State, WIN};
 use ratcam_avatar::emotion::{self, PRESETS};
 use ratcam_avatar::fits;
@@ -40,19 +42,20 @@ fn rgbc(c: [f32; 3]) -> Color {
 const GAP: f32 = 6.0;
 const PAD: f32 = 6.0;
 const TOP_H: f32 = 32.0;
-const VIEW_H: f32 = 548.0;
-const BOARD_H: f32 = WIN.1 - TOP_H - VIEW_H - PAD * 2.0 - GAP * 2.0;
-const PERSP_W: f32 = 500.0;
-const RIGHT_W: f32 = 364.0;
-const LEFT_W: f32 = WIN.0 - RIGHT_W - PAD * 2.0 - GAP;
-const ORTHO_W: f32 = LEFT_W - PERSP_W - GAP;
+const BODY_H: f32 = WIN.1 - TOP_H - PAD * 2.0;
+const BOARD_H: f32 = 308.0;
+const LEFT_W: f32 = 364.0;
+const RIGHT_W: f32 = 524.0;
+const PERSP_W: f32 = WIN.0 - LEFT_W - RIGHT_W - PAD * 2.0 - 2.0 * GAP;
+const ORTHO_H: f32 = 180.0;
+const PROGRAM_H: f32 = 186.0;
+const VIEW_H: f32 = BODY_H - ORTHO_H - PROGRAM_H - 2.0 * GAP;
 const TITLE_H: f32 = 22.0;
 
 /// Viewport image sizes (points), in session view order: persp, front, side, top.
 pub fn view_sizes() -> [[f32; 2]; 4] {
-    let small_h = (VIEW_H - GAP) / 2.0 - TITLE_H;
-    let half_w = (ORTHO_W - GAP) / 2.0;
-    [[PERSP_W, VIEW_H - TITLE_H], [ORTHO_W, small_h], [half_w, small_h], [half_w, small_h]]
+    let small = [(PERSP_W - 2.0 * GAP) / 3.0, ORTHO_H - TITLE_H];
+    [[PERSP_W, VIEW_H - TITLE_H], small, small, small]
 }
 
 fn kind_name(k: ViewKind) -> &'static str {
@@ -112,7 +115,7 @@ fn viewport(s: &State, i: usize) -> El {
         });
     let hint = match kind {
         ViewKind::Persp => "drag: orbit · double-click: reset",
-        _ => "drag: pan · double-click: reset",
+        _ => "",
     };
     let title = row()
         .w(size[0])
@@ -153,7 +156,8 @@ pub(crate) fn slider(c: Ctl, s: &State, w: f32) -> El {
     let (lo, hi) = c.range();
     let v = c.get(&s.session.model.rig);
     let f = ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
-    let tw = w - 96.0 - 36.0;
+    let label_w = if w < 195. { 86. } else { 96. };
+    let tw = w - label_w - 36.0;
     let zero = ((0.0 - lo) / (hi - lo)).clamp(0.0, 1.0);
     let (a, b) = if f < zero { (f, zero) } else { (zero, f) };
     let track = el()
@@ -174,7 +178,7 @@ pub(crate) fn slider(c: Ctl, s: &State, w: f32) -> El {
         .w(w)
         .h(24.0)
         .items_center()
-        .child(t(c.label(), 10.0, 600.0, MUTED).w(96.0))
+        .child(t(c.label(), 9.5, 600.0, MUTED).w(label_w).truncate())
         .child(track)
         .child(t(format!("{v:+.2}"), 10.0, 500.0, FG).w(36.0).px(4.0).py(0.0))
 }
@@ -202,31 +206,23 @@ pub(crate) fn pad(key: &'static str, size: f32, xy: (f32, f32), set: fn(f32, f32
 
 fn board(s: &State, w: f32) -> El {
     let rig = s.session.model.rig;
-    let joy = col()
-        .w(132.0)
-        .gap(4.0)
-        .items_center()
-        .child(t("GAZE YAW / PITCH", 10.0, 700.0, MUTED))
-        .child(pad("joy-gaze", 100.0, (rig.gaze_yaw / 40.0, rig.gaze_pitch / 35.0), |x, y| json!({"gaze_yaw": x * 40.0, "gaze_pitch": y * 35.0}), GREEN))
-        .child(t("HEAD YAW / PITCH", 10.0, 700.0, MUTED))
-        .child(pad("joy-head", 100.0, (rig.head_yaw / 35.0, rig.head_pitch / 25.0), |x, y| json!({"head_yaw": x * 35.0, "head_pitch": y * 25.0}), GOLD));
-    let cw = (w - 132.0 - 24.0) / 2.0;
-    let mut c1 = col().w(cw).gap(2.0);
-    let mut c2 = col().w(cw).gap(2.0);
-    for (i, c) in Ctl::BOARD.iter().enumerate() {
-        if i < 7 { c1 = c1.child(slider(*c, s, cw)) } else { c2 = c2.child(slider(*c, s, cw)) }
-    }
-    c2 = c2.child(
-        row().gap(6.0).px(0.0).py(6.0)
+    let joy = row().w(w-16.).justify_between().items_center()
+        .child(col().items_center().gap(2.).child(t("GAZE YAW / PITCH", 10., 600., MUTED))
+            .child(pad("joy-gaze", 68., (rig.gaze_yaw / 40., rig.gaze_pitch / 35.), |x,y| json!({"gaze_yaw":x*40.,"gaze_pitch":y*35.}), GREEN)))
+        .child(col().items_center().gap(2.).child(t("HEAD YAW / PITCH", 10., 600., MUTED))
+            .child(pad("joy-head", 68., (rig.head_yaw / 35., rig.head_pitch / 25.), |x,y| json!({"head_yaw":x*35.,"head_pitch":y*25.}), GOLD)))
+        .child(col().gap(6.)
             .child(toggle("AUTO BLINK", rig.auto_blink, |s| {
-                let b = !s.session.model.rig.auto_blink;
-                s.act("rig.set", json!({"auto_blink": b}), None);
+                s.act("rig.set", json!({"auto_blink": !s.session.model.rig.auto_blink}), None);
             }))
-            .child(button("reset-rig".into(), "RESET RIG", false, 84.0, |s| {
-                s.act("rig.reset", json!({}), None);
-            })),
-    );
-    panel("FACIAL CONTROL BOARD", w, BOARD_H, row().padding(8.0).gap(8.0).child(joy).child(c1).child(c2))
+            .child(button("reset-rig".into(), "RESET RIG", false, 84., |s| { s.act("rig.reset", json!({}), None); })));
+    let cw = (w - 24.) / 2.;
+    let mut c1 = col().w(cw);
+    let mut c2 = col().w(cw);
+    for (i,c) in Ctl::BOARD.iter().enumerate() {
+        if i < 7 { c1 = c1.child(slider(*c,s,cw)) } else { c2 = c2.child(slider(*c,s,cw)) }
+    }
+    panel("FACIAL CONTROL BOARD", w, BOARD_H, col().padding(8.).gap(8.).child(joy).child(row().gap(8.).child(c1).child(c2)))
 }
 
 pub(crate) fn blend_space(s: &State, w: f32, h: f32) -> El {
@@ -259,64 +255,73 @@ pub(crate) fn blend_space(s: &State, w: f32, h: f32) -> El {
         .gap(4.0)
         .items_center()
         .child(field)
-        .child(t(format!("valence {v:+.2}  ·  arousal {a:+.2}"), 10.0, 500.0, MUTED));
+        .child(t(format!("V {v:+.2}  ·  A {a:+.2}"), 10.0, 500.0, MUTED));
     panel("EMOTION BLEND SPACE", w, h, body)
 }
 
-fn presets_hud(s: &State, w: f32) -> El {
-    let mut list = col().gap(3.0).px(8.0).py(6.0);
-    for (i, p) in PRESETS.iter().enumerate() {
+fn presets_hud(s: &State, h: f32) -> El {
+    let w = RIGHT_W - 178. - GAP;
+    let mut list = row().w(w - 16.).flex_wrap().gap(5.);
+    for p in &PRESETS {
         let id = p.id;
-        let _ = i;
-        list = list.child(button(format!("preset-{id}"), p.label, s.session.model.preset.as_deref() == Some(id), w - 16.0, move |s| {
+        list = list.child(button(format!("preset-{id}"), p.label, s.session.model.preset.as_deref() == Some(id), 0., move |s| {
             s.act("expression.apply", json!({"preset": id}), None);
-        }));
+        }).w_fit());
     }
-    let h = &s.hud;
-    let line = |k: &str, v: String| row().w(w - 16.0).justify_between().child(t(k, 10.0, 600.0, MUTED)).child(t(v, 10.0, 600.0, FG));
-    let hud = col()
-        .px(8.0).py(2.0)
-        .gap(2.0)
-        .child(t("PERFORMANCE HUD", 10.0, 700.0, GOLD))
-        .child(line("FPS", format!("{:.1}", h.fps)))
-        .child(line("FRAME", format!("{:.2} ms", h.frame_ms)))
-        .child(line("RIG + RASTER (4 views)", format!("{:.2} ms", h.render_ms)))
-        .child(line("TRIS / PIXELS", format!("{} / {:.2} MP", h.tris, h.megapixels)));
-    panel("EXPRESSION PRESETS", w, BOARD_H, col().child(list).child(hud))
+    let hud = &s.hud;
+    let line = |k: &str, v: String| row().w(162.).justify_between().child(t(k, 10., 600., MUTED)).child(t(v, 11., 600., FG));
+    let mut stats = col().padding(8.).gap(7.)
+        .child(line("RASTER", ratcam_avatar::raster::backend().into()))
+        .child(line("TRIANGLES", hud.tris.to_string()))
+        .child(line("4 VIEWS", format!("{:.2} MP", hud.megapixels)));
+    if s.session.display.playing && hud.fps > 0. {
+        stats = stats.child(line("FPS", format!("{:.1}", hud.fps)))
+            .child(line("FRAME",format!("{:.2} ms",hud.frame_ms)))
+            .child(line("RIG + RASTER",format!("{:.2} ms",hud.render_ms)));
+    } else {
+        stats = stats.child(line("PLAYBACK", if s.session.display.playing {"Starting"} else {"Paused"}.into()));
+    }
+    row().gap(GAP)
+        .child(panel("EXPRESSION PRESETS", w, h, col().padding(8.).child(list)))
+        .child(panel("PERFORMANCE HUD", 178., h, stats))
 }
 
-fn activity(s: &State, w: f32) -> El {
-    let mut c = col().w(w).gap(2.0).child(
-        row().w(w).justify_between().child(t("AGENT ACTIVITY", 10.0, 700.0, AGENT)).child(t(s.socket.clone(), 9.0, 500.0, MUTED).truncate_middle().max_w(w - 110.0)),
-    );
-    for a in s.session.activity.iter().take(9) {
-        let (tag, col_) = match a.source {
-            Source::Ui => ("ui", MUTED),
-            Source::Socket => ("agent", AGENT),
-            Source::Cli => ("cli", AGENT),
-            Source::Batch => ("batch", AGENT),
-            Source::Performance => ("perf", GOLD),
-        };
-        c = c.child(
-            row()
-                .w(w)
-                .gap(6.0)
-                .items_center()
-                .child(t(tag, 9.0, 700.0, col_).w(34.0))
-                .child(t(a.command.clone(), 9.5, 600.0, if a.ok { FG } else { RED }).w(104.0).truncate())
-                .child(t(a.note.clone(), 9.0, 400.0, MUTED).w(w - 150.0).truncate()),
-        );
+fn program(s: &State) -> El {
+    let w = PERSP_W - 288.;
+    let time = s.session.time;
+    let start = (time / 10.).floor() * 10.;
+    let mut scrub = el().key("time-rail").size(w,24.).fill(TRACK).radius(3.);
+    for i in 1..20 {
+        scrub = scrub.child(el().absolute(w * i as f32 / 20., 0.).size(1., if i%2==0 {12.} else {6.}).fill(EDGE));
     }
-    c
+    scrub = scrub.child(el().absolute((time-start) as f32 * w / 10.,0.).size(2.,24.).fill(GOLD))
+        .on_drag(move |s: &mut State, d: &mut Drag, _: &mut Tx| {
+            s.act("time.set",json!({"t":start + 10. * (d.x / d.w).clamp(0.,0.9999) as f64}),None);
+        });
+    let playing = s.session.display.playing;
+    let transport = col().w(w).gap(9.)
+        .child(row().w(w).justify_between().child(t("WEBCAM",11.,700.,FG)).child(t("PREVIEW",10.,700.,ACCENT)))
+        .child(t("512 × 288   /   clean feed",11.,500.,MUTED))
+        .child(row().gap(6.).items_center()
+            .child(button("seek-zero".into(), "RESET", false, 56., |s| { s.act("time.set",json!({"t":0}),None); }))
+            .child(button("play".into(), if playing {"PAUSE"} else {"PLAY"}, playing, 56., |s| {
+                s.act("display.set",json!({"playing":!s.session.display.playing}),None);
+            }))
+            .child(t(format!("{time:.2} s"),12.,600.,FG)))
+        .child(scrub)
+        .child(row().w(w).justify_between().child(t(format!("{start:.0}s"),10.,500.,MUTED)).child(t(format!("{:.0}s",start+10.),10.,500.,MUTED)));
+    panel("PROGRAM OUTPUT   /   LOCAL PREVIEW", PERSP_W, PROGRAM_H,
+          row().padding(9.).gap(12.).child(el().size(256.,144.).pixels(&s.program)).child(transport))
 }
 
 fn wardrobe(s: &State) -> El {
     let w = RIGHT_W;
     let iw = w - 16.0;
+    let cell = (iw - 6.) / 2.;
     let wd = &s.session.model.wardrobe;
     let lib = &s.session.lib;
     let mut body = col().padding(8.0).gap(4.0);
-    body = body.child(t("OUTFITS", 10.0, 700.0, GOLD));
+
     let mut orow = row().gap(4.0).flex_wrap();
     for o in &lib.outfits {
         let name = o.name.clone();
@@ -325,8 +330,7 @@ fn wardrobe(s: &State) -> El {
             s.act("outfit.load", json!({"name": name}), None);
         }).w_fit());
     }
-    body = body.child(orow);
-    body = body.child(
+    body = body.child(row().w(iw).justify_between().child(orow).child(
         row().gap(4.0)
             .child(button("fit-random".into(), "RANDOMISE", false, 0.0, |s| {
                 s.seed = s.seed.wrapping_add(1);
@@ -341,9 +345,10 @@ fn wardrobe(s: &State) -> El {
             .child(button("fit-clear".into(), "CLEAR", false, 0.0, |s| {
                 s.act("fit.clear", json!({}), None);
             }).w_fit()),
-    );
-    for (group, ids) in fits::slot_groups(lib) {
-        body = body.child(t(group.to_uppercase(), 10.0, 700.0, GOLD).py(1.0));
+    ));
+    let mut grid = row().w(iw).gap(5.).flex_wrap();
+    for (_group, ids) in fits::slot_groups(lib) {
+
         for id in ids {
             let item = &lib.items[&id];
             let worn = wd.variant_of(&id);
@@ -355,12 +360,14 @@ fn wardrobe(s: &State) -> El {
             let is_worn = worn.is_some();
             let name_el = row()
                 .key(format!("item-{id}"))
-                .w(iw - 120.0)
-                .h(20.0)
+                .w(cell - 122.0)
+                .h(30.0)
                 .gap(6.0)
                 .items_center()
                 .child(el().size(12.0, 12.0).radius(2.0).fill(swatch).border(1.0, if is_worn { FG } else { EDGE }))
-                .child(t(&item.name, 11.0, if is_worn { 700.0 } else { 500.0 }, if is_worn { FG } else { hex(0xaab2bb) }))
+                .child(col()
+                    .child(t(&item.name, 11., 600., if is_worn { FG } else { hex(0xaab2bb) }).w(cell-144.).truncate())
+                    .child(t(item.socket.name(), 9.,500., if is_worn {ACCENT} else {MUTED})))
                 .on_press(move |s: &mut State| {
                     let cmd = if is_worn { "fit.unequip" } else { "fit.equip" };
                     if s.act(cmd, json!({"id": id_t}), None).is_some() && !s.status.starts_with("swapped") {
@@ -370,7 +377,7 @@ fn wardrobe(s: &State) -> El {
             let vlabel = var.map(|v| v.id.clone()).unwrap_or_default();
             let vbtn = el()
                 .key(format!("var-{id}"))
-                .w(78.0)
+                .w(66.0)
                 .h(18.0)
                 .radius(3.0)
                 .px(4.0)
@@ -393,16 +400,16 @@ fn wardrobe(s: &State) -> El {
                 .on_press(move |s: &mut State| {
                     s.act("fit.lock", json!({"id": id_l, "locked": !locked}), None);
                 });
-            body = body.child(row().w(iw).gap(4.0).items_center().child(name_el).child(vbtn).child(lbtn));
+            grid = grid.child(row().size(cell,34.).px(5.).gap(4.).items_center()
+                .radius(4.).fill(if is_worn {hex(0x24384c)} else {TRACK})
+                .border(1.,if is_worn {ACCENT} else {EDGE}).child(name_el).child(vbtn).child(lbtn));
         }
     }
+    body = body.child(col().key("items").size(iw,232.).scroll(rune::ScrollSpec {stick_bottom:false}).child(grid));
     let bad = ["conflict", "requires", "locked", "not_found", "invalid", "io:", "failed", "unknown"];
     let status_c = if bad.iter().any(|b| s.status.contains(b)) { RED } else { MUTED };
     body = body.child(t(s.status.clone(), 10.0, 500.0, status_c).w(iw).wrap().max_lines(2).py(4.0));
-    if s.session.display.activity {
-        body = body.child(el().w(iw).h(1.0).fill(EDGE)).child(activity(s, iw));
-    }
-    panel("WARDROBE · FITS LIBRARY", w, WIN.1 - TOP_H - PAD * 2.0 - GAP, body)
+    panel("WARDROBE · FITS LIBRARY", w, 338., body)
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -422,21 +429,18 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .gap(8.0)
         .items_center()
         .child(t("RATCAM TD", 13.0, 800.0, GOLD))
-        .child(t(format!("{} · {} commands · agent-first", s.session.model.character.as_deref().unwrap_or("SHITRAT_RIG_V0.1"), ratcam_commands::catalogue::catalogue().len()), 11.0, 500.0, MUTED).grow(1.0))
+        .child(t(format!("{}   /   {} commands", s.session.model.character.as_deref().unwrap_or("SHITRAT_RIG_V0.1"), ratcam_commands::catalogue::catalogue().len()), 11.0, 500.0, MUTED).grow(1.0))
         .child(button("undo".into(), &format!("UNDO {u}"), false, 0.0, |s| { s.act("history.undo", json!({}), None); }).w_fit())
         .child(button("redo".into(), &format!("REDO {r}"), false, 0.0, |s| { s.act("history.redo", json!({}), None); }).w_fit())
         .child(toggle("LIVE", d.playing, |s| { let v = !s.session.display.playing; s.act("display.set", json!({"playing": v}), None); }))
         .child(toggle("WIRE", d.wire, |s| { let v = !s.session.display.wire; s.act("display.set", json!({"wire": v}), None); }))
         .child(toggle("GIZMOS", d.gizmos, |s| { let v = !s.session.display.gizmos; s.act("display.set", json!({"gizmos": v}), None); }))
         .child(toggle("AGENT", d.activity, |s| { let v = !s.session.display.activity; s.act("display.set", json!({"activity": v}), None); }));
-    let small = row().gap(GAP).child(viewport(s, 2)).child(viewport(s, 3));
-    let views = row().gap(GAP).child(viewport(s, 0)).child(col().gap(GAP).child(viewport(s, 1)).child(small));
-    let bw = LEFT_W - 2.0 * GAP;
-    let board_w = (bw * 0.52).floor();
-    let blend_w = (bw * 0.23).floor();
-    let preset_w = bw - board_w - blend_w;
-    let bottom = row().gap(GAP).child(board(s, board_w)).child(blend_space(s, blend_w, BOARD_H)).child(presets_hud(s, preset_w));
-    let left = col().w(LEFT_W).gap(GAP).child(views).child(bottom);
-    let body = row().padding(PAD).gap(GAP).child(left).child(wardrobe(s));
+    let orthos = row().gap(GAP).child(viewport(s,1)).child(viewport(s,2)).child(viewport(s,3));
+    let center = col().w(PERSP_W).gap(GAP).child(viewport(s,0)).child(orthos).child(program(s));
+    let face = row().gap(GAP).child(board(s,RIGHT_W - 174. - GAP)).child(blend_space(s,174.,BOARD_H));
+    let right = col().w(RIGHT_W).gap(GAP).child(wardrobe(s)).child(face)
+        .child(presets_hud(s,BODY_H - BOARD_H - 338. - 2.*GAP));
+    let body = row().padding(PAD).gap(GAP).child(desk::column(s)).child(center).child(right);
     col().size(WIN.0, WIN.1).fill(BG).child(top).child(body)
 }

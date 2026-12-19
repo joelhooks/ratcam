@@ -45,6 +45,9 @@ pub struct State {
     pub sheet: Vec<(ratcam_commands::render::Shot, Pixels)>,
     pub session: Session,
     pub px: [Pixels; 4],
+    pub program: Pixels,
+    pub query: rune::TextEdit,
+    pub council: Option<Value>,
     pub hud: Hud,
     pub status: String,
     pub socket: String,
@@ -92,6 +95,12 @@ impl State {
             px += w * h;
             self.px[i].set(w as u32, h as u32, rgba);
         }
+        // Clean camera feed: the current expression, not the suite's webcam preset.
+        let mut camera = render::shot("webcam").expect("webcam camera");
+        camera.preset = None;
+        camera.eye_contact = false;
+        let (_, _, rgba) = render::render_shot(&self.session, camera, 512, 288, PX_SCALE);
+        self.program.set(512, 288, rgba);
         self.hud.render_ms = start.elapsed().as_secs_f64() * 1000.0;
         self.hud.megapixels = px as f64 / 1e6;
         self.hud.tris = ratcam_commands::catalogue::inspect(&self.session, None).triangles;
@@ -104,16 +113,16 @@ fn init() -> State {
     for (i, v) in ui::view_sizes().iter().enumerate() {
         session.views[i].size = *v;
     }
-    let lib_note = match &session.lib_dir {
-        Some(d) => format!("{} items, {} outfits from {}", session.lib.items.len(), session.lib.outfits.len(), d.display()),
-        None => format!("{} built-in items", session.lib.items.len()),
-    };
+    let lib_note = format!("{} items  ·  {} outfits", session.lib.items.len(), session.lib.outfits.len());
     let (tx, rx) = mpsc::channel();
     let mut s = State {
         layout: Layout::Editor,
         sheet: Vec::new(),
         session,
         px: std::array::from_fn(|_| Pixels::new()),
+        program: Pixels::new(),
+        query: rune::TextEdit::new(""),
+        council: ui::last_round(),
         hud: Hud { fps: 0.0, frame_ms: 0.0, render_ms: 0.0, tris: 0, megapixels: 0.0 },
         status: lib_note,
         socket: "socket: off (headless)".into(),

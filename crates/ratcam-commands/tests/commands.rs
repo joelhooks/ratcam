@@ -44,12 +44,15 @@ fn batch_is_atomic_and_one_undo_step() {
     .unwrap_err();
     assert!(e.message.contains("command 1"));
     assert_eq!(s.model, before, "rolled back");
+    assert!(!s.activity.iter().any(|a| a.undo_point));
     call(&mut s, "batch", json!({"commands": [
         {"command": "rig.set", "params": {"jaw_open": 1.0}},
         {"command": "outfit.load", "params": {"name": "Dapper"}}
     ]}))
     .unwrap();
     assert_eq!(s.undo.len(), 1);
+    assert!(s.activity[0].undo_point);
+    assert_eq!(s.activity.iter().filter(|a| a.undo_point).count(), 1);
     call(&mut s, "history.undo", json!({})).unwrap();
     assert_eq!(s.model, before);
     call(&mut s, "history.redo", json!({})).unwrap();
@@ -63,6 +66,7 @@ fn ui_drags_coalesce_into_one_undo_step() {
         s.call(Source::Ui, "rig.set", json!({"lids": i as f32 / 20.0}), &CallOpts { coalesce: Some("slider-lids".into()) }).unwrap();
     }
     assert_eq!(s.undo.len(), 1);
+    assert_eq!(s.activity.iter().filter(|a| a.undo_point).count(), 1);
 }
 
 #[test]
