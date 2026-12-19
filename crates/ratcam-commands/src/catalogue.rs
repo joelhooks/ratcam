@@ -519,6 +519,37 @@ pub struct DisplayParams {
     pub playing: Option<bool>,
 }
 
+/// A voice level for the live jaw. Give `level` (0..1) or `db` (dBFS; -50..-12 maps to 0..1).
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceParams {
+    pub level: Option<f32>,
+    pub db: Option<f32>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct VoiceResult {
+    pub level: f32,
+}
+
+/// Live camera tuning; omitted fields stay as they are.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LiveSetParams {
+    /// Idle life: random blinks, eye contact with the lens, look-aways, head sway.
+    pub idle: Option<bool>,
+    /// Occasional glances away from the lens (needs idle).
+    pub look_aways: Option<bool>,
+    /// Voice level to jaw gain.
+    pub mouth_gain: Option<f32>,
+    /// Flat background [r,g,b] 0..1 (sets top and bottom).
+    pub bg: Option<[f32; 3]>,
+    /// Chroma-key green background (true) or the default studio gradient (false).
+    pub chroma: Option<bool>,
+    pub bg_top: Option<[f32; 3]>,
+    pub bg_bottom: Option<[f32; 3]>,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TimeParams {
@@ -900,6 +931,28 @@ fn build() -> Vec<Command> {
             if let Some(x) = p.playing { d.playing = x }
             Ok(*d)
         }),
+        command("live.voice", Live, false, "Feed the live camera's jaw a voice level (call at 15-60 Hz while speaking; it closes 0.4 s after the last call). Not logged in activity.", |s, p: VoiceParams| {
+            let level = crate::live::voice_level(p.level, p.db);
+            s.live.voice = level;
+            s.live.voice_at = Some(std::time::Instant::now());
+            Ok(VoiceResult { level })
+        }),
+        command("live.set", Live, false, "Tune the live camera: idle life (blinks, eye contact, look-aways, head sway), mouth gain, background or chroma green. Not an undo step.", |s, p: LiveSetParams| {
+            let l = &mut s.live;
+            if let Some(x) = p.idle { l.idle = x }
+            if let Some(x) = p.look_aways { l.look_aways = x }
+            if let Some(x) = p.mouth_gain { l.mouth_gain = x.clamp(0.0, 4.0) }
+            match p.chroma {
+                Some(true) => { l.bg_top = [0.0, 0.69, 0.25]; l.bg_bottom = [0.0, 0.69, 0.25]; }
+                Some(false) => { let d = crate::live::LiveCtl::default(); l.bg_top = d.bg_top; l.bg_bottom = d.bg_bottom; }
+                None => {}
+            }
+            if let Some(c) = p.bg { l.bg_top = c; l.bg_bottom = c; }
+            if let Some(c) = p.bg_top { l.bg_top = c }
+            if let Some(c) = p.bg_bottom { l.bg_bottom = c }
+            Ok(l.clone())
+        }),
+        command("live.status", Read, false, "The live camera's controls and stats: stream URL, size, measured fps, render and JPEG ms, clients, current mouth. `stats.running` is false outside `ratcam live`.", |s, _: NoParams| Ok(s.live.clone())),
         command("time.set", Edit, false, "Jump the clock (procedural blink, bruxing and twitch are functions of time). Not an undo step.", |s, p: TimeParams| {
             s.time = p.t.max(0.0);
             Ok(TimeState { time: s.time })
