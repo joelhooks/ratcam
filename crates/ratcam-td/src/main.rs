@@ -46,6 +46,7 @@ pub struct State {
     pub session: Session,
     pub px: [Pixels; 4],
     pub program: Pixels,
+    browser: ui::Browser,
     pub query: rune::TextEdit,
     pub council: Option<Value>,
     pub hud: Hud,
@@ -84,6 +85,9 @@ impl State {
     }
 
     pub fn render_if_dirty(&mut self) {
+        if self.layout == Layout::Editor {
+            self.browser.refresh(&self.session);
+        }
         if !self.session.dirty {
             return;
         }
@@ -121,6 +125,7 @@ fn init() -> State {
         session,
         px: std::array::from_fn(|_| Pixels::new()),
         program: Pixels::new(),
+        browser: ui::Browser::default(),
         query: rune::TextEdit::new(""),
         council: ui::last_round(),
         hud: Hud { fps: 0.0, frame_ms: 0.0, render_ms: 0.0, tris: 0, megapixels: 0.0 },
