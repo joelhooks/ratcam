@@ -1,0 +1,3432 @@
+{
+  "catalogue": "ratcam",
+  "commands": [
+    {
+      "description": "List every command with its effect label; `schemas: true` adds params/result JSON Schemas.",
+      "effect": "read",
+      "name": "commands.list",
+      "params_schema": {
+        "$defs": {
+          "Effect": {
+            "enum": [
+              "read",
+              "edit",
+              "files",
+              "live"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "List the catalogue.",
+        "properties": {
+          "effect": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Effect"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only commands with this effect."
+          },
+          "schemas": {
+            "default": false,
+            "description": "Include each command's params and result JSON Schemas.",
+            "type": "boolean"
+          }
+        },
+        "title": "ListParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "CommandInfo": {
+            "description": "What `commands.list` / `commands.describe` return for one command.",
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "effect": {
+                "$ref": "#/$defs/Effect"
+              },
+              "name": {
+                "type": "string"
+              },
+              "params_schema": true,
+              "result_schema": true,
+              "undoable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "description",
+              "effect",
+              "undoable"
+            ],
+            "type": "object"
+          },
+          "Effect": {
+            "enum": [
+              "read",
+              "edit",
+              "files",
+              "live"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "items": {
+          "$ref": "#/$defs/CommandInfo"
+        },
+        "title": "Array_of_CommandInfo",
+        "type": "array"
+      },
+      "undoable": false
+    },
+    {
+      "description": "One command's description, effect and params/result JSON Schemas.",
+      "effect": "read",
+      "name": "commands.describe",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Command name, e.g. \"rig.set\".",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "DescribeParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "Effect": {
+            "enum": [
+              "read",
+              "edit",
+              "files",
+              "live"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What `commands.list` / `commands.describe` return for one command.",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "effect": {
+            "$ref": "#/$defs/Effect"
+          },
+          "name": {
+            "type": "string"
+          },
+          "params_schema": true,
+          "result_schema": true,
+          "undoable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "effect",
+          "undoable"
+        ],
+        "title": "CommandInfo",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "The whole editor state: rig, pose, emotion, preset, worn fits, cameras, display, time, history depth.",
+      "effect": "read",
+      "name": "state.dump",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "No parameters.",
+        "title": "NoParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "Display": {
+            "description": "Display toggles (not undoable).",
+            "properties": {
+              "activity": {
+                "description": "Show the agent-activity strip.",
+                "type": "boolean"
+              },
+              "gizmos": {
+                "type": "boolean"
+              },
+              "playing": {
+                "description": "Advance time (procedural layers, performances).",
+                "type": "boolean"
+              },
+              "wire": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "wire",
+              "gizmos",
+              "activity",
+              "playing"
+            ],
+            "type": "object"
+          },
+          "PerformanceState": {
+            "properties": {
+              "cues": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "length": {
+                "format": "double",
+                "type": "number"
+              },
+              "next": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "playing": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "playing",
+              "cues",
+              "length",
+              "next"
+            ],
+            "type": "object"
+          },
+          "Pose": {
+            "description": "The evaluated pose: controls plus procedural layers at time `t`.",
+            "properties": {
+              "boggle": {
+                "format": "float",
+                "type": "number"
+              },
+              "cheek_puff": {
+                "format": "float",
+                "type": "number"
+              },
+              "ear_flatten": {
+                "format": "float",
+                "type": "number"
+              },
+              "ear_rotate": {
+                "format": "float",
+                "type": "number"
+              },
+              "gaze_pitch": {
+                "format": "float",
+                "type": "number"
+              },
+              "gaze_yaw": {
+                "format": "float",
+                "type": "number"
+              },
+              "head_pitch": {
+                "format": "float",
+                "type": "number"
+              },
+              "head_roll": {
+                "format": "float",
+                "type": "number"
+              },
+              "head_yaw": {
+                "format": "float",
+                "type": "number"
+              },
+              "jaw_deg": {
+                "format": "float",
+                "type": "number"
+              },
+              "jaw_slide": {
+                "format": "float",
+                "type": "number"
+              },
+              "lid_close": {
+                "format": "float",
+                "type": "number"
+              },
+              "nose_offset": {
+                "format": "float",
+                "type": "number"
+              },
+              "whisker_fan": {
+                "format": "float",
+                "type": "number"
+              },
+              "whisker_sweep": {
+                "format": "float",
+                "type": "number"
+              }
+            },
+            "required": [
+              "head_yaw",
+              "head_pitch",
+              "head_roll",
+              "gaze_yaw",
+              "gaze_pitch",
+              "lid_close",
+              "ear_rotate",
+              "ear_flatten",
+              "whisker_sweep",
+              "whisker_fan",
+              "nose_offset",
+              "jaw_deg",
+              "jaw_slide",
+              "boggle",
+              "cheek_puff"
+            ],
+            "type": "object"
+          },
+          "RigParams": {
+            "description": "One set of rig controls. Angles are degrees; everything else is unitless.",
+            "properties": {
+              "auto_blink": {
+                "default": true,
+                "description": "Auto blink on/off.",
+                "type": "boolean"
+              },
+              "bruxing": {
+                "default": 0.0,
+                "description": "Bruxing (tooth grinding, happy rat) amplitude 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "cheek_puff": {
+                "default": 0.0,
+                "description": "Cheek puff 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "ear_flatten": {
+                "default": 0.0,
+                "description": "Ear flatten 0..1 (pinned back against the skull).",
+                "format": "float",
+                "type": "number"
+              },
+              "ear_rotate": {
+                "default": 0.20000000298023224,
+                "description": "Ear rotate -1 (swung back/out) .. 1 (cupped forward).",
+                "format": "float",
+                "type": "number"
+              },
+              "eye_boggle": {
+                "default": 0.0,
+                "description": "Eye boggle (globe pushes out), 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "gaze_pitch": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "gaze_yaw": {
+                "default": 0.0,
+                "description": "Eye aim, degrees, relative to each eye's rest direction.",
+                "format": "float",
+                "type": "number"
+              },
+              "head_follow": {
+                "default": 0.30000001192092896,
+                "description": "How much the head turns with the gaze, 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "head_pitch": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "head_roll": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "head_yaw": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "jaw_open": {
+                "default": 0.0,
+                "description": "Jaw open 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "lids": {
+                "default": 0.11999999731779099,
+                "description": "Eyelid closure 0 (open) .. 1 (shut). Blinks add on top.",
+                "format": "float",
+                "type": "number"
+              },
+              "nose_twitch": {
+                "default": 0.25,
+                "description": "Nose twitch amplitude 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "whisker_fan": {
+                "default": 0.5,
+                "description": "Whisker fan 0 (bunched) .. 1 (spread).",
+                "format": "float",
+                "type": "number"
+              },
+              "whisker_sweep": {
+                "default": 0.0,
+                "description": "Whisker sweep -1 (back) .. 1 (forward).",
+                "format": "float",
+                "type": "number"
+              },
+              "whisking": {
+                "default": 0.0,
+                "description": "Whisking: a fast sweep oscillation, 0..1 amplitude.",
+                "format": "float",
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
+          "ViewCam": {
+            "description": "One viewport's camera. Sizes are in points.",
+            "properties": {
+              "dist": {
+                "format": "float",
+                "type": "number"
+              },
+              "half_h": {
+                "description": "Ortho half height in world units (zoom).",
+                "format": "float",
+                "type": "number"
+              },
+              "kind": {
+                "$ref": "#/$defs/ViewKind"
+              },
+              "pan": {
+                "description": "Pan in world units (screen right, screen up).",
+                "items": {
+                  "format": "float",
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "pitch": {
+                "format": "float",
+                "type": "number"
+              },
+              "size": {
+                "items": {
+                  "format": "float",
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "yaw": {
+                "description": "Orbit yaw/pitch (degrees) and distance, perspective only.",
+                "format": "float",
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "size",
+              "yaw",
+              "pitch",
+              "dist",
+              "pan",
+              "half_h"
+            ],
+            "type": "object"
+          },
+          "ViewKind": {
+            "enum": [
+              "persp",
+              "front",
+              "side",
+              "top"
+            ],
+            "type": "string"
+          },
+          "WornInfo": {
+            "description": "A worn item.",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "locked": {
+                "type": "boolean"
+              },
+              "socket": {
+                "type": "string"
+              },
+              "variant": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "variant",
+              "socket",
+              "locked"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "arousal": {
+            "format": "float",
+            "type": "number"
+          },
+          "display": {
+            "$ref": "#/$defs/Display"
+          },
+          "fit_errors": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fits_dir": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "performance": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PerformanceState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pose": {
+            "$ref": "#/$defs/Pose"
+          },
+          "preset": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "redo": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rig": {
+            "$ref": "#/$defs/RigParams"
+          },
+          "time": {
+            "format": "double",
+            "type": "number"
+          },
+          "undo": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "valence": {
+            "format": "float",
+            "type": "number"
+          },
+          "views": {
+            "items": {
+              "$ref": "#/$defs/ViewCam"
+            },
+            "type": "array"
+          },
+          "worn": {
+            "items": {
+              "$ref": "#/$defs/WornInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rig",
+          "pose",
+          "valence",
+          "arousal",
+          "worn",
+          "views",
+          "display",
+          "time",
+          "undo",
+          "redo",
+          "fit_errors"
+        ],
+        "title": "StateDump",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Current rig controls and the evaluated pose (controls plus procedural layers) at the current time.",
+      "effect": "read",
+      "name": "rig.get",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "No parameters.",
+        "title": "NoParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "Pose": {
+            "description": "The evaluated pose: controls plus procedural layers at time `t`.",
+            "properties": {
+              "boggle": {
+                "format": "float",
+                "type": "number"
+              },
+              "cheek_puff": {
+                "format": "float",
+                "type": "number"
+              },
+              "ear_flatten": {
+                "format": "float",
+                "type": "number"
+              },
+              "ear_rotate": {
+                "format": "float",
+                "type": "number"
+              },
+              "gaze_pitch": {
+                "format": "float",
+                "type": "number"
+              },
+              "gaze_yaw": {
+                "format": "float",
+                "type": "number"
+              },
+              "head_pitch": {
+                "format": "float",
+                "type": "number"
+              },
+              "head_roll": {
+                "format": "float",
+                "type": "number"
+              },
+              "head_yaw": {
+                "format": "float",
+                "type": "number"
+              },
+              "jaw_deg": {
+                "format": "float",
+                "type": "number"
+              },
+              "jaw_slide": {
+                "format": "float",
+                "type": "number"
+              },
+              "lid_close": {
+                "format": "float",
+                "type": "number"
+              },
+              "nose_offset": {
+                "format": "float",
+                "type": "number"
+              },
+              "whisker_fan": {
+                "format": "float",
+                "type": "number"
+              },
+              "whisker_sweep": {
+                "format": "float",
+                "type": "number"
+              }
+            },
+            "required": [
+              "head_yaw",
+              "head_pitch",
+              "head_roll",
+              "gaze_yaw",
+              "gaze_pitch",
+              "lid_close",
+              "ear_rotate",
+              "ear_flatten",
+              "whisker_sweep",
+              "whisker_fan",
+              "nose_offset",
+              "jaw_deg",
+              "jaw_slide",
+              "boggle",
+              "cheek_puff"
+            ],
+            "type": "object"
+          },
+          "RigParams": {
+            "description": "One set of rig controls. Angles are degrees; everything else is unitless.",
+            "properties": {
+              "auto_blink": {
+                "default": true,
+                "description": "Auto blink on/off.",
+                "type": "boolean"
+              },
+              "bruxing": {
+                "default": 0.0,
+                "description": "Bruxing (tooth grinding, happy rat) amplitude 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "cheek_puff": {
+                "default": 0.0,
+                "description": "Cheek puff 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "ear_flatten": {
+                "default": 0.0,
+                "description": "Ear flatten 0..1 (pinned back against the skull).",
+                "format": "float",
+                "type": "number"
+              },
+              "ear_rotate": {
+                "default": 0.20000000298023224,
+                "description": "Ear rotate -1 (swung back/out) .. 1 (cupped forward).",
+                "format": "float",
+                "type": "number"
+              },
+              "eye_boggle": {
+                "default": 0.0,
+                "description": "Eye boggle (globe pushes out), 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "gaze_pitch": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "gaze_yaw": {
+                "default": 0.0,
+                "description": "Eye aim, degrees, relative to each eye's rest direction.",
+                "format": "float",
+                "type": "number"
+              },
+              "head_follow": {
+                "default": 0.30000001192092896,
+                "description": "How much the head turns with the gaze, 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "head_pitch": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "head_roll": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "head_yaw": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "jaw_open": {
+                "default": 0.0,
+                "description": "Jaw open 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "lids": {
+                "default": 0.11999999731779099,
+                "description": "Eyelid closure 0 (open) .. 1 (shut). Blinks add on top.",
+                "format": "float",
+                "type": "number"
+              },
+              "nose_twitch": {
+                "default": 0.25,
+                "description": "Nose twitch amplitude 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "whisker_fan": {
+                "default": 0.5,
+                "description": "Whisker fan 0 (bunched) .. 1 (spread).",
+                "format": "float",
+                "type": "number"
+              },
+              "whisker_sweep": {
+                "default": 0.0,
+                "description": "Whisker sweep -1 (back) .. 1 (forward).",
+                "format": "float",
+                "type": "number"
+              },
+              "whisking": {
+                "default": 0.0,
+                "description": "Whisking: a fast sweep oscillation, 0..1 amplitude.",
+                "format": "float",
+                "type": "number"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Controls plus the evaluated pose at the current time.",
+        "properties": {
+          "pose": {
+            "$ref": "#/$defs/Pose"
+          },
+          "rig": {
+            "$ref": "#/$defs/RigParams"
+          },
+          "time": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "rig",
+          "pose",
+          "time"
+        ],
+        "title": "RigState",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Measure the posed rat: eye centres and gaze directions, lid edges, ear tips and normals, jaw and nose tips, socket frames and worn items' bounding boxes. For verifying a pose numerically.",
+      "effect": "read",
+      "name": "rig.inspect",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "t": {
+            "default": null,
+            "description": "Evaluate at this time (seconds) instead of now; doesn't change the session.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "title": "InspectParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "Frame": {
+            "description": "A socket's world frame.",
+            "properties": {
+              "pos": {
+                "items": {
+                  "format": "float",
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "x": {
+                "items": {
+                  "format": "float",
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "y": {
+                "items": {
+                  "format": "float",
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "z": {
+                "items": {
+                  "format": "float",
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              }
+            },
+            "required": [
+              "pos",
+              "x",
+              "y",
+              "z"
+            ],
+            "type": "object"
+          },
+          "ItemBox": {
+            "description": "A worn item's world bounding box.",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "max": {
+                "items": {
+                  "format": "float",
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "min": {
+                "items": {
+                  "format": "float",
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              }
+            },
+            "required": [
+              "id",
+              "min",
+              "max"
+            ],
+            "type": "object"
+          },
+          "Pose": {
+            "description": "The evaluated pose: controls plus procedural layers at time `t`.",
+            "properties": {
+              "boggle": {
+                "format": "float",
+                "type": "number"
+              },
+              "cheek_puff": {
+                "format": "float",
+                "type": "number"
+              },
+              "ear_flatten": {
+                "format": "float",
+                "type": "number"
+              },
+              "ear_rotate": {
+                "format": "float",
+                "type": "number"
+              },
+              "gaze_pitch": {
+                "format": "float",
+                "type": "number"
+              },
+              "gaze_yaw": {
+                "format": "float",
+                "type": "number"
+              },
+              "head_pitch": {
+                "format": "float",
+                "type": "number"
+              },
+              "head_roll": {
+                "format": "float",
+                "type": "number"
+              },
+              "head_yaw": {
+                "format": "float",
+                "type": "number"
+              },
+              "jaw_deg": {
+                "format": "float",
+                "type": "number"
+              },
+              "jaw_slide": {
+                "format": "float",
+                "type": "number"
+              },
+              "lid_close": {
+                "format": "float",
+                "type": "number"
+              },
+              "nose_offset": {
+                "format": "float",
+                "type": "number"
+              },
+              "whisker_fan": {
+                "format": "float",
+                "type": "number"
+              },
+              "whisker_sweep": {
+                "format": "float",
+                "type": "number"
+              }
+            },
+            "required": [
+              "head_yaw",
+              "head_pitch",
+              "head_roll",
+              "gaze_yaw",
+              "gaze_pitch",
+              "lid_close",
+              "ear_rotate",
+              "ear_flatten",
+              "whisker_sweep",
+              "whisker_fan",
+              "nose_offset",
+              "jaw_deg",
+              "jaw_slide",
+              "boggle",
+              "cheek_puff"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Numbers to verify a pose without looking: points, unit directions, socket frames, item boxes.\nWorld frame: +Y up, +Z out of the rat's face at rest, +X the rat's left.",
+        "properties": {
+          "dirs": {
+            "additionalProperties": {
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "description": "gaze_l, gaze_r, ear_l_normal, ear_r_normal, head_forward (unit vectors).",
+            "type": "object"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/$defs/ItemBox"
+            },
+            "type": "array"
+          },
+          "marks": {
+            "additionalProperties": {
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "description": "eye_l, eye_r, lid_l_edge, lid_r_edge, ear_l_tip, ear_r_tip, jaw_tip, nose_tip.",
+            "type": "object"
+          },
+          "pose": {
+            "$ref": "#/$defs/Pose"
+          },
+          "sockets": {
+            "additionalProperties": {
+              "$ref": "#/$defs/Frame"
+            },
+            "type": "object"
+          },
+          "time": {
+            "format": "double",
+            "type": "number"
+          },
+          "triangles": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "pose",
+          "marks",
+          "dirs",
+          "sockets",
+          "items",
+          "triangles"
+        ],
+        "title": "Inspect",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Set (or with `relative: true`, nudge) any rig controls; values clamp to their ranges. Clears the active preset.",
+      "effect": "edit",
+      "name": "rig.set",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Rig values to change; omitted fields keep their value. Angles are degrees.",
+        "properties": {
+          "auto_blink": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "bruxing": {
+            "description": "Tooth-grinding (happy rat) amplitude 0..1.",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "cheek_puff": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "ear_flatten": {
+            "description": "0..1, pinned back.",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "ear_rotate": {
+            "description": "-1 (swung back)..1 (cupped forward).",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "eye_boggle": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "gaze_pitch": {
+            "description": "Eye aim pitch, degrees (-35..35).",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "gaze_yaw": {
+            "description": "Eye aim yaw, degrees (-40..40).",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "head_follow": {
+            "description": "How much the head follows the gaze, 0..1.",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "head_pitch": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "head_roll": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "head_yaw": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "jaw_open": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "lids": {
+            "description": "Eyelid closure 0 (open)..1 (shut).",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "nose_twitch": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "relative": {
+            "default": false,
+            "description": "Add to the current values instead of replacing them.",
+            "type": "boolean"
+          },
+          "whisker_fan": {
+            "description": "0 (bunched)..1 (spread).",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "whisker_sweep": {
+            "description": "-1 (back)..1 (forward).",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "whisking": {
+            "description": "Fast whisker oscillation amplitude 0..1.",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "title": "RigPatch",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One set of rig controls. Angles are degrees; everything else is unitless.",
+        "properties": {
+          "auto_blink": {
+            "default": true,
+            "description": "Auto blink on/off.",
+            "type": "boolean"
+          },
+          "bruxing": {
+            "default": 0.0,
+            "description": "Bruxing (tooth grinding, happy rat) amplitude 0..1.",
+            "format": "float",
+            "type": "number"
+          },
+          "cheek_puff": {
+            "default": 0.0,
+            "description": "Cheek puff 0..1.",
+            "format": "float",
+            "type": "number"
+          },
+          "ear_flatten": {
+            "default": 0.0,
+            "description": "Ear flatten 0..1 (pinned back against the skull).",
+            "format": "float",
+            "type": "number"
+          },
+          "ear_rotate": {
+            "default": 0.20000000298023224,
+            "description": "Ear rotate -1 (swung back/out) .. 1 (cupped forward).",
+            "format": "float",
+            "type": "number"
+          },
+          "eye_boggle": {
+            "default": 0.0,
+            "description": "Eye boggle (globe pushes out), 0..1.",
+            "format": "float",
+            "type": "number"
+          },
+          "gaze_pitch": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "gaze_yaw": {
+            "default": 0.0,
+            "description": "Eye aim, degrees, relative to each eye's rest direction.",
+            "format": "float",
+            "type": "number"
+          },
+          "head_follow": {
+            "default": 0.30000001192092896,
+            "description": "How much the head turns with the gaze, 0..1.",
+            "format": "float",
+            "type": "number"
+          },
+          "head_pitch": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "head_roll": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "head_yaw": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "jaw_open": {
+            "default": 0.0,
+            "description": "Jaw open 0..1.",
+            "format": "float",
+            "type": "number"
+          },
+          "lids": {
+            "default": 0.11999999731779099,
+            "description": "Eyelid closure 0 (open) .. 1 (shut). Blinks add on top.",
+            "format": "float",
+            "type": "number"
+          },
+          "nose_twitch": {
+            "default": 0.25,
+            "description": "Nose twitch amplitude 0..1.",
+            "format": "float",
+            "type": "number"
+          },
+          "whisker_fan": {
+            "default": 0.5,
+            "description": "Whisker fan 0 (bunched) .. 1 (spread).",
+            "format": "float",
+            "type": "number"
+          },
+          "whisker_sweep": {
+            "default": 0.0,
+            "description": "Whisker sweep -1 (back) .. 1 (forward).",
+            "format": "float",
+            "type": "number"
+          },
+          "whisking": {
+            "default": 0.0,
+            "description": "Whisking: a fast sweep oscillation, 0..1 amplitude.",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "title": "RigParams",
+        "type": "object"
+      },
+      "undoable": true
+    },
+    {
+      "description": "Reset every rig control to the default (neutral) pose.",
+      "effect": "edit",
+      "name": "rig.reset",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "No parameters.",
+        "title": "NoParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One set of rig controls. Angles are degrees; everything else is unitless.",
+        "properties": {
+          "auto_blink": {
+            "default": true,
+            "description": "Auto blink on/off.",
+            "type": "boolean"
+          },
+          "bruxing": {
+            "default": 0.0,
+            "description": "Bruxing (tooth grinding, happy rat) amplitude 0..1.",
+            "format": "float",
+            "type": "number"
+          },
+          "cheek_puff": {
+            "default": 0.0,
+            "description": "Cheek puff 0..1.",
+            "format": "float",
+            "type": "number"
+          },
+          "ear_flatten": {
+            "default": 0.0,
+            "description": "Ear flatten 0..1 (pinned back against the skull).",
+            "format": "float",
+            "type": "number"
+          },
+          "ear_rotate": {
+            "default": 0.20000000298023224,
+            "description": "Ear rotate -1 (swung back/out) .. 1 (cupped forward).",
+            "format": "float",
+            "type": "number"
+          },
+          "eye_boggle": {
+            "default": 0.0,
+            "description": "Eye boggle (globe pushes out), 0..1.",
+            "format": "float",
+            "type": "number"
+          },
+          "gaze_pitch": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "gaze_yaw": {
+            "default": 0.0,
+            "description": "Eye aim, degrees, relative to each eye's rest direction.",
+            "format": "float",
+            "type": "number"
+          },
+          "head_follow": {
+            "default": 0.30000001192092896,
+            "description": "How much the head turns with the gaze, 0..1.",
+            "format": "float",
+            "type": "number"
+          },
+          "head_pitch": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "head_roll": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "head_yaw": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "jaw_open": {
+            "default": 0.0,
+            "description": "Jaw open 0..1.",
+            "format": "float",
+            "type": "number"
+          },
+          "lids": {
+            "default": 0.11999999731779099,
+            "description": "Eyelid closure 0 (open) .. 1 (shut). Blinks add on top.",
+            "format": "float",
+            "type": "number"
+          },
+          "nose_twitch": {
+            "default": 0.25,
+            "description": "Nose twitch amplitude 0..1.",
+            "format": "float",
+            "type": "number"
+          },
+          "whisker_fan": {
+            "default": 0.5,
+            "description": "Whisker fan 0 (bunched) .. 1 (spread).",
+            "format": "float",
+            "type": "number"
+          },
+          "whisker_sweep": {
+            "default": 0.0,
+            "description": "Whisker sweep -1 (back) .. 1 (forward).",
+            "format": "float",
+            "type": "number"
+          },
+          "whisking": {
+            "default": 0.0,
+            "description": "Whisking: a fast sweep oscillation, 0..1 amplitude.",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "title": "RigParams",
+        "type": "object"
+      },
+      "undoable": true
+    },
+    {
+      "description": "Expression presets with their blend-space position and rig values.",
+      "effect": "read",
+      "name": "expression.list",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "No parameters.",
+        "title": "NoParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "ExpressionInfo": {
+            "properties": {
+              "arousal": {
+                "format": "float",
+                "type": "number"
+              },
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "rig": {
+                "$ref": "#/$defs/RigParams"
+              },
+              "valence": {
+                "format": "float",
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "valence",
+              "arousal",
+              "rig"
+            ],
+            "type": "object"
+          },
+          "RigParams": {
+            "description": "One set of rig controls. Angles are degrees; everything else is unitless.",
+            "properties": {
+              "auto_blink": {
+                "default": true,
+                "description": "Auto blink on/off.",
+                "type": "boolean"
+              },
+              "bruxing": {
+                "default": 0.0,
+                "description": "Bruxing (tooth grinding, happy rat) amplitude 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "cheek_puff": {
+                "default": 0.0,
+                "description": "Cheek puff 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "ear_flatten": {
+                "default": 0.0,
+                "description": "Ear flatten 0..1 (pinned back against the skull).",
+                "format": "float",
+                "type": "number"
+              },
+              "ear_rotate": {
+                "default": 0.20000000298023224,
+                "description": "Ear rotate -1 (swung back/out) .. 1 (cupped forward).",
+                "format": "float",
+                "type": "number"
+              },
+              "eye_boggle": {
+                "default": 0.0,
+                "description": "Eye boggle (globe pushes out), 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "gaze_pitch": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "gaze_yaw": {
+                "default": 0.0,
+                "description": "Eye aim, degrees, relative to each eye's rest direction.",
+                "format": "float",
+                "type": "number"
+              },
+              "head_follow": {
+                "default": 0.30000001192092896,
+                "description": "How much the head turns with the gaze, 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "head_pitch": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "head_roll": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "head_yaw": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "jaw_open": {
+                "default": 0.0,
+                "description": "Jaw open 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "lids": {
+                "default": 0.11999999731779099,
+                "description": "Eyelid closure 0 (open) .. 1 (shut). Blinks add on top.",
+                "format": "float",
+                "type": "number"
+              },
+              "nose_twitch": {
+                "default": 0.25,
+                "description": "Nose twitch amplitude 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "whisker_fan": {
+                "default": 0.5,
+                "description": "Whisker fan 0 (bunched) .. 1 (spread).",
+                "format": "float",
+                "type": "number"
+              },
+              "whisker_sweep": {
+                "default": 0.0,
+                "description": "Whisker sweep -1 (back) .. 1 (forward).",
+                "format": "float",
+                "type": "number"
+              },
+              "whisking": {
+                "default": 0.0,
+                "description": "Whisking: a fast sweep oscillation, 0..1 amplitude.",
+                "format": "float",
+                "type": "number"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "items": {
+          "$ref": "#/$defs/ExpressionInfo"
+        },
+        "title": "Array_of_ExpressionInfo",
+        "type": "array"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Apply an expression preset (replaces the rig controls, moves the blend-space puck). smug-crown-adjust also puts the circuit crown on if it's off.",
+      "effect": "edit",
+      "name": "expression.apply",
+      "params_schema": {
+        "$defs": {
+          "ExpressionId": {
+            "description": "Expression preset id.",
+            "enum": [
+              "neutral",
+              "eye-contact",
+              "thinking",
+              "happy-bruxing",
+              "curious-whisking",
+              "ears-back-annoyed",
+              "smug-crown-adjust"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "preset": {
+            "$ref": "#/$defs/ExpressionId"
+          }
+        },
+        "required": [
+          "preset"
+        ],
+        "title": "ExpressionParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One set of rig controls. Angles are degrees; everything else is unitless.",
+        "properties": {
+          "auto_blink": {
+            "default": true,
+            "description": "Auto blink on/off.",
+            "type": "boolean"
+          },
+          "bruxing": {
+            "default": 0.0,
+            "description": "Bruxing (tooth grinding, happy rat) amplitude 0..1.",
+            "format": "float",
+            "type": "number"
+          },
+          "cheek_puff": {
+            "default": 0.0,
+            "description": "Cheek puff 0..1.",
+            "format": "float",
+            "type": "number"
+          },
+          "ear_flatten": {
+            "default": 0.0,
+            "description": "Ear flatten 0..1 (pinned back against the skull).",
+            "format": "float",
+            "type": "number"
+          },
+          "ear_rotate": {
+            "default": 0.20000000298023224,
+            "description": "Ear rotate -1 (swung back/out) .. 1 (cupped forward).",
+            "format": "float",
+            "type": "number"
+          },
+          "eye_boggle": {
+            "default": 0.0,
+            "description": "Eye boggle (globe pushes out), 0..1.",
+            "format": "float",
+            "type": "number"
+          },
+          "gaze_pitch": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "gaze_yaw": {
+            "default": 0.0,
+            "description": "Eye aim, degrees, relative to each eye's rest direction.",
+            "format": "float",
+            "type": "number"
+          },
+          "head_follow": {
+            "default": 0.30000001192092896,
+            "description": "How much the head turns with the gaze, 0..1.",
+            "format": "float",
+            "type": "number"
+          },
+          "head_pitch": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "head_roll": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "head_yaw": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "jaw_open": {
+            "default": 0.0,
+            "description": "Jaw open 0..1.",
+            "format": "float",
+            "type": "number"
+          },
+          "lids": {
+            "default": 0.11999999731779099,
+            "description": "Eyelid closure 0 (open) .. 1 (shut). Blinks add on top.",
+            "format": "float",
+            "type": "number"
+          },
+          "nose_twitch": {
+            "default": 0.25,
+            "description": "Nose twitch amplitude 0..1.",
+            "format": "float",
+            "type": "number"
+          },
+          "whisker_fan": {
+            "default": 0.5,
+            "description": "Whisker fan 0 (bunched) .. 1 (spread).",
+            "format": "float",
+            "type": "number"
+          },
+          "whisker_sweep": {
+            "default": 0.0,
+            "description": "Whisker sweep -1 (back) .. 1 (forward).",
+            "format": "float",
+            "type": "number"
+          },
+          "whisking": {
+            "default": 0.0,
+            "description": "Whisking: a fast sweep oscillation, 0..1 amplitude.",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "title": "RigParams",
+        "type": "object"
+      },
+      "undoable": true
+    },
+    {
+      "description": "Move the emotion blend-space puck (valence x arousal); the blend drives lids, ears, whiskers, nose, jaw, bruxing, boggle, cheeks and head pitch. Gaze and head yaw are kept.",
+      "effect": "edit",
+      "name": "emotion.set",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "arousal": {
+            "description": "-1 (calm)..1 (excited).",
+            "format": "float",
+            "type": "number"
+          },
+          "valence": {
+            "description": "-1 (negative)..1 (positive).",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "valence",
+          "arousal"
+        ],
+        "title": "EmotionParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "RigParams": {
+            "description": "One set of rig controls. Angles are degrees; everything else is unitless.",
+            "properties": {
+              "auto_blink": {
+                "default": true,
+                "description": "Auto blink on/off.",
+                "type": "boolean"
+              },
+              "bruxing": {
+                "default": 0.0,
+                "description": "Bruxing (tooth grinding, happy rat) amplitude 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "cheek_puff": {
+                "default": 0.0,
+                "description": "Cheek puff 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "ear_flatten": {
+                "default": 0.0,
+                "description": "Ear flatten 0..1 (pinned back against the skull).",
+                "format": "float",
+                "type": "number"
+              },
+              "ear_rotate": {
+                "default": 0.20000000298023224,
+                "description": "Ear rotate -1 (swung back/out) .. 1 (cupped forward).",
+                "format": "float",
+                "type": "number"
+              },
+              "eye_boggle": {
+                "default": 0.0,
+                "description": "Eye boggle (globe pushes out), 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "gaze_pitch": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "gaze_yaw": {
+                "default": 0.0,
+                "description": "Eye aim, degrees, relative to each eye's rest direction.",
+                "format": "float",
+                "type": "number"
+              },
+              "head_follow": {
+                "default": 0.30000001192092896,
+                "description": "How much the head turns with the gaze, 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "head_pitch": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "head_roll": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "head_yaw": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "jaw_open": {
+                "default": 0.0,
+                "description": "Jaw open 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "lids": {
+                "default": 0.11999999731779099,
+                "description": "Eyelid closure 0 (open) .. 1 (shut). Blinks add on top.",
+                "format": "float",
+                "type": "number"
+              },
+              "nose_twitch": {
+                "default": 0.25,
+                "description": "Nose twitch amplitude 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "whisker_fan": {
+                "default": 0.5,
+                "description": "Whisker fan 0 (bunched) .. 1 (spread).",
+                "format": "float",
+                "type": "number"
+              },
+              "whisker_sweep": {
+                "default": 0.0,
+                "description": "Whisker sweep -1 (back) .. 1 (forward).",
+                "format": "float",
+                "type": "number"
+              },
+              "whisking": {
+                "default": 0.0,
+                "description": "Whisking: a fast sweep oscillation, 0..1 amplitude.",
+                "format": "float",
+                "type": "number"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "arousal": {
+            "format": "float",
+            "type": "number"
+          },
+          "rig": {
+            "$ref": "#/$defs/RigParams"
+          },
+          "valence": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "valence",
+          "arousal",
+          "rig"
+        ],
+        "title": "EmotionState",
+        "type": "object"
+      },
+      "undoable": true
+    },
+    {
+      "description": "Aim the eyes at a world point, or into a viewport's camera (`view`) for eye contact with it. Accounts for head follow.",
+      "effect": "edit",
+      "name": "gaze.target",
+      "params_schema": {
+        "$defs": {
+          "ViewKind": {
+            "enum": [
+              "persp",
+              "front",
+              "side",
+              "top"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "point": {
+            "default": null,
+            "description": "World point to look at.",
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "view": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ViewKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Look into this viewport's camera (eye contact with it)."
+          }
+        },
+        "title": "GazeParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "clamped": {
+            "description": "True when the target was outside the eye's range and got clamped.",
+            "type": "boolean"
+          },
+          "gaze_pitch": {
+            "format": "float",
+            "type": "number"
+          },
+          "gaze_yaw": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "gaze_yaw",
+          "gaze_pitch",
+          "clamped"
+        ],
+        "title": "GazeResult",
+        "type": "object"
+      },
+      "undoable": true
+    },
+    {
+      "description": "Reload the fits library from disk and list items, outfits, sockets and validation errors (each with a fix). Call after writing an item file.",
+      "effect": "files",
+      "name": "fit.list",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "No parameters.",
+        "title": "NoParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "FitIssue": {
+            "description": "A problem in the fits library, with what to do about it.",
+            "properties": {
+              "file": {
+                "description": "File name or item id.",
+                "type": "string"
+              },
+              "hint": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "file",
+              "message",
+              "hint"
+            ],
+            "type": "object"
+          },
+          "ItemInfo": {
+            "properties": {
+              "coexists": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "conflicts": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "id": {
+                "type": "string"
+              },
+              "locked": {
+                "type": "boolean"
+              },
+              "mesh": {
+                "description": "\"recipe\" or the mesh file path.",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "requires": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "slots": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "socket": {
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "variants": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "worn": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "socket",
+              "slots",
+              "tags",
+              "conflicts",
+              "requires",
+              "coexists",
+              "variants",
+              "mesh",
+              "worn",
+              "locked"
+            ],
+            "type": "object"
+          },
+          "OutfitInfo": {
+            "properties": {
+              "items": {
+                "items": {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              "locked": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "items",
+              "locked"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "dir": {
+            "description": "The directory items load from (none: built-ins only).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/$defs/FitIssue"
+            },
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/$defs/ItemInfo"
+            },
+            "type": "array"
+          },
+          "outfits": {
+            "items": {
+              "$ref": "#/$defs/OutfitInfo"
+            },
+            "type": "array"
+          },
+          "sockets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "outfits",
+          "errors",
+          "sockets"
+        ],
+        "title": "FitList",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Put an item on (or switch its variant). Items claiming the same slot come off unless a coexists rule allows both; locked items block the change.",
+      "effect": "edit",
+      "name": "fit.equip",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "variant": {
+            "default": null,
+            "description": "Variant id; omitted keeps the current one (or the first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "EquipParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "WornInfo": {
+            "description": "A worn item.",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "locked": {
+                "type": "boolean"
+              },
+              "socket": {
+                "type": "string"
+              },
+              "variant": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "variant",
+              "socket",
+              "locked"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The wardrobe after a change.",
+        "properties": {
+          "removed": {
+            "description": "Items this change took off (slot conflicts, broken requirements).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "description": "Non-fatal problems (outfit items that couldn't go on).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "worn": {
+            "items": {
+              "$ref": "#/$defs/WornInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "worn",
+          "removed"
+        ],
+        "title": "WornChange",
+        "type": "object"
+      },
+      "undoable": true
+    },
+    {
+      "description": "Take an item off (and anything that required it).",
+      "effect": "edit",
+      "name": "fit.unequip",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "IdParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "WornInfo": {
+            "description": "A worn item.",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "locked": {
+                "type": "boolean"
+              },
+              "socket": {
+                "type": "string"
+              },
+              "variant": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "variant",
+              "socket",
+              "locked"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The wardrobe after a change.",
+        "properties": {
+          "removed": {
+            "description": "Items this change took off (slot conflicts, broken requirements).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "description": "Non-fatal problems (outfit items that couldn't go on).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "worn": {
+            "items": {
+              "$ref": "#/$defs/WornInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "worn",
+          "removed"
+        ],
+        "title": "WornChange",
+        "type": "object"
+      },
+      "undoable": true
+    },
+    {
+      "description": "Lock or unlock a worn item: locked items survive randomise, clear, outfit loads and conflicting equips.",
+      "effect": "edit",
+      "name": "fit.lock",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "locked"
+        ],
+        "title": "LockParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "WornInfo": {
+            "description": "A worn item.",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "locked": {
+                "type": "boolean"
+              },
+              "socket": {
+                "type": "string"
+              },
+              "variant": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "variant",
+              "socket",
+              "locked"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The wardrobe after a change.",
+        "properties": {
+          "removed": {
+            "description": "Items this change took off (slot conflicts, broken requirements).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "description": "Non-fatal problems (outfit items that couldn't go on).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "worn": {
+            "items": {
+              "$ref": "#/$defs/WornInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "worn",
+          "removed"
+        ],
+        "title": "WornChange",
+        "type": "object"
+      },
+      "undoable": true
+    },
+    {
+      "description": "Random outfit that obeys every rule and keeps locked items.",
+      "effect": "edit",
+      "name": "fit.randomize",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "seed": {
+            "default": null,
+            "description": "Same seed, same fit.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "title": "RandomParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "WornInfo": {
+            "description": "A worn item.",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "locked": {
+                "type": "boolean"
+              },
+              "socket": {
+                "type": "string"
+              },
+              "variant": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "variant",
+              "socket",
+              "locked"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The wardrobe after a change.",
+        "properties": {
+          "removed": {
+            "description": "Items this change took off (slot conflicts, broken requirements).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "description": "Non-fatal problems (outfit items that couldn't go on).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "worn": {
+            "items": {
+              "$ref": "#/$defs/WornInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "worn",
+          "removed"
+        ],
+        "title": "WornChange",
+        "type": "object"
+      },
+      "undoable": true
+    },
+    {
+      "description": "Take everything off except locked items.",
+      "effect": "edit",
+      "name": "fit.clear",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "No parameters.",
+        "title": "NoParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "WornInfo": {
+            "description": "A worn item.",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "locked": {
+                "type": "boolean"
+              },
+              "socket": {
+                "type": "string"
+              },
+              "variant": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "variant",
+              "socket",
+              "locked"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The wardrobe after a change.",
+        "properties": {
+          "removed": {
+            "description": "Items this change took off (slot conflicts, broken requirements).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "description": "Non-fatal problems (outfit items that couldn't go on).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "worn": {
+            "items": {
+              "$ref": "#/$defs/WornInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "worn",
+          "removed"
+        ],
+        "title": "WornChange",
+        "type": "object"
+      },
+      "undoable": true
+    },
+    {
+      "description": "Wear a named outfit (replaces everything except locked items).",
+      "effect": "edit",
+      "name": "outfit.load",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "NameParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "WornInfo": {
+            "description": "A worn item.",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "locked": {
+                "type": "boolean"
+              },
+              "socket": {
+                "type": "string"
+              },
+              "variant": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "variant",
+              "socket",
+              "locked"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The wardrobe after a change.",
+        "properties": {
+          "removed": {
+            "description": "Items this change took off (slot conflicts, broken requirements).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "description": "Non-fatal problems (outfit items that couldn't go on).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "worn": {
+            "items": {
+              "$ref": "#/$defs/WornInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "worn",
+          "removed"
+        ],
+        "title": "WornChange",
+        "type": "object"
+      },
+      "undoable": true
+    },
+    {
+      "description": "Save what's worn (with variants and locks) as a named outfit in fits/outfits/<name>.ron.",
+      "effect": "files",
+      "name": "outfit.save",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "NameParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "OutfitInfo": {
+            "properties": {
+              "items": {
+                "items": {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              "locked": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "items",
+              "locked"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "outfit": {
+            "$ref": "#/$defs/OutfitInfo"
+          },
+          "path": {
+            "description": "Written file, or none when no fits directory exists (kept in memory).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "outfit"
+        ],
+        "title": "SavedOutfit",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Orbit/pan/zoom a viewport camera, or reset it. Not an undo step.",
+      "effect": "edit",
+      "name": "camera.view",
+      "params_schema": {
+        "$defs": {
+          "ViewKind": {
+            "enum": [
+              "persp",
+              "front",
+              "side",
+              "top"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "dist": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "half_h": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "pan": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "pitch": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "reset": {
+            "default": false,
+            "type": "boolean"
+          },
+          "view": {
+            "$ref": "#/$defs/ViewKind"
+          },
+          "yaw": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "view"
+        ],
+        "title": "CameraParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "ViewKind": {
+            "enum": [
+              "persp",
+              "front",
+              "side",
+              "top"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One viewport's camera. Sizes are in points.",
+        "properties": {
+          "dist": {
+            "format": "float",
+            "type": "number"
+          },
+          "half_h": {
+            "description": "Ortho half height in world units (zoom).",
+            "format": "float",
+            "type": "number"
+          },
+          "kind": {
+            "$ref": "#/$defs/ViewKind"
+          },
+          "pan": {
+            "description": "Pan in world units (screen right, screen up).",
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "pitch": {
+            "format": "float",
+            "type": "number"
+          },
+          "size": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "yaw": {
+            "description": "Orbit yaw/pitch (degrees) and distance, perspective only.",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "size",
+          "yaw",
+          "pitch",
+          "dist",
+          "pan",
+          "half_h"
+        ],
+        "title": "ViewCam",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Toggle wireframe, gizmos, the agent-activity strip, or time playback. Not an undo step.",
+      "effect": "edit",
+      "name": "display.set",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "description": "Show the agent-activity strip.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "gizmos": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "playing": {
+            "description": "Advance time (procedural layers and performances).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "wire": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "title": "DisplayParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Display toggles (not undoable).",
+        "properties": {
+          "activity": {
+            "description": "Show the agent-activity strip.",
+            "type": "boolean"
+          },
+          "gizmos": {
+            "type": "boolean"
+          },
+          "playing": {
+            "description": "Advance time (procedural layers, performances).",
+            "type": "boolean"
+          },
+          "wire": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "wire",
+          "gizmos",
+          "activity",
+          "playing"
+        ],
+        "title": "Display",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Jump the clock (procedural blink, bruxing and twitch are functions of time). Not an undo step.",
+      "effect": "edit",
+      "name": "time.set",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "t": {
+            "description": "Seconds. Procedural layers (blink, bruxing, twitch) are functions of time.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "t"
+        ],
+        "title": "TimeParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "time": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "time"
+        ],
+        "title": "TimeState",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Play timed commands (cues) from now: inline `cues` or a JSON `path`. The same file plays live or headless.",
+      "effect": "edit",
+      "name": "performance.play",
+      "params_schema": {
+        "$defs": {
+          "Cue": {
+            "description": "One timed cue in a performance: run `command` with `params` at `t` seconds.",
+            "properties": {
+              "command": {
+                "type": "string"
+              },
+              "params": {
+                "default": null
+              },
+              "t": {
+                "format": "double",
+                "type": "number"
+              }
+            },
+            "required": [
+              "t",
+              "command"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "cues": {
+            "default": null,
+            "description": "Timed commands. Give `cues` or `path`.",
+            "items": {
+              "$ref": "#/$defs/Cue"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "looped": {
+            "default": false,
+            "type": "boolean"
+          },
+          "path": {
+            "default": null,
+            "description": "A JSON file: {\"cues\": [...]} or a bare array of cues.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "PerformanceParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "cues": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "length": {
+            "format": "double",
+            "type": "number"
+          },
+          "next": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "playing": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "playing",
+          "cues",
+          "length",
+          "next"
+        ],
+        "title": "PerformanceState",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Stop the playing performance.",
+      "effect": "edit",
+      "name": "performance.stop",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "No parameters.",
+        "title": "NoParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "time": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "time"
+        ],
+        "title": "TimeState",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Render a PNG of one view or all four (2x2) with the current rig, fits and cameras. For agents to look at their work.",
+      "effect": "read",
+      "name": "snapshot.render",
+      "params_schema": {
+        "$defs": {
+          "ViewKind": {
+            "enum": [
+              "persp",
+              "front",
+              "side",
+              "top"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "default": null,
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "path": {
+            "description": "Output PNG path.",
+            "type": "string"
+          },
+          "t": {
+            "default": null,
+            "description": "Time to evaluate at (seconds); default now.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "view": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ViewKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "One view; omitted renders all four tiled 2x2."
+          },
+          "width": {
+            "default": null,
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "SnapshotParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "height": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          },
+          "width": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "width",
+          "height"
+        ],
+        "title": "Snapshot",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Undo the last undoable change (a batch is one step).",
+      "effect": "edit",
+      "name": "history.undo",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "No parameters.",
+        "title": "NoParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "changed": {
+            "description": "Whether this call moved the model.",
+            "type": "boolean"
+          },
+          "redo": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "undo": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changed",
+          "undo",
+          "redo"
+        ],
+        "title": "HistoryState",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Redo the last undone change.",
+      "effect": "edit",
+      "name": "history.redo",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "No parameters.",
+        "title": "NoParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "changed": {
+            "description": "Whether this call moved the model.",
+            "type": "boolean"
+          },
+          "redo": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "undo": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changed",
+          "undo",
+          "redo"
+        ],
+        "title": "HistoryState",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Recent command calls from every client (UI, socket, CLI, batch, performance), newest first.",
+      "effect": "read",
+      "name": "activity.list",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "default": null,
+            "description": "Most recent first; default 20.",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "title": "ActivityParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "Activity": {
+            "properties": {
+              "command": {
+                "type": "string"
+              },
+              "ms": {
+                "format": "double",
+                "type": "number"
+              },
+              "note": {
+                "description": "The error, or a short form of the params.",
+                "type": "string"
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "seq": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "source": {
+                "$ref": "#/$defs/Source"
+              }
+            },
+            "required": [
+              "seq",
+              "source",
+              "command",
+              "ok",
+              "ms",
+              "note"
+            ],
+            "type": "object"
+          },
+          "Source": {
+            "enum": [
+              "ui",
+              "socket",
+              "cli",
+              "batch",
+              "performance"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "items": {
+          "$ref": "#/$defs/Activity"
+        },
+        "title": "Array_of_Activity",
+        "type": "array"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Run commands in order as one atomic change and one undo step; any failure rolls everything back and names the failing command.",
+      "effect": "edit",
+      "name": "batch",
+      "params_schema": {
+        "$defs": {
+          "BatchItem": {
+            "additionalProperties": false,
+            "properties": {
+              "command": {
+                "type": "string"
+              },
+              "params": {
+                "default": null
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Run commands in order as one atomic change (one undo step). Any failure rolls back.",
+        "properties": {
+          "commands": {
+            "items": {
+              "$ref": "#/$defs/BatchItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "commands"
+        ],
+        "title": "BatchParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "results": {
+            "items": true,
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "BatchResult",
+        "type": "object"
+      },
+      "undoable": true
+    }
+  ],
+  "effects": [
+    "read",
+    "edit",
+    "files",
+    "live"
+  ],
+  "version": "0.1.0"
+}

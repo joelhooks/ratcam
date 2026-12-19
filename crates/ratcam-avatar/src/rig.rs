@@ -9,7 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 /// One set of rig controls. Angles are degrees; everything else is unitless.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct RigParams {
     pub head_yaw: f32,
@@ -122,6 +122,24 @@ impl Ctl {
             Ctl::HeadFollow => "HEAD FOLLOW",
         }
     }
+    /// The `RigParams` field (and `rig.set` param) this control drives.
+    pub fn field(self) -> &'static str {
+        match self {
+            Ctl::Lids => "lids",
+            Ctl::EarRotate => "ear_rotate",
+            Ctl::EarFlatten => "ear_flatten",
+            Ctl::WhiskerSweep => "whisker_sweep",
+            Ctl::WhiskerFan => "whisker_fan",
+            Ctl::Whisking => "whisking",
+            Ctl::NoseTwitch => "nose_twitch",
+            Ctl::JawOpen => "jaw_open",
+            Ctl::Bruxing => "bruxing",
+            Ctl::EyeBoggle => "eye_boggle",
+            Ctl::CheekPuff => "cheek_puff",
+            Ctl::HeadRoll => "head_roll",
+            Ctl::HeadFollow => "head_follow",
+        }
+    }
     pub fn range(self) -> (f32, f32) {
         match self {
             Ctl::EarRotate | Ctl::WhiskerSweep => (-1.0, 1.0),
@@ -168,7 +186,7 @@ impl Ctl {
 }
 
 /// The evaluated pose: controls plus procedural layers at time `t`.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Pose {
     pub head_yaw: f32,
     pub head_pitch: f32,

@@ -1,0 +1,6 @@
+{"commands": [
+  {"command": "outfit.load", "params": {"name": "Throne"}},
+  {"command": "expression.apply", "params": {"preset": "smug-crown-adjust"}},
+  {"command": "rig.set", "params": {"gaze_yaw": -20, "bruxing": 0.4}},
+  {"command": "camera.view", "params": {"view": "persp", "yaw": -25, "pitch": 6}}
+]}

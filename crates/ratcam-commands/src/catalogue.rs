@@ -1,0 +1,880 @@
+//! Every command, with its typed params and result. Doc comments on the types become the
+//! JSON Schema descriptions, so keep them accurate: the rat-stack cartridge is generated from them.
+
+use crate::session::{Activity, Cue, Display, Playback, Session, Source, ViewCam, ViewKind};
+use crate::{CmdError, Command, CommandInfo, Effect, command, render};
+use ratcam_avatar::emotion::{self, PRESETS};
+use ratcam_avatar::rig::Pose;
+use ratcam_avatar::{RigParams, Vec3, fits, raster, rat};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
+pub fn catalogue() -> &'static [Command] {
+    static CAT: OnceLock<Vec<Command>> = OnceLock::new();
+    CAT.get_or_init(build)
+}
+
+// ---------- shared types ----------
+
+/// No parameters.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NoParams {}
+
+/// A worn item.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct WornInfo {
+    pub id: String,
+    pub variant: String,
+    pub socket: String,
+    pub locked: bool,
+}
+
+/// The wardrobe after a change.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct WornChange {
+    pub worn: Vec<WornInfo>,
+    /// Items this change took off (slot conflicts, broken requirements).
+    pub removed: Vec<String>,
+    /// Non-fatal problems (outfit items that couldn't go on).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+}
+
+fn worn_info(s: &Session) -> Vec<WornInfo> {
+    s.model
+        .wardrobe
+        .worn
+        .iter()
+        .map(|w| {
+            let item = s.lib.items.get(&w.item);
+            WornInfo {
+                id: w.item.clone(),
+                variant: item.and_then(|i| i.variants.get(w.variant)).map(|v| v.id.clone()).unwrap_or_default(),
+                socket: item.map(|i| i.socket.name().to_string()).unwrap_or_default(),
+                locked: s.model.wardrobe.locked.contains(&w.item),
+            }
+        })
+        .collect()
+}
+
+fn change(s: &Session, removed: Vec<String>) -> WornChange {
+    WornChange { worn: worn_info(s), removed, warnings: vec![] }
+}
+
+fn fit_err(e: String) -> CmdError {
+    let code = if e.contains("locked") {
+        "locked"
+    } else if e.contains("needs") {
+        "requires"
+    } else if e.contains("no item") {
+        "not_found"
+    } else {
+        "conflict"
+    };
+    let hint = match code {
+        "locked" => "unlock it first: fit.lock {id, locked: false}",
+        "requires" => "equip the required item first, or use batch",
+        "not_found" => "fit.list shows every item id",
+        _ => "unequip the other item, or add a coexists rule to one item's file",
+    };
+    CmdError::new(code, e).hint(hint)
+}
+
+// ---------- commands.* ----------
+
+/// List the catalogue.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListParams {
+    /// Include each command's params and result JSON Schemas.
+    #[serde(default)]
+    pub schemas: bool,
+    /// Only commands with this effect.
+    #[serde(default)]
+    pub effect: Option<Effect>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DescribeParams {
+    /// Command name, e.g. "rig.set".
+    pub name: String,
+}
+
+// ---------- rig.* ----------
+
+/// Rig values to change; omitted fields keep their value. Angles are degrees.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RigPatch {
+    /// Add to the current values instead of replacing them.
+    #[serde(default)]
+    pub relative: bool,
+    pub head_yaw: Option<f32>,
+    pub head_pitch: Option<f32>,
+    pub head_roll: Option<f32>,
+    /// Eye aim yaw, degrees (-40..40).
+    pub gaze_yaw: Option<f32>,
+    /// Eye aim pitch, degrees (-35..35).
+    pub gaze_pitch: Option<f32>,
+    /// How much the head follows the gaze, 0..1.
+    pub head_follow: Option<f32>,
+    /// Eyelid closure 0 (open)..1 (shut).
+    pub lids: Option<f32>,
+    /// -1 (swung back)..1 (cupped forward).
+    pub ear_rotate: Option<f32>,
+    /// 0..1, pinned back.
+    pub ear_flatten: Option<f32>,
+    /// -1 (back)..1 (forward).
+    pub whisker_sweep: Option<f32>,
+    /// 0 (bunched)..1 (spread).
+    pub whisker_fan: Option<f32>,
+    /// Fast whisker oscillation amplitude 0..1.
+    pub whisking: Option<f32>,
+    pub nose_twitch: Option<f32>,
+    pub jaw_open: Option<f32>,
+    /// Tooth-grinding (happy rat) amplitude 0..1.
+    pub bruxing: Option<f32>,
+    pub eye_boggle: Option<f32>,
+    pub cheek_puff: Option<f32>,
+    pub auto_blink: Option<bool>,
+}
+
+fn apply_patch(r: &mut RigParams, p: &RigPatch) {
+    macro_rules! f {
+        ($($n:ident: $lo:expr, $hi:expr);*) => {$(
+            if let Some(v) = p.$n {
+                let base = if p.relative { r.$n } else { 0.0 };
+                r.$n = (base + v).clamp($lo, $hi);
+            }
+        )*};
+    }
+    f!(head_yaw: -60.0, 60.0; head_pitch: -45.0, 45.0; head_roll: -45.0, 45.0;
+       gaze_yaw: -40.0, 40.0; gaze_pitch: -35.0, 35.0; head_follow: 0.0, 1.0; lids: 0.0, 1.0;
+       ear_rotate: -1.0, 1.0; ear_flatten: 0.0, 1.0; whisker_sweep: -1.0, 1.0; whisker_fan: 0.0, 1.0;
+       whisking: 0.0, 1.0; nose_twitch: 0.0, 1.0; jaw_open: 0.0, 1.0; bruxing: 0.0, 1.0;
+       eye_boggle: 0.0, 1.0; cheek_puff: 0.0, 1.0);
+    if let Some(b) = p.auto_blink {
+        r.auto_blink = b;
+    }
+}
+
+/// Controls plus the evaluated pose at the current time.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct RigState {
+    pub rig: RigParams,
+    pub pose: Pose,
+    pub time: f64,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InspectParams {
+    /// Evaluate at this time (seconds) instead of now; doesn't change the session.
+    #[serde(default)]
+    pub t: Option<f64>,
+}
+
+/// A socket's world frame.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct Frame {
+    pub pos: [f32; 3],
+    pub x: [f32; 3],
+    pub y: [f32; 3],
+    pub z: [f32; 3],
+}
+
+/// A worn item's world bounding box.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct ItemBox {
+    pub id: String,
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
+/// Numbers to verify a pose without looking: points, unit directions, socket frames, item boxes.
+/// World frame: +Y up, +Z out of the rat's face at rest, +X the rat's left.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct Inspect {
+    pub time: f64,
+    pub pose: Pose,
+    /// eye_l, eye_r, lid_l_edge, lid_r_edge, ear_l_tip, ear_r_tip, jaw_tip, nose_tip.
+    pub marks: BTreeMap<String, [f32; 3]>,
+    /// gaze_l, gaze_r, ear_l_normal, ear_r_normal, head_forward (unit vectors).
+    pub dirs: BTreeMap<String, [f32; 3]>,
+    pub sockets: BTreeMap<String, Frame>,
+    pub items: Vec<ItemBox>,
+    pub triangles: usize,
+}
+
+pub fn inspect(s: &Session, t: Option<f64>) -> Inspect {
+    let time = t.unwrap_or(s.time);
+    let pose = s.model.rig.pose(time);
+    let mut scene = ratcam_avatar::mesh::Scene::default();
+    let sockets = rat::build_rat(&pose, &rat::Coat::default(), rat::Overlays::default(), &mut scene);
+    let boxes = fits::build_fits_report(&s.lib, &s.model.wardrobe, &sockets, &mut scene);
+    let a = |v: Vec3| [v.x, v.y, v.z];
+    Inspect {
+        time,
+        pose,
+        marks: sockets.marks().iter().map(|(k, v)| (k.to_string(), a(*v))).collect(),
+        dirs: sockets.dirs().iter().map(|(k, v)| (k.to_string(), a(*v))).collect(),
+        sockets: sockets
+            .0
+            .iter()
+            .map(|(k, m)| {
+                (
+                    k.name().to_string(),
+                    Frame {
+                        pos: a(m.transform_point3(Vec3::ZERO)),
+                        x: a(m.transform_vector3(Vec3::X).normalize()),
+                        y: a(m.transform_vector3(Vec3::Y).normalize()),
+                        z: a(m.transform_vector3(Vec3::Z).normalize()),
+                    },
+                )
+            })
+            .collect(),
+        items: boxes.into_iter().map(|(id, lo, hi)| ItemBox { id, min: a(lo), max: a(hi) }).collect(),
+        triangles: scene.tris.len(),
+    }
+}
+
+// ---------- expression / emotion / gaze ----------
+
+/// Expression preset id.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ExpressionId {
+    Neutral,
+    EyeContact,
+    Thinking,
+    HappyBruxing,
+    CuriousWhisking,
+    EarsBackAnnoyed,
+    SmugCrownAdjust,
+}
+
+impl ExpressionId {
+    pub fn id(self) -> &'static str {
+        match self {
+            ExpressionId::Neutral => "neutral",
+            ExpressionId::EyeContact => "eye-contact",
+            ExpressionId::Thinking => "thinking",
+            ExpressionId::HappyBruxing => "happy-bruxing",
+            ExpressionId::CuriousWhisking => "curious-whisking",
+            ExpressionId::EarsBackAnnoyed => "ears-back-annoyed",
+            ExpressionId::SmugCrownAdjust => "smug-crown-adjust",
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExpressionParams {
+    pub preset: ExpressionId,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct ExpressionInfo {
+    pub id: String,
+    pub label: String,
+    pub valence: f32,
+    pub arousal: f32,
+    pub rig: RigParams,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EmotionParams {
+    /// -1 (negative)..1 (positive).
+    pub valence: f32,
+    /// -1 (calm)..1 (excited).
+    pub arousal: f32,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct EmotionState {
+    pub valence: f32,
+    pub arousal: f32,
+    pub rig: RigParams,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GazeParams {
+    /// World point to look at.
+    #[serde(default)]
+    pub point: Option<[f32; 3]>,
+    /// Look into this viewport's camera (eye contact with it).
+    #[serde(default)]
+    pub view: Option<ViewKind>,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct GazeResult {
+    pub gaze_yaw: f32,
+    pub gaze_pitch: f32,
+    /// True when the target was outside the eye's range and got clamped.
+    pub clamped: bool,
+}
+
+// ---------- fit.* / outfit.* ----------
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct ItemInfo {
+    pub id: String,
+    pub name: String,
+    pub socket: String,
+    pub slots: Vec<String>,
+    pub tags: Vec<String>,
+    pub conflicts: Vec<String>,
+    pub requires: Vec<String>,
+    pub coexists: Vec<String>,
+    pub variants: Vec<String>,
+    /// "recipe" or the mesh file path.
+    pub mesh: String,
+    pub worn: bool,
+    pub locked: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct OutfitInfo {
+    pub name: String,
+    pub items: Vec<(String, String)>,
+    pub locked: Vec<String>,
+}
+
+/// A problem in the fits library, with what to do about it.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct FitIssue {
+    /// File name or item id.
+    pub file: String,
+    pub message: String,
+    pub hint: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct FitList {
+    /// The directory items load from (none: built-ins only).
+    pub dir: Option<String>,
+    pub items: Vec<ItemInfo>,
+    pub outfits: Vec<OutfitInfo>,
+    pub errors: Vec<FitIssue>,
+    pub sockets: Vec<String>,
+}
+
+pub fn validate(lib: &fits::Library) -> Vec<FitIssue> {
+    let mut out: Vec<FitIssue> = lib
+        .errors
+        .iter()
+        .map(|e| {
+            let (file, msg) = e.split_once(": ").unwrap_or(("?", e));
+            FitIssue {
+                file: file.into(),
+                message: msg.into(),
+                hint: "fix the RON at the line:col shown; fields, shapes and sockets are in fits/README.md".into(),
+            }
+        })
+        .collect();
+    let ids: Vec<&String> = lib.items.keys().collect();
+    let near = |x: &str| -> String {
+        let stem = x.split('.').next().unwrap_or(x);
+        let c: Vec<&str> = ids.iter().filter(|i| i.starts_with(stem) || i.contains(x)).map(|s| s.as_str()).collect();
+        if c.is_empty() { "fit.list shows every id".into() } else { format!("did you mean {}?", c.join(", ")) }
+    };
+    for it in lib.items.values() {
+        if it.variants.is_empty() {
+            out.push(FitIssue { file: it.id.clone(), message: "no variants".into(), hint: "add Variant(id: \"default\", base: (r, g, b))".into() });
+        }
+        let parts = match &it.mesh {
+            fits::MeshSource::Recipe(p) => p,
+            fits::MeshSource::File { fallback, .. } => fallback,
+        };
+        if parts.is_empty() {
+            out.push(FitIssue { file: it.id.clone(), message: "mesh has no parts".into(), hint: "add at least one Part(shape: ...)".into() });
+        }
+        for r in it.requires.iter().chain(it.conflicts.iter()).chain(it.coexists.iter()) {
+            if !r.starts_with("tag:") && !r.starts_with("slot:") && !lib.items.contains_key(r) {
+                out.push(FitIssue { file: it.id.clone(), message: format!("rule names unknown item {r}"), hint: near(r) });
+            }
+        }
+    }
+    for o in &lib.outfits {
+        for (id, var) in &o.items {
+            match lib.items.get(id) {
+                None => out.push(FitIssue { file: format!("outfit {}", o.name), message: format!("unknown item {id}"), hint: near(id) }),
+                Some(it) if !var.is_empty() && !it.variants.iter().any(|v| &v.id == var) => out.push(FitIssue {
+                    file: format!("outfit {}", o.name),
+                    message: format!("{id} has no variant {var}"),
+                    hint: format!("variants: {}", it.variants.iter().map(|v| v.id.as_str()).collect::<Vec<_>>().join(", ")),
+                }),
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+pub fn fit_list(s: &Session) -> FitList {
+    FitList {
+        dir: s.lib_dir.as_ref().map(|p| p.display().to_string()),
+        items: s
+            .lib
+            .items
+            .values()
+            .map(|i| ItemInfo {
+                id: i.id.clone(),
+                name: i.name.clone(),
+                socket: i.socket.name().into(),
+                slots: i.slots.clone(),
+                tags: i.tags.clone(),
+                conflicts: i.conflicts.clone(),
+                requires: i.requires.clone(),
+                coexists: i.coexists.clone(),
+                variants: i.variants.iter().map(|v| v.id.clone()).collect(),
+                mesh: match &i.mesh {
+                    fits::MeshSource::Recipe(_) => "recipe".into(),
+                    fits::MeshSource::File { path, .. } => path.clone(),
+                },
+                worn: s.model.wardrobe.is_worn(&i.id),
+                locked: s.model.wardrobe.locked.contains(&i.id),
+            })
+            .collect(),
+        outfits: s.lib.outfits.iter().map(|o| OutfitInfo { name: o.name.clone(), items: o.items.clone(), locked: o.locked.clone() }).collect(),
+        errors: validate(&s.lib),
+        sockets: rat::Socket::ALL.iter().map(|k| k.name().to_string()).collect(),
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EquipParams {
+    pub id: String,
+    /// Variant id; omitted keeps the current one (or the first).
+    #[serde(default)]
+    pub variant: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IdParams {
+    pub id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LockParams {
+    pub id: String,
+    pub locked: bool,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RandomParams {
+    /// Same seed, same fit.
+    #[serde(default)]
+    pub seed: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NameParams {
+    pub name: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct SavedOutfit {
+    /// Written file, or none when no fits directory exists (kept in memory).
+    pub path: Option<String>,
+    pub outfit: OutfitInfo,
+}
+
+// ---------- camera / display / time / performance / snapshot / history ----------
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CameraParams {
+    pub view: ViewKind,
+    #[serde(default)]
+    pub reset: bool,
+    pub yaw: Option<f32>,
+    pub pitch: Option<f32>,
+    pub dist: Option<f32>,
+    pub pan: Option<[f32; 2]>,
+    pub half_h: Option<f32>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DisplayParams {
+    pub wire: Option<bool>,
+    pub gizmos: Option<bool>,
+    /// Show the agent-activity strip.
+    pub activity: Option<bool>,
+    /// Advance time (procedural layers and performances).
+    pub playing: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TimeParams {
+    /// Seconds. Procedural layers (blink, bruxing, twitch) are functions of time.
+    pub t: f64,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct TimeState {
+    pub time: f64,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PerformanceParams {
+    /// Timed commands. Give `cues` or `path`.
+    #[serde(default)]
+    pub cues: Option<Vec<Cue>>,
+    /// A JSON file: {"cues": [...]} or a bare array of cues.
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub looped: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct PerformanceState {
+    pub playing: bool,
+    pub cues: usize,
+    pub length: f64,
+    pub next: usize,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SnapshotParams {
+    /// Output PNG path.
+    pub path: String,
+    /// One view; omitted renders all four tiled 2x2.
+    #[serde(default)]
+    pub view: Option<ViewKind>,
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
+    /// Time to evaluate at (seconds); default now.
+    #[serde(default)]
+    pub t: Option<f64>,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct Snapshot {
+    pub path: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct HistoryState {
+    /// Whether this call moved the model.
+    pub changed: bool,
+    pub undo: usize,
+    pub redo: usize,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BatchItem {
+    pub command: String,
+    #[serde(default)]
+    pub params: Value,
+}
+
+/// Run commands in order as one atomic change (one undo step). Any failure rolls back.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BatchParams {
+    pub commands: Vec<BatchItem>,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct BatchResult {
+    pub results: Vec<Value>,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct StateDump {
+    pub rig: RigParams,
+    pub pose: Pose,
+    pub valence: f32,
+    pub arousal: f32,
+    pub preset: Option<String>,
+    pub worn: Vec<WornInfo>,
+    pub views: Vec<ViewCam>,
+    pub display: Display,
+    pub time: f64,
+    pub undo: usize,
+    pub redo: usize,
+    pub performance: Option<PerformanceState>,
+    pub fits_dir: Option<String>,
+    pub fit_errors: usize,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ActivityParams {
+    /// Most recent first; default 20.
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+fn perf_state(s: &Session) -> Option<PerformanceState> {
+    s.playback.as_ref().map(|p| PerformanceState { playing: s.display.playing, cues: p.cues.len(), length: p.length, next: p.next })
+}
+
+pub fn dump(s: &Session) -> StateDump {
+    StateDump {
+        rig: s.model.rig,
+        pose: s.model.rig.pose(s.time),
+        valence: s.model.emotion.0,
+        arousal: s.model.emotion.1,
+        preset: s.model.preset.clone(),
+        worn: worn_info(s),
+        views: s.views.clone(),
+        display: s.display,
+        time: s.time,
+        undo: s.undo.len(),
+        redo: s.redo.len(),
+        performance: perf_state(s),
+        fits_dir: s.lib_dir.as_ref().map(|p| p.display().to_string()),
+        fit_errors: validate(&s.lib).len(),
+    }
+}
+
+fn view_index(s: &Session, k: ViewKind) -> usize {
+    s.views.iter().position(|v| v.kind == k).unwrap_or(0)
+}
+
+pub fn apply_expression(s: &mut Session, id: ExpressionId) -> RigParams {
+    let p = PRESETS.iter().find(|p| p.id == id.id()).expect("preset table matches ExpressionId");
+    s.model.rig = (p.make)();
+    s.model.emotion = p.va;
+    s.model.preset = Some(p.id.into());
+    if id == ExpressionId::SmugCrownAdjust && !s.model.wardrobe.is_worn("crown.circuit") {
+        let _ = s.model.wardrobe.equip(&s.lib, "crown.circuit", 0);
+    }
+    s.model.rig
+}
+
+fn build() -> Vec<Command> {
+    use Effect::*;
+    vec![
+        command("commands.list", Read, false, "List every command with its effect label; `schemas: true` adds params/result JSON Schemas.", |_s, p: ListParams| {
+            Ok(catalogue().iter().filter(|c| p.effect.is_none_or(|e| e == c.effect)).map(|c| c.info(p.schemas)).collect::<Vec<CommandInfo>>())
+        }),
+        command("commands.describe", Read, false, "One command's description, effect and params/result JSON Schemas.", |_s, p: DescribeParams| {
+            catalogue().iter().find(|c| c.name == p.name).map(|c| c.info(true)).ok_or_else(|| CmdError::new("unknown_command", format!("no command {}", p.name)).hint("ratcam commands list"))
+        }),
+        command("state.dump", Read, false, "The whole editor state: rig, pose, emotion, preset, worn fits, cameras, display, time, history depth.", |s, _: NoParams| Ok(dump(s))),
+        command("rig.get", Read, false, "Current rig controls and the evaluated pose (controls plus procedural layers) at the current time.", |s, _: NoParams| {
+            Ok(RigState { rig: s.model.rig, pose: s.model.rig.pose(s.time), time: s.time })
+        }),
+        command("rig.inspect", Read, false, "Measure the posed rat: eye centres and gaze directions, lid edges, ear tips and normals, jaw and nose tips, socket frames and worn items' bounding boxes. For verifying a pose numerically.", |s, p: InspectParams| Ok(inspect(s, p.t))),
+        command("rig.set", Edit, true, "Set (or with `relative: true`, nudge) any rig controls; values clamp to their ranges. Clears the active preset.", |s, p: RigPatch| {
+            apply_patch(&mut s.model.rig, &p);
+            s.model.preset = None;
+            Ok(s.model.rig)
+        }),
+        command("rig.reset", Edit, true, "Reset every rig control to the default (neutral) pose.", |s, _: NoParams| {
+            s.model.rig = RigParams::default();
+            s.model.emotion = (0.0, 0.0);
+            s.model.preset = Some("neutral".into());
+            Ok(s.model.rig)
+        }),
+        command("expression.list", Read, false, "Expression presets with their blend-space position and rig values.", |_s, _: NoParams| {
+            Ok(PRESETS.iter().map(|p| ExpressionInfo { id: p.id.into(), label: p.label.into(), valence: p.va.0, arousal: p.va.1, rig: (p.make)() }).collect::<Vec<_>>())
+        }),
+        command("expression.apply", Edit, true, "Apply an expression preset (replaces the rig controls, moves the blend-space puck). smug-crown-adjust also puts the circuit crown on if it's off.", |s, p: ExpressionParams| Ok(apply_expression(s, p.preset))),
+        command("emotion.set", Edit, true, "Move the emotion blend-space puck (valence x arousal); the blend drives lids, ears, whiskers, nose, jaw, bruxing, boggle, cheeks and head pitch. Gaze and head yaw are kept.", |s, p: EmotionParams| {
+            let (v, a) = (p.valence.clamp(-1.0, 1.0), p.arousal.clamp(-1.0, 1.0));
+            emotion::blend(v, a).apply(&mut s.model.rig);
+            s.model.emotion = (v, a);
+            s.model.preset = None;
+            Ok(EmotionState { valence: v, arousal: a, rig: s.model.rig })
+        }),
+        command("gaze.target", Edit, true, "Aim the eyes at a world point, or into a viewport's camera (`view`) for eye contact with it. Accounts for head follow.", |s, p: GazeParams| {
+            let target = match (p.point, p.view) {
+                (Some(pt), _) => Vec3::from(pt),
+                (None, Some(k)) => render::camera(&s.views[view_index(s, k)]).eye,
+                (None, None) => return Err(CmdError::new("invalid_params", "give point or view").hint("{\"view\": \"persp\"}")),
+            };
+            let d = target - Vec3::new(0.0, 0.1, 0.42);
+            let yaw = d.x.atan2(d.z).to_degrees();
+            let pitch = d.y.atan2((d.x * d.x + d.z * d.z).sqrt()).to_degrees();
+            let r = &mut s.model.rig;
+            let k = 1.0 + 0.2 * r.head_follow;
+            let gy = (yaw - r.head_yaw) / k;
+            let gp = (pitch - r.head_pitch) / k;
+            r.gaze_yaw = gy.clamp(-40.0, 40.0);
+            r.gaze_pitch = gp.clamp(-35.0, 35.0);
+            s.model.preset = None;
+            Ok(GazeResult { gaze_yaw: r.gaze_yaw, gaze_pitch: r.gaze_pitch, clamped: r.gaze_yaw != gy || r.gaze_pitch != gp })
+        }),
+        command("fit.list", Files, false, "Reload the fits library from disk and list items, outfits, sockets and validation errors (each with a fix). Call after writing an item file.", |s, _: NoParams| {
+            s.lib = fits::Library::load(s.lib_dir.as_deref());
+            let lib = &s.lib;
+            s.model.wardrobe.worn.retain(|w| lib.items.contains_key(&w.item));
+            Ok(fit_list(s))
+        }),
+        command("fit.equip", Edit, true, "Put an item on (or switch its variant). Items claiming the same slot come off unless a coexists rule allows both; locked items block the change.", |s, p: EquipParams| {
+            let item = s.lib.items.get(&p.id).ok_or_else(|| fit_err(format!("no item {}", p.id)))?;
+            let v = match &p.variant {
+                Some(vid) => item.variants.iter().position(|v| &v.id == vid).ok_or_else(|| {
+                    CmdError::new("not_found", format!("{} has no variant {vid}", p.id)).hint(format!("variants: {}", item.variants.iter().map(|v| v.id.as_str()).collect::<Vec<_>>().join(", ")))
+                })?,
+                None => s.model.wardrobe.variant_of(&p.id).unwrap_or(0),
+            };
+            let removed = s.model.wardrobe.equip(&s.lib, &p.id, v).map_err(fit_err)?;
+            Ok(change(s, removed))
+        }),
+        command("fit.unequip", Edit, true, "Take an item off (and anything that required it).", |s, p: IdParams| {
+            if !s.model.wardrobe.is_worn(&p.id) {
+                return Err(CmdError::new("not_found", format!("{} isn't worn", p.id)).hint("state.dump lists worn items"));
+            }
+            let removed = s.model.wardrobe.unequip(&s.lib, &p.id).map_err(fit_err)?;
+            Ok(change(s, removed))
+        }),
+        command("fit.lock", Edit, true, "Lock or unlock a worn item: locked items survive randomise, clear, outfit loads and conflicting equips.", |s, p: LockParams| {
+            if p.locked {
+                if !s.model.wardrobe.is_worn(&p.id) {
+                    return Err(CmdError::new("not_found", format!("{} isn't worn", p.id)).hint("fit.equip it first"));
+                }
+                s.model.wardrobe.locked.insert(p.id);
+            } else {
+                s.model.wardrobe.locked.remove(&p.id);
+            }
+            Ok(change(s, vec![]))
+        }),
+        command("fit.randomize", Edit, true, "Random outfit that obeys every rule and keeps locked items.", |s, p: RandomParams| {
+            let seed = p.seed.unwrap_or_else(|| s.time.to_bits() ^ 0x5EED);
+            let before: Vec<String> = s.model.wardrobe.worn.iter().map(|w| w.item.clone()).collect();
+            s.model.wardrobe.randomize(&s.lib, seed);
+            let removed = before.into_iter().filter(|i| !s.model.wardrobe.is_worn(i)).collect();
+            Ok(change(s, removed))
+        }),
+        command("fit.clear", Edit, true, "Take everything off except locked items.", |s, _: NoParams| {
+            let w = &mut s.model.wardrobe;
+            let removed: Vec<String> = w.worn.iter().filter(|x| !w.locked.contains(&x.item)).map(|x| x.item.clone()).collect();
+            let locked = w.locked.clone();
+            w.worn.retain(|x| locked.contains(&x.item));
+            Ok(change(s, removed))
+        }),
+        command("outfit.load", Edit, true, "Wear a named outfit (replaces everything except locked items).", |s, p: NameParams| {
+            let o = s.lib.outfit(&p.name).cloned().ok_or_else(|| {
+                CmdError::new("not_found", format!("no outfit {}", p.name)).hint(format!("outfits: {}", s.lib.outfits.iter().map(|o| o.name.as_str()).collect::<Vec<_>>().join(", ")))
+            })?;
+            let before: Vec<String> = s.model.wardrobe.worn.iter().map(|w| w.item.clone()).collect();
+            let warnings = s.model.wardrobe.wear_outfit(&s.lib, &o);
+            let removed = before.into_iter().filter(|i| !s.model.wardrobe.is_worn(i)).collect();
+            Ok(WornChange { warnings, ..change(s, removed) })
+        }),
+        command("outfit.save", Files, false, "Save what's worn (with variants and locks) as a named outfit in fits/outfits/<name>.ron.", |s, p: NameParams| {
+            let o = s.model.wardrobe.to_outfit(&s.lib, &p.name);
+            let src = ron::ser::to_string_pretty(&o, ron::ser::PrettyConfig::default()).map_err(|e| CmdError::new("failed", e.to_string()))?;
+            let path = match &s.lib_dir {
+                Some(dir) => {
+                    let slug: String = p.name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
+                    let path = dir.join("outfits").join(format!("{slug}.ron"));
+                    std::fs::write(&path, src).map_err(|e| CmdError::new("io", format!("{}: {e}", path.display())))?;
+                    Some(path.display().to_string())
+                }
+                None => None,
+            };
+            s.lib.outfits.retain(|x| x.name != o.name);
+            s.lib.outfits.push(o.clone());
+            Ok(SavedOutfit { path, outfit: OutfitInfo { name: o.name, items: o.items, locked: o.locked } })
+        }),
+        command("camera.view", Edit, false, "Orbit/pan/zoom a viewport camera, or reset it. Not an undo step.", |s, p: CameraParams| {
+            let i = view_index(s, p.view);
+            let v = &mut s.views[i];
+            if p.reset {
+                v.reset();
+            }
+            if let Some(x) = p.yaw { v.yaw = x }
+            if let Some(x) = p.pitch { v.pitch = x.clamp(-85.0, 85.0) }
+            if let Some(x) = p.dist { v.dist = x.clamp(1.5, 30.0) }
+            if let Some(x) = p.pan { v.pan = x }
+            if let Some(x) = p.half_h { v.half_h = x.clamp(0.1, 10.0) }
+            Ok(*v)
+        }),
+        command("display.set", Edit, false, "Toggle wireframe, gizmos, the agent-activity strip, or time playback. Not an undo step.", |s, p: DisplayParams| {
+            let d = &mut s.display;
+            if let Some(x) = p.wire { d.wire = x }
+            if let Some(x) = p.gizmos { d.gizmos = x }
+            if let Some(x) = p.activity { d.activity = x }
+            if let Some(x) = p.playing { d.playing = x }
+            Ok(*d)
+        }),
+        command("time.set", Edit, false, "Jump the clock (procedural blink, bruxing and twitch are functions of time). Not an undo step.", |s, p: TimeParams| {
+            s.time = p.t.max(0.0);
+            Ok(TimeState { time: s.time })
+        }),
+        command("performance.play", Edit, false, "Play timed commands (cues) from now: inline `cues` or a JSON `path`. The same file plays live or headless.", |s, p: PerformanceParams| {
+            let mut cues = match (p.cues, p.path) {
+                (Some(c), _) => c,
+                (None, Some(path)) => {
+                    let txt = std::fs::read_to_string(&path).map_err(|e| CmdError::new("io", format!("{path}: {e}")))?;
+                    let v: Value = serde_json::from_str(&txt).map_err(|e| CmdError::new("invalid_params", format!("{path}: {e}")))?;
+                    let arr = v.get("cues").cloned().unwrap_or(v);
+                    serde_json::from_value(arr).map_err(|e| CmdError::new("invalid_params", format!("{path}: {e}")).hint("[{\"t\": 0.5, \"command\": \"rig.set\", \"params\": {...}}]"))?
+                }
+                (None, None) => return Err(CmdError::new("invalid_params", "give cues or path")),
+            };
+            for c in &cues {
+                if !catalogue().iter().any(|x| x.name == c.command) {
+                    return Err(CmdError::new("unknown_command", format!("cue at {}s: no command {}", c.t, c.command)).hint("ratcam commands list"));
+                }
+            }
+            cues.sort_by(|a, b| a.t.total_cmp(&b.t));
+            let length = cues.last().map(|c| c.t).unwrap_or(0.0) + 0.5;
+            s.playback = Some(Playback { cues, start: s.time, next: 0, looped: p.looped, length });
+            s.display.playing = true;
+            Ok(perf_state(s).expect("just set"))
+        }),
+        command("performance.stop", Edit, false, "Stop the playing performance.", |s, _: NoParams| {
+            s.playback = None;
+            Ok(TimeState { time: s.time })
+        }),
+        command("snapshot.render", Read, false, "Render a PNG of one view or all four (2x2) with the current rig, fits and cameras. For agents to look at their work.", |s, p: SnapshotParams| {
+            let (w, h) = (p.width.unwrap_or(if p.view.is_some() { 800 } else { 1200 }).clamp(16, 8192), p.height.unwrap_or(if p.view.is_some() { 800 } else { 1000 }).clamp(16, 8192));
+            let mut tmp = s.clone_for_render();
+            if let Some(t) = p.t {
+                tmp.time = t;
+            }
+            let (w, h, rgba) = render::render_image(&tmp, p.view, w as usize, h as usize);
+            let path = std::path::PathBuf::from(&p.path);
+            if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+                std::fs::create_dir_all(dir).map_err(|e| CmdError::new("io", e.to_string()))?;
+            }
+            raster::write_png(&path, w, h, &rgba).map_err(|e| CmdError::new("io", format!("{}: {e}", p.path)))?;
+            Ok(Snapshot { path: std::fs::canonicalize(&path).unwrap_or(path).display().to_string(), width: w as u32, height: h as u32 })
+        }),
+        command("history.undo", Edit, false, "Undo the last undoable change (a batch is one step).", |s, _: NoParams| {
+            let changed = s.undo_step();
+            Ok(HistoryState { changed, undo: s.undo.len(), redo: s.redo.len() })
+        }),
+        command("history.redo", Edit, false, "Redo the last undone change.", |s, _: NoParams| {
+            let changed = s.redo_step();
+            Ok(HistoryState { changed, undo: s.undo.len(), redo: s.redo.len() })
+        }),
+        command("activity.list", Read, false, "Recent command calls from every client (UI, socket, CLI, batch, performance), newest first.", |s, p: ActivityParams| {
+            Ok(s.activity.iter().take(p.limit.unwrap_or(20)).cloned().collect::<Vec<Activity>>())
+        }),
+        command("batch", Edit, true, "Run commands in order as one atomic change and one undo step; any failure rolls everything back and names the failing command.", |s, p: BatchParams| {
+            let cmds: Vec<(String, Value)> = p.commands.into_iter().map(|c| (c.command, c.params)).collect();
+            Ok(BatchResult { results: s.batch(Source::Batch, &cmds)? })
+        }),
+    ]
+}

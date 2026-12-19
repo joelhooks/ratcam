@@ -54,10 +54,18 @@ impl Socket {
     }
 }
 
+/// Socket transforms plus named measurement points and directions (for agents to verify
+/// a pose numerically: eye aim, ear tips, jaw tip...).
 #[derive(Clone, Debug, Default)]
-pub struct Sockets(pub Vec<(Socket, Mat4)>);
+pub struct Sockets(pub Vec<(Socket, Mat4)>, pub Vec<(&'static str, Vec3)>, pub Vec<(&'static str, Vec3)>);
 
 impl Sockets {
+    pub fn marks(&self) -> &[(&'static str, Vec3)] {
+        &self.1
+    }
+    pub fn dirs(&self) -> &[(&'static str, Vec3)] {
+        &self.2
+    }
     pub fn get(&self, s: Socket) -> Mat4 {
         self.0.iter().find(|(k, _)| *k == s).map(|(_, m)| *m).unwrap_or(Mat4::IDENTITY)
     }
@@ -129,6 +137,8 @@ fn look(dir: Vec3) -> Mat4 {
 
 pub fn build_rat(p: &Pose, coat: &Coat, ov: Overlays, scene: &mut Scene) -> Sockets {
     let mut sockets = Vec::new();
+    let mut marks: Vec<(&'static str, Vec3)> = Vec::new();
+    let mut dirs: Vec<(&'static str, Vec3)> = Vec::new();
     let t = TAG_RAT;
 
     // Body stub (static, world frame): a faceted pear along +Y.
@@ -227,6 +237,9 @@ pub fn build_rat(p: &Pose, coat: &Coat, ov: Overlays, scene: &mut Scene) -> Sock
         scene.cap_z(&low, 10, 2, deg(40.0), coat.fur_dark, t);
         let eye_socket = head * Mat4::from_translation(c) * look(rest) * Mat4::from_translation(Vec3::new(0.0, 0.0, r + 0.02));
         sockets.push((if side > 0.0 { Socket::EyeL } else { Socket::EyeR }, eye_socket));
+        marks.push((if side > 0.0 { "eye_l" } else { "eye_r" }, aim.transform_point3(Vec3::ZERO)));
+        dirs.push((if side > 0.0 { "gaze_l" } else { "gaze_r" }, aim.transform_vector3(Vec3::Z).normalize()));
+        marks.push((if side > 0.0 { "lid_l_edge" } else { "lid_r_edge" }, lid.transform_point3(Vec3::new(0.0, -1.0, 0.0))));
         if ov.gaze_rays {
             let o = aim.transform_point3(Vec3::ZERO);
             let d = aim.transform_vector3(Vec3::Z).normalize();
@@ -246,6 +259,8 @@ pub fn build_rat(p: &Pose, coat: &Coat, ov: Overlays, scene: &mut Scene) -> Sock
         let inner = ear * Mat4::from_translation(Vec3::new(0.0, 0.19, 0.012)) * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2);
         scene.cylinder(&inner, 0.16, 0.16, 0.006, 9, true, coat.ear_inner, t);
         sockets.push((if side > 0.0 { Socket::EarL } else { Socket::EarR }, ear * Mat4::from_translation(Vec3::new(0.12 * side, 0.06, 0.0))));
+        marks.push((if side > 0.0 { "ear_l_tip" } else { "ear_r_tip" }, ear.transform_point3(Vec3::new(0.0, 0.41, 0.0))));
+        dirs.push((if side > 0.0 { "ear_l_normal" } else { "ear_r_normal" }, ear.transform_vector3(Vec3::Z).normalize()));
         if ov.joints {
             let a = ear.transform_point3(Vec3::ZERO);
             let b = ear.transform_point3(Vec3::new(0.0, 0.38, 0.0));
@@ -272,6 +287,9 @@ pub fn build_rat(p: &Pose, coat: &Coat, ov: Overlays, scene: &mut Scene) -> Sock
         }
     }
 
+    marks.push(("jaw_tip", jaw.transform_point3(Vec3::new(0.0, -0.235, 0.76))));
+    marks.push(("nose_tip", head.transform_point3(nose_c + Vec3::new(0.0, 0.0, 0.04))));
+    dirs.push(("head_forward", head.transform_vector3(Vec3::Z).normalize()));
     // Head-top socket sits on the cranium, tipped back slightly.
     sockets.push((Socket::HeadTop, head * Mat4::from_translation(Vec3::new(0.0, 0.43, -0.10)) * Mat4::from_rotation_x(deg(-8.0))));
     sockets.push((Socket::Brow, head * Mat4::from_translation(Vec3::new(0.0, 0.12, 0.50))));
@@ -285,7 +303,7 @@ pub fn build_rat(p: &Pose, coat: &Coat, ov: Overlays, scene: &mut Scene) -> Sock
         scene.segs.push(crate::mesh::Seg { a: jp, b: jt, c: [0.35, 0.75, 1.0], w: 2.0, overlay: true });
         scene.segs.push(crate::mesh::Seg { a: Vec3::new(0.0, -1.5, -0.3), b: neck, c: [0.95, 0.78, 0.25], w: 2.0, overlay: true });
     }
-    let sockets = Sockets(sockets);
+    let sockets = Sockets(sockets, marks, dirs);
     if ov.sockets {
         for (_, m) in &sockets.0 {
             let o = m.transform_point3(Vec3::ZERO);

@@ -3,7 +3,7 @@
 # [patch.crates-io] block (Rune needs it at the same rev).
 [workspace]
 resolver = "3"
-members = ["crates/ratcam-avatar", "crates/ratcam-td"]
+members = ["crates/ratcam-avatar", "crates/ratcam-commands", "crates/ratcam-td", "crates/ratcam-agent"]
 
 [workspace.package]
 version = "0.1.0"
@@ -17,6 +17,8 @@ serde = { version = "1", features = ["derive"] }
 ron = "0.10"
 glam = { version = "0.30", features = ["serde"] }
 png = "0.18"
+serde_json = "1"
+schemars = "1"
 
 [profile.release]
 debug = 1

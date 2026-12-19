@@ -1,0 +1,16 @@
+[package]
+name = "ratcam-commands"
+description = "The ratcam command catalogue: every editor action as a typed, schema'd, effect-labelled command"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ratcam-avatar = { path = "../ratcam-avatar" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+ron.workspace = true
+glam.workspace = true

@@ -240,7 +240,7 @@ pub struct Worn {
     pub variant: usize,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Wardrobe {
     pub worn: Vec<Worn>,
     pub locked: BTreeSet<String>,
@@ -424,9 +424,31 @@ fn emit_part(scene: &mut Scene, xf: &Mat4, part: &Part, col: Rgb) {
 
 /// Add every worn item to the scene at its socket.
 pub fn build_fits(lib: &Library, wardrobe: &Wardrobe, sockets: &Sockets, scene: &mut Scene) {
+    build_fits_report(lib, wardrobe, sockets, scene);
+}
+
+/// Like [`build_fits`], and returns each worn item's world bounding box (min, max).
+pub fn build_fits_report(lib: &Library, wardrobe: &Wardrobe, sockets: &Sockets, scene: &mut Scene) -> Vec<(String, Vec3, Vec3)> {
+    let mut report = Vec::new();
     for w in &wardrobe.worn {
-        let Some(item) = lib.items.get(&w.item) else { continue };
-        let Some(v) = item.variants.get(w.variant).or(item.variants.first()) else { continue };
+        let first = scene.tris.len();
+        build_one(lib, w, sockets, scene);
+        let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+        for t in &scene.tris[first..] {
+            for p in t.p {
+                lo = lo.min(p);
+                hi = hi.max(p);
+            }
+        }
+        report.push((w.item.clone(), lo, hi));
+    }
+    report
+}
+
+fn build_one(lib: &Library, w: &Worn, sockets: &Sockets, scene: &mut Scene) {
+    {
+        let Some(item) = lib.items.get(&w.item) else { return };
+        let Some(v) = item.variants.get(w.variant).or(item.variants.first()) else { return };
         let xf = sockets.get(item.socket);
         let parts = match &item.mesh {
             MeshSource::Recipe(p) => p,

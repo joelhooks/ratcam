@@ -12,3 +12,4 @@ serde.workspace = true
 ron.workspace = true
 glam.workspace = true
 png.workspace = true
+schemars.workspace = true

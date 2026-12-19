@@ -1,0 +1,11 @@
+{"cues": [
+  {"t": 0.0, "command": "expression.apply", "params": {"preset": "eye-contact"}},
+  {"t": 0.0, "command": "gaze.target", "params": {"view": "persp"}},
+  {"t": 1.2, "command": "expression.apply", "params": {"preset": "thinking"}},
+  {"t": 2.6, "command": "fit.equip", "params": {"id": "hat.wizard", "variant": "dark-wizard"}},
+  {"t": 2.6, "command": "expression.apply", "params": {"preset": "happy-bruxing"}},
+  {"t": 4.2, "command": "expression.apply", "params": {"preset": "ears-back-annoyed"}},
+  {"t": 5.4, "command": "fit.equip", "params": {"id": "crown.circuit"}},
+  {"t": 5.4, "command": "expression.apply", "params": {"preset": "smug-crown-adjust"}},
+  {"t": 7.0, "command": "rig.reset", "params": {}}
+]}

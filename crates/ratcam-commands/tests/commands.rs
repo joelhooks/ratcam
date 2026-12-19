@@ -1,0 +1,108 @@
+use ratcam_commands::{CallOpts, Session, Source, catalogue::catalogue};
+use serde_json::json;
+
+fn s() -> Session {
+    let mut s = Session::new(None);
+    s.display.playing = false;
+    s
+}
+fn call(s: &mut Session, n: &str, p: serde_json::Value) -> Result<serde_json::Value, ratcam_commands::CmdError> {
+    s.call(Source::Cli, n, p, &CallOpts::default())
+}
+
+#[test]
+fn every_command_has_object_schemas_and_a_description() {
+    let mut names = std::collections::BTreeSet::new();
+    for c in catalogue() {
+        assert!(names.insert(c.name), "duplicate {}", c.name);
+        assert!(!c.description.is_empty(), "{}", c.name);
+        let p = serde_json::to_value((c.params_schema)()).unwrap();
+        assert_eq!(p["type"], "object", "{} params must be an object schema", c.name);
+        let _ = serde_json::to_value((c.result_schema)()).unwrap();
+    }
+    for required in ["rig.set", "rig.get", "expression.apply", "emotion.set", "gaze.target", "fit.equip", "fit.unequip", "outfit.save", "outfit.load", "fit.list", "camera.view", "performance.play", "snapshot.render", "state.dump", "history.undo", "history.redo", "commands.list", "commands.describe", "batch"] {
+        assert!(names.contains(required), "missing {required}");
+    }
+}
+
+#[test]
+fn unknown_fields_are_rejected_with_a_hint() {
+    let mut s = s();
+    let e = call(&mut s, "rig.set", json!({"gaze_yew": 10})).unwrap_err();
+    assert_eq!(e.code, "invalid_params");
+    assert!(e.hint.unwrap().contains("describe rig.set"));
+}
+
+#[test]
+fn batch_is_atomic_and_one_undo_step() {
+    let mut s = s();
+    let before = s.model.clone();
+    let e = call(&mut s, "batch", json!({"commands": [
+        {"command": "rig.set", "params": {"jaw_open": 1.0}},
+        {"command": "fit.equip", "params": {"id": "nope"}}
+    ]}))
+    .unwrap_err();
+    assert!(e.message.contains("command 1"));
+    assert_eq!(s.model, before, "rolled back");
+    call(&mut s, "batch", json!({"commands": [
+        {"command": "rig.set", "params": {"jaw_open": 1.0}},
+        {"command": "outfit.load", "params": {"name": "Dapper"}}
+    ]}))
+    .unwrap();
+    assert_eq!(s.undo.len(), 1);
+    call(&mut s, "history.undo", json!({})).unwrap();
+    assert_eq!(s.model, before);
+    call(&mut s, "history.redo", json!({})).unwrap();
+    assert!(s.model.wardrobe.is_worn("hat.top"));
+}
+
+#[test]
+fn ui_drags_coalesce_into_one_undo_step() {
+    let mut s = s();
+    for i in 0..20 {
+        s.call(Source::Ui, "rig.set", json!({"lids": i as f32 / 20.0}), &CallOpts { coalesce: Some("slider-lids".into()) }).unwrap();
+    }
+    assert_eq!(s.undo.len(), 1);
+}
+
+#[test]
+fn gaze_target_into_the_persp_camera_points_the_eyes_at_it() {
+    let mut s = s();
+    s.model.rig.head_follow = 0.0;
+    call(&mut s, "gaze.target", json!({"point": [0.0, 0.1, 5.0]})).unwrap();
+    let r = s.model.rig;
+    assert!(r.gaze_yaw.abs() < 0.01 && r.gaze_pitch.abs() < 0.01);
+    call(&mut s, "gaze.target", json!({"point": [5.0, 0.1, 0.42]})).unwrap();
+    assert_eq!(s.model.rig.gaze_yaw, 40.0, "clamped");
+}
+
+#[test]
+fn performance_cues_fire_on_tick() {
+    let mut s = s();
+    call(&mut s, "performance.play", json!({"cues": [
+        {"t": 0.1, "command": "expression.apply", "params": {"preset": "happy-bruxing"}},
+        {"t": 0.3, "command": "fit.equip", "params": {"id": "hat.wizard"}}
+    ]}))
+    .unwrap();
+    for _ in 0..30 {
+        s.tick(1.0 / 60.0);
+    }
+    assert_eq!(s.model.preset.as_deref(), Some("happy-bruxing"));
+    assert!(s.model.wardrobe.is_worn("hat.wizard"));
+}
+
+#[test]
+fn fit_list_reports_named_fixable_errors() {
+    let dir = std::env::temp_dir().join(format!("ratcam-fits-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("items")).unwrap();
+    std::fs::create_dir_all(dir.join("outfits")).unwrap();
+    std::fs::write(dir.join("items/broken.ron"), "Item(id: \"x\", name: \"X\", socket: head_tip, variants: [], mesh: Recipe([]))").unwrap();
+    std::fs::write(dir.join("items/needs.ron"), "Item(id: \"hat.halo\", name: \"Halo\", socket: head_top, requires: [\"crown.circut\"], variants: [Variant(id: \"gold\", base: (1,1,0))], mesh: Recipe([Part(shape: Torus(0.3, 0.02, 12, 3, 360.0))]))").unwrap();
+    let mut s = Session::new(Some(dir.clone()));
+    let v = call(&mut s, "fit.list", json!({})).unwrap();
+    let errs = v["errors"].as_array().unwrap();
+    assert!(errs.iter().any(|e| e["file"] == "broken.ron"), "{errs:?}");
+    assert!(errs.iter().any(|e| e["file"] == "hat.halo" && e["hint"].as_str().unwrap().contains("crown.circuit")), "{errs:?}");
+    assert!(v["items"].as_array().unwrap().iter().any(|i| i["id"] == "hat.halo"));
+    let _ = std::fs::remove_dir_all(dir);
+}

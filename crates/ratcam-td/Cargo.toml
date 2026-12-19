@@ -15,4 +15,6 @@ ratcam-avatar = { path = "../ratcam-avatar" }
 anyhow.workspace = true
 glam.workspace = true
 ron.workspace = true
+serde_json.workspace = true
+ratcam-commands = { path = "../ratcam-commands" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "5a5f8fa694e47926e2f14876e110f328f1973f7f", default-features = false, features = ["accessibility", "json", "png", "cpu-boot", "gles", "metal-backend", "wgpu-metal-fallback", "embedded-fonts", "tooling"] }
