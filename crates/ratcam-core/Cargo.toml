@@ -1,0 +1,13 @@
+[package]
+name = "ratcam-core"
+description = "Platform-free avatar engine core: behaviour sim, rig, character packs, performances, timing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+png.workspace = true

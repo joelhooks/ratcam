@@ -1,0 +1,283 @@
+{
+ "name": "shitrat",
+ "reference": "reference.png",
+ "crop": {
+  "x": 490,
+  "y": 40,
+  "size": 920,
+  "note": "hand-placed: crown to chest, face upper-centre; no face detector"
+ },
+ "model": "liveportrait_animals_v1.1",
+ "rig": {
+  "note": "Linear rig: exp = exp_source + sum(control * delta). Each delta is [kp, axis(0=x,1=y,2=z), coeff]. Calibrated on this face with tools/rat_probe.py and tools/rat_controls.py.",
+  "controls": {
+   "blink": [
+    [
+     11,
+     1,
+     0.04
+    ],
+    [
+     15,
+     1,
+     0.022
+    ],
+    [
+     13,
+     1,
+     -0.011
+    ],
+    [
+     16,
+     1,
+     -0.006
+    ]
+   ],
+   "gaze_x": [
+    [
+     11,
+     0,
+     0.012
+    ],
+    [
+     15,
+     0,
+     0.012
+    ]
+   ],
+   "gaze_y": [
+    [
+     11,
+     1,
+     0.006
+    ],
+    [
+     15,
+     1,
+     0.006
+    ],
+    [
+     13,
+     1,
+     0.004
+    ],
+    [
+     16,
+     1,
+     0.004
+    ]
+   ],
+   "jaw": [
+    [
+     19,
+     1,
+     0.03
+    ],
+    [
+     19,
+     2,
+     0.003
+    ],
+    [
+     17,
+     1,
+     -0.003
+    ]
+   ],
+   "ears": [
+    [
+     4,
+     0,
+     0.03
+    ],
+    [
+     10,
+     0,
+     -0.03
+    ]
+   ],
+   "smile": [
+    [
+     20,
+     1,
+     -0.01
+    ],
+    [
+     14,
+     1,
+     -0.02
+    ],
+    [
+     17,
+     1,
+     0.0065
+    ],
+    [
+     17,
+     2,
+     0.003
+    ],
+    [
+     13,
+     1,
+     -0.00275
+    ],
+    [
+     16,
+     1,
+     -0.00275
+    ],
+    [
+     3,
+     1,
+     -0.0035
+    ],
+    [
+     7,
+     1,
+     -0.0035
+    ]
+   ],
+   "nose": [
+    [
+     20,
+     1,
+     -0.01
+    ]
+   ]
+  },
+  "limits": {
+   "blink": [
+    -0.5,
+    1.05
+   ],
+   "gaze_x": [
+    -1.2,
+    1.2
+   ],
+   "gaze_y": [
+    -1,
+    1
+   ],
+   "jaw": [
+    0,
+    1.6
+   ],
+   "ears": [
+    -1,
+    1
+   ],
+   "smile": [
+    -1,
+    1.5
+   ],
+   "nose": [
+    -1,
+    1.5
+   ],
+   "head_pitch": [
+    -15,
+    15
+   ],
+   "head_yaw": [
+    -22,
+    22
+   ],
+   "head_roll": [
+    -12,
+    12
+   ]
+  },
+  "findings": [
+   "blink<-0.5 leaks a human iris into the bead eyes",
+   "gaze_x/gaze_y on bead eyes only move the highlight; aim the head for eye contact",
+   "jaw>1.4 shows incisors",
+   "ears>1 ghosts the left ear out from behind the crown"
+  ]
+ },
+ "emotion": {
+  "sigma": 0.45,
+  "note": "Rat emotion vocabulary, not a human one: bruxing + boggling when happy, ears flat and squint when afraid/angry, ears forward when curious.",
+  "anchors": [
+   {
+    "name": "neutral",
+    "valence": 0,
+    "arousal": 0,
+    "pose": {}
+   },
+   {
+    "name": "happy",
+    "valence": 0.8,
+    "arousal": 0.5,
+    "pose": {
+     "ears": 0.7,
+     "smile": 0.9
+    },
+    "brux": 1.0,
+    "boggle": 0.8
+   },
+   {
+    "name": "content",
+    "valence": 0.7,
+    "arousal": -0.5,
+    "pose": {
+     "ears": 0.3,
+     "blink": 0.35,
+     "smile": 0.4
+    },
+    "brux": 0.4
+   },
+   {
+    "name": "curious",
+    "valence": 0.3,
+    "arousal": 0.7,
+    "pose": {
+     "ears": 0.9,
+     "blink": -0.25,
+     "head_roll": 6,
+     "nose": 0.6
+    }
+   },
+   {
+    "name": "afraid",
+    "valence": -0.7,
+    "arousal": 0.8,
+    "pose": {
+     "ears": -1.0,
+     "blink": -0.3,
+     "head_pitch": 4,
+     "nose": 0.8
+    }
+   },
+   {
+    "name": "angry",
+    "valence": -0.8,
+    "arousal": 0.4,
+    "pose": {
+     "ears": -0.9,
+     "blink": 0.45,
+     "head_pitch": 5
+    }
+   },
+   {
+    "name": "sad",
+    "valence": -0.6,
+    "arousal": -0.6,
+    "pose": {
+     "ears": -0.4,
+     "blink": 0.3,
+     "head_pitch": 7
+    }
+   }
+  ]
+ },
+ "behaviour": {
+  "head_share": 0.8,
+  "think_look_deg": [
+   16.0,
+   -8.0
+  ]
+ },
+ "source_image": "source_256.png",
+ "note": "Character pack. The full-resolution reference art is not committed; source_256.png (the hand-cropped 256x256 network input) is all the engine needs."
+}

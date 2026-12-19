@@ -1,0 +1,16 @@
+[package]
+name = "ratcam-apple"
+description = "Apple RenderBackend: LivePortrait-class rig on Core ML (GPU) via objc2"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+ratcam-core = { path = "../ratcam-core" }
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-core-ml = "0.3"

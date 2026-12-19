@@ -1,0 +1,9 @@
+/target
+/models/
+characters/*/cache/
+characters/*/reference.png
+third_party/
+*.mlmodelc
+out/
+.venv/
+__pycache__/

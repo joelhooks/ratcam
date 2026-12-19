@@ -1,0 +1,17 @@
+# ratcam performance v1 — behaviour-engine demo. No hand-keyed rig: the sim
+# decides gaze, saccades, blinks, emotion and jaw from these cues.
+fps 30
+duration 16
+seed 7
+
+cue 0.0 state listen
+cue 0.0 affect 0.2 0.1
+cue 4.0 state think
+cue 4.0 affect 0.1 0.4
+cue 5.8 speak 8.6 4.5            # answer: talk state, syllable jaw, back to the lens
+cue 7.2 phrase
+cue 8.6 affect 0.85 0.5          # pleased with itself: bruxing + boggling
+cue 8.6 state listen
+cue 11.0 affect -0.75 0.7        # startled: ears back
+cue 13.0 affect 0.0 0.0
+cue 13.0 state idle

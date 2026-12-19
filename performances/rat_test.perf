@@ -1,0 +1,101 @@
+# ratcam performance v1 — the Apple rat test (explicit rig, no behaviour engine)
+# Head channels are degrees relative to the reference pose (the throne rat already
+# looks down the lens). Rig channels are unitless; see characters/<pack>/character.json.
+#
+#   key <t> <channel> <value> [smooth|linear|step]   keyframe (default smooth)
+#   chatter <t0> <t1> <channel> <hz> <amp>             additive amp*(0.5-0.5cos(2*pi*hz*(t-t0)))
+#   blink <t> [dur_s]                                  additive blink pulse (default 0.16 s)
+#   cue <t> <verb> ...                                 behaviour-engine cue (ignored in explicit mode)
+fps 30
+duration 13.5
+
+# 0.0–2.4  eye contact: hold the lens, breathe
+key 0.0 head_yaw 0
+key 0.0 head_pitch 0
+key 0.0 gaze_x 0
+chatter 0.0 2.4 head_pitch 0.4 0.8
+blink 1.3
+
+# 2.4–4.6  look up and away to think; eyes lead, head follows
+key 2.40 gaze_x 0
+key 2.50 gaze_x -1.0
+key 2.40 head_yaw 0
+key 2.80 head_yaw -16
+key 2.40 head_pitch 0
+key 2.80 head_pitch -7
+key 2.40 head_roll 0
+key 2.90 head_roll -4
+blink 2.42
+chatter 3.0 4.4 nose 6 0.8
+blink 3.7
+key 4.40 head_yaw -16
+key 4.40 head_pitch -7
+key 4.40 head_roll -4
+key 4.40 gaze_x -1.0
+
+# 4.6  come back to the lens: eyes first, then head, with a blink on the shift
+key 4.50 gaze_x 0
+key 4.40 head_yaw -16
+key 4.75 head_yaw 0
+key 4.40 head_pitch -7
+key 4.75 head_pitch 1.5
+key 5.00 head_pitch 0
+key 4.75 head_roll 0
+blink 4.48
+
+# 5.0–6.0  hold contact, small nod
+key 5.30 head_pitch 0
+key 5.50 head_pitch 3
+key 5.75 head_pitch 0
+
+# 6.0–8.2  happy rat: bruxing (fast jaw chatter), eye boggle, ears forward, smile
+key 6.00 ears 0
+key 6.30 ears 0.8
+key 6.00 smile 0
+key 6.30 smile 0.9
+chatter 6.2 8.0 jaw 8 0.8
+chatter 6.4 8.0 blink 7 -0.45
+key 8.00 ears 0.8
+key 8.30 ears 0
+key 8.00 smile 0.9
+key 8.30 smile 0
+
+# 8.5–10.6  fear/anger: ears flat back, squint, head drops and turns slightly, fast sniffing
+key 8.40 ears 0
+key 8.70 ears -1.0
+key 8.40 blink 0
+key 8.70 blink 0.45
+key 8.40 head_pitch 0
+key 8.80 head_pitch 6
+key 8.40 head_yaw 0
+key 8.80 head_yaw 6
+chatter 8.8 10.4 nose 9 1.0
+key 10.40 ears -1.0
+key 10.80 ears 0
+key 10.40 blink 0.45
+key 10.70 blink 0
+key 10.40 head_pitch 6
+key 10.80 head_pitch 0
+key 10.40 head_yaw 6
+key 10.80 head_yaw 0
+
+# 11.0–13.5  talking to you: jaw syllables, eye contact, a blink at the phrase break
+key 11.00 jaw 0
+key 11.12 jaw 0.9
+key 11.25 jaw 0.15
+key 11.38 jaw 1.2
+key 11.52 jaw 0.1
+key 11.66 jaw 0.7
+key 11.80 jaw 0.05
+key 11.95 jaw 1.0
+key 12.10 jaw 0
+blink 12.25
+key 12.40 jaw 0
+key 12.52 jaw 1.3
+key 12.68 jaw 0.2
+key 12.82 jaw 0.8
+key 12.96 jaw 0.1
+key 13.10 jaw 1.1
+key 13.30 jaw 0
+chatter 11.0 13.5 head_yaw 2.2 2.0
+chatter 11.0 13.5 head_pitch 3.1 1.5

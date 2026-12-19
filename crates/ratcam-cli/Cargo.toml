@@ -1,0 +1,17 @@
+[package]
+name = "ratcam-cli"
+description = "ratcam command line: render, rig, bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ratcam"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+ratcam-core = { path = "../ratcam-core" }
+ratcam-apple = { path = "../ratcam-apple" }
