@@ -207,7 +207,7 @@ fn shot_setup(s: &Session, id: &str, px_scale: f32) -> (raster::Camera, raster::
         // rig sheet. Keep the eye line one third down in both program crops.
         "webcam" if s.avatar.is_some() => (
             Camera::orbit(Vec3::new(-0.23, -0.155, 0.26), 0., 2., 5.6, 16.),
-            raster::Style { bg_top: [0.55, 0.52, 0.48], bg_bottom: [0.30, 0.28, 0.26], ..persp },
+            raster::Style { daylight: true, bg_top: [0.55, 0.52, 0.48], bg_bottom: [0.30, 0.28, 0.26], ..persp },
             none,
         ),
         "front" | "side" if s.avatar.is_some() => (Camera::ortho(if id == "front" {Vec3::Z} else {Vec3::X},Vec3::Y,Vec3::new(0.,-0.78,0.),1.94),raster::Style {wire:0.14,..ortho},all),

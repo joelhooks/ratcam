@@ -226,12 +226,18 @@ impl Character {
                 *n = n.normalize_or_zero();
             }
             let roughness = mesh.material.roughness.clamp(0.09, 1.);
+            // Ear cartilage transmits the program window's backlight.
+            let kind = if mesh.material.name.as_deref() == Some("Pinna") {
+                -3.
+            } else {
+                -1.
+            };
             for &i in mesh.indices {
                 let i = i as usize;
                 let color = colors[i];
                 surface.vertices.push([
                     (mesh.positions[i] - self.origin).extend(color.w).to_array(),
-                    normals[i].extend(-1.).to_array(),
+                    normals[i].extend(kind).to_array(),
                     color.with_w(roughness).to_array(),
                 ]);
             }

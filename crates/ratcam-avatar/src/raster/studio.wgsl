@@ -28,8 +28,59 @@ struct Surface {
     return Surface(select(view.vp * vec4f(p.xyz,1), p, n.w > 0.0), p.xyz, n.xyz, color, n.w, bary, p.w);
 }
 
+// Out-of-focus room behind the subject. Analytic contours, not a captured
+// camera image; the transition width is the circle of confusion at each depth.
+fn soft_box(p: vec2f, center: vec2f, half_size: vec2f, blur: f32) -> f32 {
+    let q = abs(p-center) - half_size;
+    let d = length(max(q,vec2f(0))) + min(max(q.x,q.y),0.0);
+    return 1.0-smoothstep(-blur,blur,d);
+}
+
+fn room(uv: vec2f) -> vec3f {
+    let x = uv.x;
+    let y = uv.y;
+    // Plaster in indirect daylight, window reveal and gauze curtain.
+    let light = smoothstep(0.08,0.73,x) * (1.0-0.45*y);
+    var c = mix(vec3f(0.60,0.57,0.54),vec3f(0.82,0.79,0.74),light);
+    c += 0.08 * (0.75-y);
+    let recess = vec2f(x, y-0.05*x);
+    c -= 0.12 * soft_box(recess,vec2f(0.08,0.27),vec2f(0.28,0.017),0.045);
+    c -= 0.19 * soft_box(recess,vec2f(0.015,0.19),vec2f(0.08,0.075),0.049);
+    c *= 1.0 - 0.24 * soft_box(uv,vec2f(0.89,0.38),vec2f(0.02,0.8),0.052);
+    c = mix(c,vec3f(1.0,1.0,1.0),smoothstep(0.91,0.95,x));
+    c -= vec3f(0.13,0.11,0.08)*soft_box(uv,vec2f(0.976,0.45),vec2f(0.008,0.6),0.024);
+    let sill = vec2f(x,y-0.55*x);
+    let window_side = smoothstep(0.87,0.92,x);
+    c = mix(c,vec3f(0.55,0.51,0.45),window_side*smoothstep(0.07,0.13,sill.y));
+    c += 0.24 * window_side * soft_box(sill,vec2f(1.0,0.085),vec2f(0.16,0.014),0.024);
+    // Shadow behind the sofa, cushions and a sunlit linen pillow.
+    let seat = vec2f(x,y-0.045*x);
+    c *= 1.0 - 0.29*smoothstep(0.47,0.66,seat.y);
+    c = mix(c,vec3f(0.34,0.32,0.31),soft_box(seat,vec2f(0.16,0.88),vec2f(0.28,0.29),0.047));
+    c = mix(c,vec3f(0.52,0.49,0.46),soft_box(seat,vec2f(0.23,0.85),vec2f(0.12,0.20),0.033));
+    let pillow = vec2f(x-0.084*y, y+0.23*x);
+    c = mix(c,vec3f(0.80,0.77,0.70)-0.28*(y-0.75),soft_box(pillow,vec2f(-0.03,0.92),vec2f(0.079,0.22),0.046));
+    // Sunlit table and a potted plant in the middle distance.
+    c = mix(c,vec3f(0.46,0.32,0.20),soft_box(uv,vec2f(0.84,0.75),vec2f(0.113,0.027),0.029));
+    c = mix(c,vec3f(0.30,0.23,0.17),soft_box(uv,vec2f(0.92,0.93),vec2f(0.011,0.16),0.017));
+    let pot = soft_box(uv,vec2f(0.855,0.658),vec2f(0.037,0.056),0.023);
+    c = mix(c,vec3f(0.82,0.81,0.78)+3.9*(x-0.85),pot);
+    c -= soft_box(uv,vec2f(0.853,0.57),vec2f(0.006,0.055),0.023)*0.18;
+    for (var i=0; i<23; i++) {
+        let f = f32(i);
+        let branch = vec2f(sin(2.4*f)*0.041,cos(1.7*f)*0.077);
+        let d = (uv - vec2f(0.849,0.525) - branch) * vec2f(1.77,1.0);
+        let leaf = 1.0 - smoothstep(0.0,0.052,length(d));
+        c = mix(c,vec3f(0.22,0.27,0.15) + 0.18*sin(f*0.9),0.73*leaf);
+    }
+    let shade = 1.0 - 0.23*dot(uv-0.5,uv-0.5) - 0.12*smoothstep(0.75,1.1,y);
+    return c * shade;
+}
+
+
 fn backdrop(p: vec2f) -> vec3f {
     let uv = p / view.size.xy;
+    if view.top.w > 0.0 { return room(uv); }
     let offset = p - 0.5 * view.size.xy;
     var bg = mix(view.top.rgb, view.bottom.rgb, uv.y);
     if view.size.z > 0.0 {
@@ -75,21 +126,30 @@ fn light(n: vec3f, v: vec3f, l: vec3f, base: vec3f, rough: f32) -> vec3f {
     if s.kind == 2.0 { return vec4f(s.color.rgb, 1); }
     let v = select(normalize(view.eye.xyz - s.world), view.direction.xyz, view.eye.w > 0.0);
     let n = normalize(select(-s.normal, s.normal, dot(v,s.normal) >= 0.0));
+    let daylight = view.top.w > 0.0;
+    let window = normalize(vec3f(0.94,0.39,0.26));
     if s.kind == -2.0 {
         let t = clamp(s.color.w * 16.0 - 0.5, 0.0, 15.0);
         let band = mix(view.groom[u32(t)], view.groom[min(u32(t)+1u, 15u)], fract(t));
         // Compress the ramp at subpixel widths so its dark tip doesn't
         // become an isolated black sample against the underlying coat.
         let albedo = s.color.rgb * (0.31 + 0.93 * band.rgb);
-        let l = normalize(vec3f(-0.55,0.85,0.65));
+        let l = select(normalize(vec3f(-0.55,0.85,0.65)), window, daylight);
         let h = normalize(l + v);
         let tangent = strand * inverseSqrt(max(dot(strand,strand), 1e-30));
         let sin_th = sqrt(saturate(1.0 - pow(abs(dot(tangent,h)), 2.0)));
         let wrap = saturate((dot(n,l)+0.35) / 1.35);
         let glint = 0.085 * pow(sin_th, 22.0) * wrap;
         let rim = saturate(dot(n,normalize(vec3f(0.6,0.7,-0.8))));
-        let lit = albedo * (vec3f(0.42,0.46,0.51) + wrap*vec3f(1.13,1.02,0.9) + 0.75*rim)
+        var lit = albedo * (vec3f(0.42,0.46,0.51) + wrap*vec3f(1.13,1.02,0.9) + 0.75*rim)
                 + glint * vec3f(1.0,0.91,0.78);
+        if daylight {
+            let edge = pow(saturate(1.0 - dot(n,v)), 2.0);
+            let sun = pow(wrap,1.6);
+            let bounce = vec3f(0.31,0.31,0.32) + 0.075 * n.y;
+            lit = albedo * (bounce + sun * vec3f(2.65,2.55,2.46))
+                + (1.9 * glint * sun + 0.26 * edge * rim) * vec3f(1.0,0.95,0.84);
+        }
         let rgb = pow(lit / (1.0 + 0.5 * lit), vec3f(1.0/2.2));
         let wire = 1.0 - smoothstep(0.25, 1.15 * view.direction.w, min(edges.x, min(edges.y, edges.z)));
         return vec4f(mix(rgb, view.wire.rgb, wire * min(1.0, 1.8 * view.wire.w)), saturate(band.a));
@@ -98,8 +158,20 @@ fn light(n: vec3f, v: vec3f, l: vec3f, base: vec3f, rough: f32) -> vec3f {
     let key = light(n, v, normalize(vec3f(-0.55,0.85,0.65)), base, s.color.w);
     let fill = light(n, v, normalize(vec3f(0.8,0.2,0.45)), base, s.color.w);
     let rim = light(n, v, normalize(vec3f(0.6,0.7,-0.8)), base, s.color.w);
-    let lit = base * (0.16 + 0.08 * n.y) + key * vec3f(4.4,3.95,3.55)
+    var lit = base * (0.16 + 0.08 * n.y) + key * vec3f(4.4,3.95,3.55)
             + fill * vec3f(1.15,1.45,1.85) + rim * vec3f(3.7,4.1,4.6);
+    if daylight {
+        let key_light = light(n, v, window, base, max(0.24,s.color.w));
+        let soft = saturate((dot(n,window) + 0.45) / 1.45);
+        lit = base * (0.22 + 0.06 * n.y + 0.45 * soft)
+            + key_light * vec3f(6.1,5.7,5.2) + rim * vec3f(1.8,1.7,1.5);
+        if s.kind == -3.0 {
+            // Thin ear rims pass warm light even on the unlit side.
+            let thin = pow(1.0 - saturate(dot(n,v)), 1.6);
+            let through = saturate(-dot(n,window));
+            lit += vec3f(0.81,0.22,0.15) * (0.07 + 0.45*through + 0.90*thin);
+        }
+    }
     let mapped = pow(lit / (1.0 + 0.5 * lit), vec3f(1.0/2.2));
     let color = select(vec3f(0.55,0.57,0.6), mapped, view.size.w > 0.0);
     let edge = 1.0 - smoothstep(0.25, 1.15 * view.direction.w, min(edges.x, min(edges.y, edges.z)));

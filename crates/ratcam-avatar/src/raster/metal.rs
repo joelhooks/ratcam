@@ -191,7 +191,7 @@ impl Engine {
             cam.eye.extend(ortho as u8 as f32),
             (cam.eye - cam.target).normalize().extend(s.px_scale),
             size.extend(s.grid as u8 as f32).extend(s.shade as u8 as f32),
-            Vec3::from(s.bg_top).extend(0.),
+            Vec3::from(s.bg_top).extend(s.daylight as u8 as f32),
             Vec3::from(s.bg_bottom).extend(0.),
             Vec3::from(s.wire_color).extend(s.wire),
             contact(scene, cam, size),
@@ -322,6 +322,23 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::mesh::Seg;
+
+    #[test]
+    fn window_lights_only_the_daylight_view() {
+        let gpu = Engine::new().expect("Metal adapter");
+        let mut cv = Canvas::new(128, 72);
+        let scene = Scene::default();
+        let cam = Camera::ortho(Vec3::Z, Vec3::Y, Vec3::ZERO, 1.);
+        let studio = Style::default();
+        gpu.render(&scene, &cam, &studio, &mut cv).unwrap();
+        let before = cv.rgba.clone();
+        let program = Style { daylight: true, ..studio };
+        gpu.render(&scene, &cam, &program, &mut cv).unwrap();
+        let row = &cv.rgba[24 * 128 * 4..];
+        assert!(row[122 * 4] > row[8 * 4].saturating_add(40));
+        gpu.render(&scene, &cam, &studio, &mut cv).unwrap();
+        assert_eq!(before, cv.rgba);
+    }
 
     #[test]
     fn metal_reads_unaligned_rows_and_respects_depth_and_overlays() {

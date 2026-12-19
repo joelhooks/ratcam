@@ -57,6 +57,8 @@ pub struct Style {
     pub bg_top: Rgb,
     pub bg_bottom: Rgb,
     pub grid: bool,
+    /// Window daylight and defocused interior in the Metal program feed.
+    pub daylight: bool,
     /// Wireframe overlay alpha (0 = none).
     pub wire: f32,
     pub wire_color: Rgb,
@@ -70,6 +72,7 @@ impl Default for Style {
             bg_top: [0.16, 0.17, 0.19],
             bg_bottom: [0.08, 0.085, 0.095],
             grid: false,
+            daylight: false,
             wire: 0.0,
             wire_color: [0.75, 0.78, 0.82],
             shade: true,
