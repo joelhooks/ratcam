@@ -1,0 +1,25 @@
+// ShitRat's signature: a crown soldered from circuit board.
+Item(
+    id: "crown.circuit",
+    name: "Circuit-board crown",
+    socket: head_top,
+    slots: ["head.top"],
+    tags: ["hat", "crown", "signature", "tech"],
+    variants: [
+        Variant(id: "green-pcb", base: (0.12, 0.40, 0.21), accent: (0.90, 0.70, 0.24), detail: (0.05, 0.06, 0.07)),
+        Variant(id: "black-pcb", base: (0.09, 0.10, 0.11), accent: (0.88, 0.66, 0.28), detail: (0.25, 0.80, 0.45)),
+        Variant(id: "gold", base: (0.86, 0.66, 0.20), accent: (0.20, 0.70, 0.40), detail: (0.10, 0.10, 0.10)),
+    ],
+    mesh: Recipe([
+        Part(shape: Cylinder(0.25, 0.28, 0.13, 9)),
+        // Points: 4-sided spikes around the band.
+        Part(shape: Cylinder(0.045, 0.0, 0.17, 4), pos: (0.255, 0.12, 0.0), radial: 7),
+        // Solder blobs on the tips.
+        Part(shape: Sphere(0.022, 0.022, 0.022, 5, 3), pos: (0.255, 0.29, 0.0), mat: Accent, radial: 7),
+        // Chips on the band.
+        Part(shape: Box(0.07, 0.04, 0.014), pos: (0.0, 0.065, 0.272), mat: Detail, radial: 5),
+        // Gold traces.
+        Part(shape: Torus(0.272, 0.007, 18, 3, 360.0), pos: (0.0, 0.025, 0.0), mat: Accent),
+        Part(shape: Torus(0.262, 0.006, 18, 3, 360.0), pos: (0.0, 0.11, 0.0), mat: Accent),
+    ]),
+)

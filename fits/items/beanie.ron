@@ -1,0 +1,17 @@
+Item(
+    id: "hat.beanie",
+    name: "Beanie",
+    socket: head_top,
+    slots: ["head.top"],
+    tags: ["hat", "beanie", "cozy"],
+    variants: [
+        Variant(id: "orange", base: (0.92, 0.45, 0.12), accent: (0.95, 0.92, 0.85)),
+        Variant(id: "teal", base: (0.10, 0.50, 0.52), accent: (0.95, 0.80, 0.20)),
+        Variant(id: "black", base: (0.10, 0.10, 0.11), accent: (0.80, 0.15, 0.20)),
+    ],
+    mesh: Recipe([
+        Part(shape: Dome(0.36, 0.30, 0.38, 10, 3), pos: (0.0, -0.08, 0.0)),
+        Part(shape: Torus(0.355, 0.05, 14, 4, 360.0), pos: (0.0, -0.07, 0.0), mat: Accent),
+        Part(shape: Sphere(0.08, 0.08, 0.08, 6, 4), pos: (0.0, 0.26, 0.0), mat: Accent),
+    ]),
+)

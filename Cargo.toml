@@ -1,18 +1,33 @@
+# td-editor branch: the technical-director editor and the 3D avatar rig.
+# When this merges with main, add these members to main's workspace and keep the
+# [patch.crates-io] block (Rune needs it at the same rev).
 [workspace]
 resolver = "3"
-members = ["crates/ratcam-core", "crates/ratcam-apple", "crates/ratcam-cli"]
+members = ["crates/ratcam-avatar", "crates/ratcam-td"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license = "UNLICENSED"
 publish = false
 
 [workspace.dependencies]
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+ron = "0.10"
+glam = { version = "0.30", features = ["serde"] }
 png = "0.18"
 
 [profile.release]
 debug = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[patch.crates-io]
+wgpu = { git = "https://github.com/anomalyco/rune", rev = "5a5f8fa694e47926e2f14876e110f328f1973f7f" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "5a5f8fa694e47926e2f14876e110f328f1973f7f" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "5a5f8fa694e47926e2f14876e110f328f1973f7f" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "5a5f8fa694e47926e2f14876e110f328f1973f7f" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "5a5f8fa694e47926e2f14876e110f328f1973f7f" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "5a5f8fa694e47926e2f14876e110f328f1973f7f" }

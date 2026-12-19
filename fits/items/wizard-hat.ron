@@ -1,0 +1,20 @@
+Item(
+    id: "hat.wizard",
+    name: "Wizard hat",
+    socket: head_top,
+    slots: ["head.top"],
+    tags: ["hat", "tall-hat", "magic"],
+    variants: [
+        Variant(id: "midnight", base: (0.12, 0.14, 0.42), accent: (0.95, 0.80, 0.25)),
+        Variant(id: "purple", base: (0.38, 0.14, 0.50), accent: (0.85, 0.88, 0.92)),
+        Variant(id: "dark-wizard", base: (0.06, 0.06, 0.08), accent: (0.40, 0.95, 0.55)),
+    ],
+    mesh: Recipe([
+        Part(shape: Cylinder(0.44, 0.40, 0.025, 12)),
+        Part(shape: Cylinder(0.25, 0.10, 0.36, 8), pos: (0.0, 0.02, 0.0)),
+        Part(shape: Cylinder(0.10, 0.0, 0.32, 8), pos: (0.0, 0.37, -0.03), rot: (-24.0, 0.0, 0.0)),
+        Part(shape: Box(0.05, 0.05, 0.05), pos: (0.12, 0.16, 0.17), rot: (0.0, 0.0, 45.0), mat: Accent),
+        Part(shape: Box(0.035, 0.035, 0.035), pos: (-0.08, 0.27, 0.12), rot: (0.0, 0.0, 45.0), mat: Accent),
+        Part(shape: Box(0.03, 0.03, 0.03), pos: (0.05, 0.08, 0.24), rot: (0.0, 0.0, 45.0), mat: Accent),
+    ]),
+)

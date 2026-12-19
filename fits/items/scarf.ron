@@ -1,0 +1,19 @@
+// Wraps the neck and covers the front, so it swaps out the bow tie by slot.
+Item(
+    id: "neck.scarf",
+    name: "Scarf",
+    socket: neck,
+    slots: ["neck.wrap", "neck.front"],
+    tags: ["neckwear", "cozy"],
+    variants: [
+        Variant(id: "red-stripe", base: (0.75, 0.12, 0.14), accent: (0.95, 0.90, 0.82)),
+        Variant(id: "green", base: (0.12, 0.45, 0.25), accent: (0.90, 0.75, 0.25)),
+        Variant(id: "hacker", base: (0.06, 0.06, 0.07), accent: (0.30, 0.95, 0.45)),
+    ],
+    mesh: Recipe([
+        Part(shape: Torus(0.34, 0.075, 14, 6, 360.0)),
+        Part(shape: Torus(0.35, 0.03, 14, 4, 360.0), pos: (0.0, 0.04, 0.0), mat: Accent),
+        Part(shape: Box(0.11, 0.34, 0.035), pos: (0.13, -0.2, 0.34), rot: (0.0, 0.0, 10.0)),
+        Part(shape: Box(0.112, 0.04, 0.037), pos: (0.16, -0.32, 0.34), rot: (0.0, 0.0, 10.0), mat: Accent),
+    ]),
+)

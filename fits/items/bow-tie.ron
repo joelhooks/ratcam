@@ -1,0 +1,16 @@
+Item(
+    id: "neck.bowtie",
+    name: "Bow tie",
+    socket: neck,
+    slots: ["neck.front"],
+    tags: ["formal", "neckwear"],
+    variants: [
+        Variant(id: "crimson", base: (0.70, 0.08, 0.12), accent: (0.50, 0.05, 0.08)),
+        Variant(id: "black", base: (0.07, 0.07, 0.08), accent: (0.03, 0.03, 0.03)),
+        Variant(id: "polka", base: (0.15, 0.25, 0.70), accent: (0.95, 0.95, 0.95)),
+    ],
+    mesh: Recipe([
+        Part(shape: Cylinder(0.10, 0.0, 0.15, 4), pos: (0.15, 0.0, 0.34), rot: (0.0, 0.0, 90.0), mirror_x: true),
+        Part(shape: Box(0.055, 0.065, 0.05), pos: (0.0, 0.0, 0.35), mat: Accent),
+    ]),
+)

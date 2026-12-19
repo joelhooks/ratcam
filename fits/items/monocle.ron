@@ -1,0 +1,17 @@
+// Shares the face.eyes slot with glasses but is allowed over them (`coexists`).
+Item(
+    id: "eyes.monocle",
+    name: "Monocle",
+    socket: eye_r,
+    slots: ["face.eyes"],
+    tags: ["eyewear", "formal"],
+    coexists: ["tag:glasses"],
+    variants: [
+        Variant(id: "gold", base: (0.90, 0.70, 0.25)),
+        Variant(id: "silver", base: (0.80, 0.82, 0.86)),
+    ],
+    mesh: Recipe([
+        Part(shape: Torus(0.105, 0.012, 14, 4, 360.0), pos: (0.0, 0.0, 0.02), rot: (90.0, 0.0, 0.0)),
+        Part(shape: Line([(0.0, -0.105, 0.02), (-0.04, -0.25, -0.02), (-0.03, -0.42, -0.08), (0.02, -0.55, -0.16)], 1.5)),
+    ]),
+)

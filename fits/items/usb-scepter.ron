@@ -1,0 +1,27 @@
+// The throne-room prop: a USB-A plug on a cable-wrapped staff.
+Item(
+    id: "prop.usb-scepter",
+    name: "USB-cable scepter",
+    socket: prop_r,
+    slots: ["hand.r"],
+    tags: ["prop", "tech", "signature"],
+    variants: [
+        Variant(id: "usb-a", base: (0.32, 0.30, 0.28), accent: (0.20, 0.21, 0.23), detail: (0.80, 0.82, 0.86)),
+        Variant(id: "usb-c-gold", base: (0.30, 0.22, 0.14), accent: (0.88, 0.70, 0.25), detail: (0.92, 0.80, 0.45)),
+    ],
+    mesh: File(
+        path: "meshes/usb-scepter.glb",
+        fallback: [
+            Part(shape: Cylinder(0.028, 0.024, 1.35, 6)),
+            Part(shape: Torus(0.04, 0.012, 8, 3, 360.0), pos: (0.0, 0.20, 0.0), mat: Rgb(0.90, 0.88, 0.84)),
+            Part(shape: Torus(0.04, 0.012, 8, 3, 360.0), pos: (0.0, 0.42, 0.0), rot: (12.0, 0.0, 0.0), mat: Rgb(0.90, 0.88, 0.84)),
+            Part(shape: Torus(0.04, 0.012, 8, 3, 360.0), pos: (0.0, 0.64, 0.0), rot: (-10.0, 0.0, 0.0), mat: Rgb(0.90, 0.88, 0.84)),
+            Part(shape: Torus(0.04, 0.012, 8, 3, 360.0), pos: (0.0, 0.86, 0.0), rot: (14.0, 0.0, 0.0), mat: Rgb(0.90, 0.88, 0.84)),
+            Part(shape: Torus(0.04, 0.012, 8, 3, 360.0), pos: (0.0, 1.08, 0.0), rot: (-8.0, 0.0, 0.0), mat: Rgb(0.90, 0.88, 0.84)),
+            Part(shape: Box(0.13, 0.20, 0.08), pos: (0.0, 1.42, 0.0), mat: Accent),
+            Part(shape: Box(0.10, 0.13, 0.04), pos: (0.0, 1.58, 0.0), mat: Detail),
+            Part(shape: Box(0.025, 0.03, 0.045), pos: (-0.025, 1.60, 0.0), mat: Rgb(0.05, 0.05, 0.05)),
+            Part(shape: Box(0.025, 0.03, 0.045), pos: (0.025, 1.60, 0.0), mat: Rgb(0.05, 0.05, 0.05)),
+        ],
+    ),
+)
