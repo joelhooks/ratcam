@@ -80,3 +80,7 @@ head sway) and the voice-driven jaw are layered on the rig per frame; the rig yo
 changed. `scripts/live/` runs it next to OBS: `ratcam-live.sh start|stop|status|obs-setup|live|still|shot`,
 `obsws.py` (stdlib obs-websocket client; the password is read from OBS's own config) and
 `voice_tap.py` (lip-sync from OBS's own audio meter for an input, so no audio device is opened).
+OBS reads `/raw.mjpg` through a Media Source (`ffmpeg_source`, format `mjpeg`, `framerate=30`,
+no buffering): about 60–90 ms from a command to OBS. Browser Sources work too where OBS's CEF does.
+Proof helpers: `latency.py`, `clip.py` (records the OBS scene via source screenshots), `sample.sh`
+(fps/CPU every 30 s).
