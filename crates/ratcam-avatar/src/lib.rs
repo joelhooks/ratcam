@@ -10,6 +10,7 @@
 
 pub mod emotion;
 pub mod fits;
+pub mod glb;
 pub mod mesh;
 pub mod raster;
 pub mod rat;
