@@ -127,9 +127,13 @@ fn init() -> State {
     s
 }
 
-fn poll(s: &mut State, t: f64, _tx: &mut Tx) -> bool {
+fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     let mut rebuild = false;
     while let Ok(req) = s.rx.try_recv() {
+        if req.method == "window.capture" {
+            capture(s, req, tx);
+            continue;
+        }
         let r = s.session.call(Source::Socket, &req.method, req.params, &CallOpts::default());
         let _ = req.reply.send(r);
         rebuild = true;
@@ -152,6 +156,34 @@ fn poll(s: &mut State, t: f64, _tx: &mut Tx) -> bool {
         rebuild = true;
     }
     rebuild
+}
+
+/// `window.capture`: validate through the catalogue's schema, then read back the next
+/// presented frame and write it as PNG.
+fn capture(s: &mut State, req: Request, tx: &mut Tx) {
+    let p: ratcam_commands::catalogue::WindowCaptureParams = match serde_json::from_value(req.params.clone()) {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = req.reply.send(Err(ratcam_commands::CmdError::new("invalid_params", e.to_string())));
+            return;
+        }
+    };
+    s.status = format!("capturing window → {}", p.path);
+    let reply = req.reply;
+    let path = p.path.clone();
+    let done = move |_s: &mut State, res: Result<rune::FramePixels, rune::CaptureError>, _tx: &mut Tx| {
+        let out = match res {
+            Ok(fp) => ratcam_avatar::raster::write_png(std::path::Path::new(&path), fp.width as usize, fp.height as usize, &fp.rgba)
+                .map(|_| json!({"path": path, "width": fp.width, "height": fp.height, "scale": fp.scale}))
+                .map_err(|e| ratcam_commands::CmdError::new("io", e.to_string())),
+            Err(e) => Err(ratcam_commands::CmdError::new("failed", format!("{e:?}"))),
+        };
+        let _ = reply.send(out);
+    };
+    match p.rect {
+        Some(r) => tx.capture_frame_rect(r, done),
+        None => tx.capture_frame(done),
+    }
 }
 
 fn setup(s: &mut State, wake: rune::Waker) {

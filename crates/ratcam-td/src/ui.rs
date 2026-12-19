@@ -405,14 +405,17 @@ fn wardrobe(s: &State) -> El {
     panel("WARDROBE · FITS LIBRARY", w, WIN.1 - TOP_H - PAD * 2.0 - GAP, body)
 }
 
-pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    // macOS draws the traffic lights over a full-size content view: start the bar after them.
+    let inset = cx.titlebar_inset();
     let d = s.session.display;
     let (u, r) = (s.session.undo.len(), s.session.redo.len());
     let top = row()
         .w(WIN.0)
         .h(TOP_H)
         .fill(hex(0x0f1113))
-        .px(12.0)
+        .pr(12.0)
+        .pl(12.0 + inset)
         .gap(8.0)
         .items_center()
         .child(t("RATCAM TD", 13.0, 800.0, GOLD))

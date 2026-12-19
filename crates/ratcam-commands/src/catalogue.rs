@@ -576,6 +576,28 @@ pub struct Snapshot {
     pub height: u32,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WindowCaptureParams {
+    /// Output PNG path (absolute; the CLI absolutizes relative paths).
+    pub path: String,
+    /// Crop `[x, y, width, height]` in window points; omitted captures the whole window.
+    #[serde(default)]
+    pub rect: Option<[f32; 4]>,
+}
+
+/// A capture of the live window's presented frame (what's on screen, minus OS chrome such as
+/// the macOS traffic lights).
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct WindowCapture {
+    pub path: String,
+    /// Device pixels.
+    pub width: u32,
+    pub height: u32,
+    /// Device pixels per point.
+    pub scale: f32,
+}
+
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct HistoryState {
     /// Whether this call moved the model.
@@ -860,6 +882,9 @@ fn build() -> Vec<Command> {
             }
             raster::write_png(&path, w, h, &rgba).map_err(|e| CmdError::new("io", format!("{}: {e}", p.path)))?;
             Ok(Snapshot { path: std::fs::canonicalize(&path).unwrap_or(path).display().to_string(), width: w as u32, height: h as u32 })
+        }),
+        command("window.capture", Read, false, "Capture the live editor window's presented frame (the real GPU frame on screen) to a PNG. Only the running editor answers it; headless, use snapshot.render or `ratcam eval --editor-png`.", |_s, _p: WindowCaptureParams| {
+            Err::<WindowCapture, _>(CmdError::new("unavailable", "window.capture needs the live editor").hint("start ratcam-td and use --target live, or use snapshot.render"))
         }),
         command("history.undo", Edit, false, "Undo the last undoable change (a batch is one step).", |s, _: NoParams| {
             let changed = s.undo_step();
