@@ -203,7 +203,13 @@ fn shot_setup(s: &Session, id: &str, px_scale: f32) -> (raster::Camera, raster::
     let all = rat::Overlays { gaze_rays: true, sockets: true, joints: true };
     match id {
         "beauty" if s.avatar.is_some() => (Camera::orbit(Vec3::new(0.,-0.73,0.),20.,6.,7.6,30.),persp,none),
-        "webcam" if s.avatar.is_some() => (Camera::orbit(Vec3::new(0.,-0.22,0.26), 0., 2., 3.8, 30.), raster::Style { bg_top: [0.55,0.52,0.48], bg_bottom:[0.30,0.28,0.26], ..persp }, none),
+        // Leave room on camera left for the raised plug even in the narrower
+        // rig sheet. Keep the eye line one third down in both program crops.
+        "webcam" if s.avatar.is_some() => (
+            Camera::orbit(Vec3::new(-0.23, -0.155, 0.26), 0., 2., 5.6, 16.),
+            raster::Style { bg_top: [0.55, 0.52, 0.48], bg_bottom: [0.30, 0.28, 0.26], ..persp },
+            none,
+        ),
         "front" | "side" if s.avatar.is_some() => (Camera::ortho(if id == "front" {Vec3::Z} else {Vec3::X},Vec3::Y,Vec3::new(0.,-0.78,0.),1.94),raster::Style {wire:0.14,..ortho},all),
         "top" if s.avatar.is_some() => (Camera::ortho(Vec3::Y,-Vec3::Z,Vec3::new(0.,0.,-0.2),1.72),raster::Style {wire:0.10,..ortho},none),
         "eye" if s.avatar.is_some() => (Camera::orbit(Vec3::new(0.356,0.064,0.38),30.,4.,1.09,30.),persp,none),
