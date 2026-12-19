@@ -3,7 +3,7 @@
 //! An item is one RON file in `fits/items/`. It names the socket it attaches to, the slots
 //! it claims, tags, explicit conflicts/requirements, colour variants, and a mesh: a
 //! procedural recipe of primitives now, a mesh file later. Outfits (`fits/outfits/`) are named
-//! sets of (item, variant). See `fits/README.md` for the format.
+//! sets of (item, variant). See `examples/data/fits/README.md` for the format.
 //!
 //! Rules:
 //! * Two items that claim the same slot conflict, unless either lists the other in
@@ -121,24 +121,24 @@ pub struct Outfit {
 /// Starter library compiled into the binary so a bare app bundle still has fits; files on
 /// disk with the same id override these.
 pub const BUILTIN_ITEMS: &[(&str, &str)] = &[
-    ("crown-circuit.ron", include_str!("../../../fits/items/crown-circuit.ron")),
-    ("crown-gem.ron", include_str!("../../../fits/items/crown-gem.ron")),
-    ("top-hat.ron", include_str!("../../../fits/items/top-hat.ron")),
-    ("beanie.ron", include_str!("../../../fits/items/beanie.ron")),
-    ("wizard-hat.ron", include_str!("../../../fits/items/wizard-hat.ron")),
-    ("headphones.ron", include_str!("../../../fits/items/headphones.ron")),
-    ("sunglasses.ron", include_str!("../../../fits/items/sunglasses.ron")),
-    ("monocle.ron", include_str!("../../../fits/items/monocle.ron")),
-    ("bow-tie.ron", include_str!("../../../fits/items/bow-tie.ron")),
-    ("scarf.ron", include_str!("../../../fits/items/scarf.ron")),
-    ("earring.ron", include_str!("../../../fits/items/earring.ron")),
-    ("usb-scepter.ron", include_str!("../../../fits/items/usb-scepter.ron")),
+    ("crown-circuit.ron", include_str!("../../../examples/data/fits/items/crown-circuit.ron")),
+    ("crown-gem.ron", include_str!("../../../examples/data/fits/items/crown-gem.ron")),
+    ("top-hat.ron", include_str!("../../../examples/data/fits/items/top-hat.ron")),
+    ("beanie.ron", include_str!("../../../examples/data/fits/items/beanie.ron")),
+    ("wizard-hat.ron", include_str!("../../../examples/data/fits/items/wizard-hat.ron")),
+    ("headphones.ron", include_str!("../../../examples/data/fits/items/headphones.ron")),
+    ("sunglasses.ron", include_str!("../../../examples/data/fits/items/sunglasses.ron")),
+    ("monocle.ron", include_str!("../../../examples/data/fits/items/monocle.ron")),
+    ("bow-tie.ron", include_str!("../../../examples/data/fits/items/bow-tie.ron")),
+    ("scarf.ron", include_str!("../../../examples/data/fits/items/scarf.ron")),
+    ("earring.ron", include_str!("../../../examples/data/fits/items/earring.ron")),
+    ("usb-scepter.ron", include_str!("../../../examples/data/fits/items/usb-scepter.ron")),
 ];
 pub const BUILTIN_OUTFITS: &[(&str, &str)] = &[
-    ("throne.ron", include_str!("../../../fits/outfits/throne.ron")),
-    ("wizard.ron", include_str!("../../../fits/outfits/wizard.ron")),
-    ("dapper.ron", include_str!("../../../fits/outfits/dapper.ron")),
-    ("studio.ron", include_str!("../../../fits/outfits/studio.ron")),
+    ("throne.ron", include_str!("../../../examples/data/fits/outfits/throne.ron")),
+    ("wizard.ron", include_str!("../../../examples/data/fits/outfits/wizard.ron")),
+    ("dapper.ron", include_str!("../../../examples/data/fits/outfits/dapper.ron")),
+    ("studio.ron", include_str!("../../../examples/data/fits/outfits/studio.ron")),
 ];
 
 #[derive(Clone, Debug, Default)]

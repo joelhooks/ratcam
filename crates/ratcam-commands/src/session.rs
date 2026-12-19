@@ -54,6 +54,10 @@ pub struct Model {
     pub emotion: (f32, f32),
     pub preset: Option<String>,
     pub wardrobe: fits::Wardrobe,
+    /// The loaded character pack (character.load), if any.
+    pub character: Option<String>,
+    /// The 3D rig's coat colours (from the character's `coat` block, else the default).
+    pub coat: ratcam_avatar::rat::Coat,
 }
 
 /// Display toggles (not undoable).
@@ -141,20 +145,9 @@ pub fn default_views() -> Vec<ViewCam> {
     ]
 }
 
-/// Where the fits library lives: `$RATCAM_FITS`, `./fits`, or `fits/` (or an app bundle's
-/// `Resources/fits`) beside the executable.
+/// The fits library to load: the data root's `fits/`, else the repo example's (see `data`).
 pub fn find_fits_dir() -> Option<PathBuf> {
-    if let Some(d) = std::env::var_os("RATCAM_FITS") {
-        return Some(PathBuf::from(d));
-    }
-    let mut cands = vec![PathBuf::from("fits")];
-    if let Ok(exe) = std::env::current_exe() {
-        for a in exe.ancestors().skip(1).take(6) {
-            cands.push(a.join("fits"));
-            cands.push(a.join("Resources/fits"));
-        }
-    }
-    cands.into_iter().find(|p| p.join("items").is_dir())
+    crate::data::fits_dir()
 }
 
 impl Session {
@@ -163,7 +156,7 @@ impl Session {
         let mut wardrobe = fits::Wardrobe::default();
         let _ = wardrobe.equip(&lib, "crown.circuit", 0);
         Session {
-            model: Model { rig: RigParams::default(), emotion: (0.0, 0.0), preset: Some("neutral".into()), wardrobe },
+            model: Model { rig: RigParams::default(), emotion: (0.0, 0.0), preset: Some("neutral".into()), wardrobe, character: None, coat: Default::default() },
             views: default_views(),
             display: Display { wire: true, gizmos: true, activity: true, playing: true },
             lib,

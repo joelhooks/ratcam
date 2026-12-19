@@ -27,7 +27,7 @@ pub fn style(s: &Session, k: ViewKind, px_scale: f32) -> raster::Style {
 pub fn build_scene(s: &Session, ov: rat::Overlays) -> (Scene, rat::Sockets) {
     let pose = s.model.rig.pose(s.time);
     let mut scene = Scene::default();
-    let sockets = rat::build_rat(&pose, &rat::Coat::default(), ov, &mut scene);
+    let sockets = rat::build_rat(&pose, &s.model.coat, ov, &mut scene);
     fits::build_fits(&s.lib, &s.model.wardrobe, &sockets, &mut scene);
     (scene, sockets)
 }

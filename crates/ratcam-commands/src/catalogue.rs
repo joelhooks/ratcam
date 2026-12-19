@@ -78,7 +78,7 @@ fn fit_err(e: String) -> CmdError {
     let hint = match code {
         "locked" => "unlock it first: fit.lock {id, locked: false}",
         "requires" => "equip the required item first, or use batch",
-        "not_found" => "fit.list shows every item id",
+        "not_found" => "fits.list shows every item id",
         _ => "unequip the other item, or add a coexists rule to one item's file",
     };
     CmdError::new(code, e).hint(hint)
@@ -215,7 +215,7 @@ pub fn inspect(s: &Session, t: Option<f64>) -> Inspect {
     let time = t.unwrap_or(s.time);
     let pose = s.model.rig.pose(time);
     let mut scene = ratcam_avatar::mesh::Scene::default();
-    let sockets = rat::build_rat(&pose, &rat::Coat::default(), rat::Overlays::default(), &mut scene);
+    let sockets = rat::build_rat(&pose, &s.model.coat, rat::Overlays::default(), &mut scene);
     let boxes = fits::build_fits_report(&s.lib, &s.model.wardrobe, &sockets, &mut scene);
     let a = |v: Vec3| [v.x, v.y, v.z];
     Inspect {
@@ -376,7 +376,7 @@ pub fn validate(lib: &fits::Library) -> Vec<FitIssue> {
             FitIssue {
                 file: file.into(),
                 message: msg.into(),
-                hint: "fix the RON at the line:col shown; fields, shapes and sockets are in fits/README.md".into(),
+                hint: "fix the RON at the line:col shown; fields, shapes and sockets are in examples/data/fits/README.md".into(),
             }
         })
         .collect();
@@ -384,7 +384,7 @@ pub fn validate(lib: &fits::Library) -> Vec<FitIssue> {
     let near = |x: &str| -> String {
         let stem = x.split('.').next().unwrap_or(x);
         let c: Vec<&str> = ids.iter().filter(|i| i.starts_with(stem) || i.contains(x)).map(|s| s.as_str()).collect();
-        if c.is_empty() { "fit.list shows every id".into() } else { format!("did you mean {}?", c.join(", ")) }
+        if c.is_empty() { "fits.list shows every id".into() } else { format!("did you mean {}?", c.join(", ")) }
     };
     for it in lib.items.values() {
         if it.variants.is_empty() {
@@ -598,6 +598,30 @@ pub struct WindowCapture {
     pub scale: f32,
 }
 
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DataInitParams {
+    /// Example root to copy from; default: the repo's examples/data.
+    #[serde(default)]
+    pub from: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct DataInit {
+    pub root: String,
+    pub from: String,
+    pub copied: Vec<String>,
+    /// Existing files and models/weights/caches, which are never copied.
+    pub skipped: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct CharacterLoaded {
+    pub character: crate::data::CharacterInfo,
+    /// Whether character.json had a `coat` block for the 3D rig.
+    pub coat_applied: bool,
+}
+
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct HistoryState {
     /// Whether this call moved the model.
@@ -642,6 +666,8 @@ pub struct StateDump {
     pub performance: Option<PerformanceState>,
     pub fits_dir: Option<String>,
     pub fit_errors: usize,
+    pub character: Option<String>,
+    pub data_root: String,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -672,6 +698,8 @@ pub fn dump(s: &Session) -> StateDump {
         performance: perf_state(s),
         fits_dir: s.lib_dir.as_ref().map(|p| p.display().to_string()),
         fit_errors: validate(&s.lib).len(),
+        character: s.model.character.clone(),
+        data_root: crate::data::root().0.display().to_string(),
     }
 }
 
@@ -744,7 +772,40 @@ fn build() -> Vec<Command> {
             s.model.preset = None;
             Ok(GazeResult { gaze_yaw: r.gaze_yaw, gaze_pitch: r.gaze_pitch, clamped: r.gaze_yaw != gy || r.gaze_pitch != gp })
         }),
-        command("fit.list", Files, false, "Reload the fits library from disk and list items, outfits, sockets and validation errors (each with a fix). Call after writing an item file.", |s, _: NoParams| {
+        command("data.paths", Read, false, "Where runtime data lives: the data root (--data-dir, $RATCAM_DATA or the platform data dir) and its characters, fits and performances directories, the repo example root, and which fits directory is in use.", |_s, _: NoParams| Ok(crate::data::paths())),
+        command("data.init", Files, false, "Seed the data root from the repo example (characters, fits, performances). Never overwrites, never copies models, weights or caches. Reloads the fits library.", |s, p: DataInitParams| {
+            let from = match p.from {
+                Some(f) => std::path::PathBuf::from(f),
+                None => crate::data::example_root().ok_or_else(|| CmdError::new("not_found", "no example data root found").hint("pass from: <repo>/examples/data"))?,
+            };
+            let (root, _) = crate::data::root();
+            let (copied, skipped) = crate::data::copy_tree(&from, &root).map_err(|e| CmdError::new("io", format!("{}: {e}", root.display())))?;
+            s.lib_dir = crate::data::fits_dir();
+            s.lib = fits::Library::load(s.lib_dir.as_deref());
+            Ok(DataInit { root: root.display().to_string(), from: from.display().to_string(), copied, skipped })
+        }),
+        command("character.list", Files, false, "Character packs in the data root (and the repo example, unless shadowed): model id, images, converted models found, and whether character.json carries a 3D `coat`.", |_s, _: NoParams| Ok(crate::data::characters())),
+        command("character.load", Edit, true, "Make a character pack current. Its character.json `coat` block (fur, fur_dark, muzzle, skin, ear_inner, iris, sclera, teeth, whisker as [r,g,b]) recolours the 3D rig; without one the default coat stays.", |s, p: NameParams| {
+            let c = crate::data::characters().into_iter().find(|c| c.name == p.name).ok_or_else(|| {
+                CmdError::new("not_found", format!("no character {}", p.name)).hint(format!("characters: {}", crate::data::characters().iter().map(|c| c.name.clone()).collect::<Vec<_>>().join(", ")))
+            })?;
+            let mut coat = ratcam_avatar::rat::Coat::default();
+            let mut applied = false;
+            if let Some(v) = std::fs::read_to_string(std::path::Path::new(&c.dir).join("character.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.get("coat").cloned()) {
+                let mut base = serde_json::to_value(coat).unwrap_or(Value::Null);
+                if let (Some(b), Some(o)) = (base.as_object_mut(), v.as_object()) {
+                    for (k, x) in o {
+                        b.insert(k.clone(), x.clone());
+                    }
+                }
+                coat = serde_json::from_value(base).map_err(|e| CmdError::new("invalid_params", format!("{}/character.json coat: {e}", c.dir)).hint("each coat entry is [r, g, b] in 0..1"))?;
+                applied = true;
+            }
+            s.model.character = Some(c.name.clone());
+            s.model.coat = coat;
+            Ok(CharacterLoaded { character: c, coat_applied: applied })
+        }),
+        command("fits.list", Files, false, "Reload the fits library from disk and list items, outfits, sockets and validation errors (each with a fix). Call after writing an item file.", |s, _: NoParams| {
             s.lib = fits::Library::load(s.lib_dir.as_deref());
             let lib = &s.lib;
             s.model.wardrobe.worn.retain(|w| lib.items.contains_key(&w.item));

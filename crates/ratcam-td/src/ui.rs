@@ -419,7 +419,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .gap(8.0)
         .items_center()
         .child(t("RATCAM TD", 13.0, 800.0, GOLD))
-        .child(t(format!("SHITRAT_RIG_V0.1 · {} commands · agent-first", ratcam_commands::catalogue::catalogue().len()), 11.0, 500.0, MUTED).grow(1.0))
+        .child(t(format!("{} · {} commands · agent-first", s.session.model.character.as_deref().unwrap_or("SHITRAT_RIG_V0.1"), ratcam_commands::catalogue::catalogue().len()), 11.0, 500.0, MUTED).grow(1.0))
         .child(button("undo".into(), &format!("UNDO {u}"), false, 0.0, |s| { s.act("history.undo", json!({}), None); }).w_fit())
         .child(button("redo".into(), &format!("REDO {r}"), false, 0.0, |s| { s.act("history.redo", json!({}), None); }).w_fit())
         .child(toggle("LIVE", d.playing, |s| { let v = !s.session.display.playing; s.act("display.set", json!({"playing": v}), None); }))

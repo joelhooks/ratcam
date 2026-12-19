@@ -72,7 +72,7 @@ impl Sockets {
 }
 
 /// Coat and detail colours. Characters are data; this is ShitRat's default.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Coat {
     pub fur: Rgb,
     pub fur_dark: Rgb,

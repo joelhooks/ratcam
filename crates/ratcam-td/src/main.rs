@@ -89,6 +89,7 @@ impl State {
 }
 
 fn init() -> State {
+    ratcam_commands::data::take_flag(&std::env::args().collect::<Vec<_>>());
     let mut session = Session::new(find_fits_dir());
     for (i, v) in ui::view_sizes().iter().enumerate() {
         session.views[i].size = *v;

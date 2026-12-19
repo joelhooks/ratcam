@@ -20,7 +20,7 @@ fn every_command_has_object_schemas_and_a_description() {
         assert_eq!(p["type"], "object", "{} params must be an object schema", c.name);
         let _ = serde_json::to_value((c.result_schema)()).unwrap();
     }
-    for required in ["rig.set", "rig.get", "expression.apply", "emotion.set", "gaze.target", "fit.equip", "fit.unequip", "outfit.save", "outfit.load", "fit.list", "camera.view", "performance.play", "snapshot.render", "state.dump", "history.undo", "history.redo", "commands.list", "commands.describe", "batch"] {
+    for required in ["rig.set", "rig.get", "expression.apply", "emotion.set", "gaze.target", "fit.equip", "fit.unequip", "outfit.save", "outfit.load", "fits.list", "camera.view", "performance.play", "snapshot.render", "state.dump", "history.undo", "history.redo", "commands.list", "commands.describe", "batch"] {
         assert!(names.contains(required), "missing {required}");
     }
 }
@@ -99,10 +99,52 @@ fn fit_list_reports_named_fixable_errors() {
     std::fs::write(dir.join("items/broken.ron"), "Item(id: \"x\", name: \"X\", socket: head_tip, variants: [], mesh: Recipe([]))").unwrap();
     std::fs::write(dir.join("items/needs.ron"), "Item(id: \"hat.halo\", name: \"Halo\", socket: head_top, requires: [\"crown.circut\"], variants: [Variant(id: \"gold\", base: (1,1,0))], mesh: Recipe([Part(shape: Torus(0.3, 0.02, 12, 3, 360.0))]))").unwrap();
     let mut s = Session::new(Some(dir.clone()));
-    let v = call(&mut s, "fit.list", json!({})).unwrap();
+    let v = call(&mut s, "fits.list", json!({})).unwrap();
     let errs = v["errors"].as_array().unwrap();
     assert!(errs.iter().any(|e| e["file"] == "broken.ron"), "{errs:?}");
     assert!(errs.iter().any(|e| e["file"] == "hat.halo" && e["hint"].as_str().unwrap().contains("crown.circuit")), "{errs:?}");
     assert!(v["items"].as_array().unwrap().iter().any(|i| i["id"] == "hat.halo"));
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn data_root_init_characters_and_fits() {
+    let root = std::env::temp_dir().join(format!("ratcam-data-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    ratcam_commands::data::set_flag(root.clone());
+    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/data");
+    let mut s = s();
+    let p = call(&mut s, "data.paths", json!({})).unwrap();
+    assert_eq!(p["source"], "flag");
+    assert_eq!(p["has_fits"], false);
+    let init = call(&mut s, "data.init", json!({"from": example.display().to_string()})).unwrap();
+    assert!(init["copied"].as_array().unwrap().iter().any(|c| c.as_str().unwrap().ends_with("character.json")));
+    std::fs::create_dir_all(root.join("characters/shitrat/models")).unwrap();
+    std::fs::write(
+        root.join("characters/plague/character.json").tap_dir(),
+        r#"{"name":"plague","model":"liveportrait_animals_v1.1","coat":{"fur":[0.2,0.2,0.22]}}"#,
+    )
+    .unwrap();
+    let chars = call(&mut s, "character.list", json!({})).unwrap();
+    let names: Vec<&str> = chars.as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"shitrat") && names.contains(&"plague"), "{names:?}");
+    let shit = chars.as_array().unwrap().iter().find(|c| c["name"] == "shitrat").unwrap();
+    assert_eq!(shit["origin"], "data");
+    assert_eq!(shit["models"], json!(["models"]));
+    let r = call(&mut s, "character.load", json!({"name": "plague"})).unwrap();
+    assert_eq!(r["coat_applied"], true);
+    assert_eq!(s.model.coat.fur, [0.2, 0.2, 0.22]);
+    let f = call(&mut s, "fits.list", json!({})).unwrap();
+    assert!(f["dir"].as_str().unwrap().starts_with(root.to_str().unwrap()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+trait TapDir {
+    fn tap_dir(self) -> Self;
+}
+impl TapDir for std::path::PathBuf {
+    fn tap_dir(self) -> Self {
+        std::fs::create_dir_all(self.parent().unwrap()).unwrap();
+        self
+    }
 }

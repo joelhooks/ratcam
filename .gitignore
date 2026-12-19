@@ -1,3 +1,18 @@
 /target
+/models/
+characters/*/cache/
+characters/*/reference.png
+third_party/
+*.mlmodelc
 out/
+.venv/
+__pycache__/
 *.app/
+*.mlpackage
+*.pth
+*.safetensors
+*.onnx
+# Runtime data lives in the data root; the example pack must never carry models or caches.
+**/characters/*/cache/
+**/characters/*/models/
+**/characters/*/reference.png

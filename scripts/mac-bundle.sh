@@ -1,7 +1,8 @@
 #!/bin/sh
 # Build ratcam-td and wrap it in a macOS app bundle so `open` launches it into the
-# logged-in GUI session (works from ssh too). The bundle's fits/ links back to this
-# checkout, so saved outfits and new items land in the repo.
+# logged-in GUI session (works from ssh too). Runtime data (characters, models, fits,
+# performances) lives in the data root (~/Library/Application Support/ratcam unless
+# RATCAM_DATA is set); an empty root is seeded from examples/data, never with models.
 #   scripts/mac-bundle.sh [dest-dir]     (default: ~/Applications)
 set -eu
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -12,7 +13,9 @@ CARGO="${CARGO:-$HOME/.cargo/bin/cargo}"
 APP="$DEST/RatcamTD.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$REPO/target/release/ratcam-td" "$REPO/target/release/ratcam" "$APP/Contents/MacOS/"
-ln -sfn "$REPO/fits" "$APP/Contents/Resources/fits"
+rm -f "$APP/Contents/Resources/fits"
+ln -sfn "$REPO/examples" "$APP/Contents/Resources/examples"
+"$APP/Contents/MacOS/ratcam" run data.init --target headless >/dev/null || echo "data.init failed (see: ratcam run data.paths)" >&2
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

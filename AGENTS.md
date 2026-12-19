@@ -22,7 +22,7 @@ reserved). Params reject unknown fields, so typos fail loudly and come with a hi
 ratcam run rig.set --params '{"gaze_yaw": 20, "bruxing": 0.8}'
 ratcam run gaze.target --params '{"view": "persp"}'      # eye contact with the perspective camera
 ratcam batch examples/throne-look.json                   # atomic, one undo step
-ratcam run performance.play --params '{"path": "examples/hello-performance.json"}'
+ratcam run performance.play --params '{"path": "examples/data/performances/hello.json"}'
 ```
 
 `--target auto` (the default) uses the running editor's socket if there is one, else a headless
@@ -43,7 +43,7 @@ renders the full Rune editor headless. Eval params can be rig fields (`gaze_yaw=
 
 ## Author fits
 
-Write `fits/items/<name>.ron` (format in `fits/README.md`), then `ratcam run fit.list`. New items
+Write `<data root>/fits/items/<name>.ron` (format in `examples/data/fits/README.md`; `ratcam run data.paths` shows the root), then `ratcam run fits.list`. New items
 appear, and any problems come back as `errors[]`, each with `file`, `message` and `hint`. The
 running editor picks the item up on the same call.
 

@@ -503,6 +503,15 @@
             "format": "float",
             "type": "number"
           },
+          "character": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "data_root": {
+            "type": "string"
+          },
           "display": {
             "$ref": "#/$defs/Display"
           },
@@ -581,7 +590,8 @@
           "time",
           "undo",
           "redo",
-          "fit_errors"
+          "fit_errors",
+          "data_root"
         ],
         "title": "StateDump",
         "type": "object"
@@ -2008,9 +2018,316 @@
       "undoable": true
     },
     {
+      "description": "Where runtime data lives: the data root (--data-dir, $RATCAM_DATA or the platform data dir) and its characters, fits and performances directories, the repo example root, and which fits directory is in use.",
+      "effect": "read",
+      "name": "data.paths",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "No parameters.",
+        "title": "NoParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "RootSource": {
+            "enum": [
+              "flag",
+              "env",
+              "default"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "characters": {
+            "type": "string"
+          },
+          "example": {
+            "description": "The repo's example data root, when found (seed it with data.init).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fits_in_use": {
+            "description": "The fits directory the session actually loads from.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fits_items": {
+            "type": "string"
+          },
+          "fits_outfits": {
+            "type": "string"
+          },
+          "has_characters": {
+            "type": "boolean"
+          },
+          "has_fits": {
+            "description": "Whether the root has a fits library; if not, the example's fits are used.",
+            "type": "boolean"
+          },
+          "performances": {
+            "type": "string"
+          },
+          "root": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/$defs/RootSource",
+            "description": "Where the root came from: --data-dir, $RATCAM_DATA or the platform default."
+          }
+        },
+        "required": [
+          "root",
+          "source",
+          "characters",
+          "fits_items",
+          "fits_outfits",
+          "performances",
+          "has_fits",
+          "has_characters"
+        ],
+        "title": "DataPaths",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Seed the data root from the repo example (characters, fits, performances). Never overwrites, never copies models, weights or caches. Reloads the fits library.",
+      "effect": "files",
+      "name": "data.init",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "default": null,
+            "description": "Example root to copy from; default: the repo's examples/data.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "DataInitParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "copied": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "from": {
+            "type": "string"
+          },
+          "root": {
+            "type": "string"
+          },
+          "skipped": {
+            "description": "Existing files and models/weights/caches, which are never copied.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "root",
+          "from",
+          "copied",
+          "skipped"
+        ],
+        "title": "DataInit",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Character packs in the data root (and the repo example, unless shadowed): model id, images, converted models found, and whether character.json carries a 3D `coat`.",
+      "effect": "files",
+      "name": "character.list",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "No parameters.",
+        "title": "NoParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "CharacterInfo": {
+            "description": "A character pack on disk.",
+            "properties": {
+              "dir": {
+                "type": "string"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "has_coat": {
+                "description": "Whether character.json has a `coat` block for the 3D rig.",
+                "type": "boolean"
+              },
+              "images": {
+                "description": "Source/crop images present (e.g. source_256.png).",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "model": {
+                "description": "The neural renderer's model id from character.json.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "models": {
+                "description": "Converted models found (models/, *.mlpackage, *.mlmodelc); never in the repo.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              },
+              "origin": {
+                "description": "\"data\" (the data root) or \"example\" (the repo example).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "dir",
+              "origin",
+              "images",
+              "models",
+              "has_coat"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "items": {
+          "$ref": "#/$defs/CharacterInfo"
+        },
+        "title": "Array_of_CharacterInfo",
+        "type": "array"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Make a character pack current. Its character.json `coat` block (fur, fur_dark, muzzle, skin, ear_inner, iris, sclera, teeth, whisker as [r,g,b]) recolours the 3D rig; without one the default coat stays.",
+      "effect": "edit",
+      "name": "character.load",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "NameParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "CharacterInfo": {
+            "description": "A character pack on disk.",
+            "properties": {
+              "dir": {
+                "type": "string"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "has_coat": {
+                "description": "Whether character.json has a `coat` block for the 3D rig.",
+                "type": "boolean"
+              },
+              "images": {
+                "description": "Source/crop images present (e.g. source_256.png).",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "model": {
+                "description": "The neural renderer's model id from character.json.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "models": {
+                "description": "Converted models found (models/, *.mlpackage, *.mlmodelc); never in the repo.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              },
+              "origin": {
+                "description": "\"data\" (the data root) or \"example\" (the repo example).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "dir",
+              "origin",
+              "images",
+              "models",
+              "has_coat"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "character": {
+            "$ref": "#/$defs/CharacterInfo"
+          },
+          "coat_applied": {
+            "description": "Whether character.json had a `coat` block for the 3D rig.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "character",
+          "coat_applied"
+        ],
+        "title": "CharacterLoaded",
+        "type": "object"
+      },
+      "undoable": true
+    },
+    {
       "description": "Reload the fits library from disk and list items, outfits, sockets and validation errors (each with a fix). Call after writing an item file.",
       "effect": "files",
-      "name": "fit.list",
+      "name": "fits.list",
       "params_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -3205,6 +3522,74 @@
           "height"
         ],
         "title": "Snapshot",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Capture the live editor window's presented frame (the real GPU frame on screen) to a PNG. Only the running editor answers it; headless, use snapshot.render or `ratcam eval --editor-png`.",
+      "effect": "read",
+      "name": "window.capture",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "Output PNG path (absolute; the CLI absolutizes relative paths).",
+            "type": "string"
+          },
+          "rect": {
+            "default": null,
+            "description": "Crop `[x, y, width, height]` in window points; omitted captures the whole window.",
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "WindowCaptureParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "A capture of the live window's presented frame (what's on screen, minus OS chrome such as\nthe macOS traffic lights).",
+        "properties": {
+          "height": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          },
+          "scale": {
+            "description": "Device pixels per point.",
+            "format": "float",
+            "type": "number"
+          },
+          "width": {
+            "description": "Device pixels.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "width",
+          "height",
+          "scale"
+        ],
+        "title": "WindowCapture",
         "type": "object"
       },
       "undoable": false

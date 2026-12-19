@@ -9,6 +9,7 @@
 //! ratcam eval [--param k=v]... [--batch file] [--out png] [--view persp|front|side|top|quad]
 //!             [--size WxH] [--t seconds] [--target ...] [--editor-png path]
 //! ratcam socket                                    print the socket path and whether it's live
+//! (any command) --data-dir <dir>                   data root for headless runs (else $RATCAM_DATA, else the platform dir)
 //! ```
 //!
 //! Output is JSON on stdout. Errors are {"error":{code,message,hint}} with exit code 1.
@@ -158,6 +159,17 @@ pub fn main(args: Vec<String>) -> i32 {
 }
 
 fn run(args: &[String]) -> Result<Value, CmdError> {
+    crate::data::take_flag(args);
+    let mut rest = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == "--data-dir" {
+            it.next();
+        } else {
+            rest.push(a.clone());
+        }
+    }
+    let args = &rest[..];
     let sub = args.first().map(String::as_str).unwrap_or("help");
     let target = flag(args, "--target").unwrap_or_else(|| "auto".into());
     match sub {
