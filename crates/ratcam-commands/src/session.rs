@@ -121,6 +121,8 @@ pub struct Playback {
 
 pub struct Session {
     pub model: Model,
+    /// Optional, immutable runtime character. Never re-decode it per camera.
+    pub(crate) avatar: Option<std::sync::Arc<ratcam_avatar::character::Character>>,
     pub views: Vec<ViewCam>,
     pub display: Display,
     pub lib: fits::Library,
@@ -156,10 +158,20 @@ pub fn find_fits_dir() -> Option<PathBuf> {
 impl Session {
     pub fn new(lib_dir: Option<PathBuf>) -> Session {
         let lib = fits::Library::load(lib_dir.as_deref());
+        let selected = std::env::var("RATCAM_GLB").ok().filter(|name| !name.is_empty()
+            && std::path::Path::new(name).file_name() == Some(name.as_ref()));
+        let avatar = selected.as_ref().filter(|_| lib_dir.is_some()).and_then(|name| {
+            let dir = crate::data::root().0.join("characters").join(name);
+            match ratcam_avatar::character::Character::load(&dir) {
+                Ok(asset) => Some(std::sync::Arc::new(asset)),
+                Err(e) => { eprintln!("character unavailable, using procedural rig: {e}"); None }
+            }
+        });
         let mut wardrobe = fits::Wardrobe::default();
         let _ = wardrobe.equip(&lib, "crown.circuit", 0);
         Session {
-            model: Model { rig: RigParams::default(), emotion: (0.0, 0.0), preset: Some("neutral".into()), wardrobe, character: None, coat: Default::default() },
+            model: Model { rig: RigParams::default(), emotion: (0.0, 0.0), preset: Some("neutral".into()), wardrobe, character: selected.filter(|_| avatar.is_some()), coat: Default::default() },
+            avatar,
             views: default_views(),
             display: Display { wire: true, gizmos: true, activity: true, playing: true },
             lib,
@@ -181,6 +193,7 @@ impl Session {
     pub fn clone_for_render(&self) -> Session {
         let mut s = Session::new(None);
         s.model = self.model.clone();
+        s.avatar = self.avatar.clone();
         s.views = self.views.clone();
         s.display = self.display;
         s.lib = self.lib.clone();

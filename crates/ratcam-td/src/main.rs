@@ -93,21 +93,24 @@ impl State {
         }
         self.session.dirty = false;
         let start = std::time::Instant::now();
-        let views = render::render_views(&self.session, PX_SCALE);
+        let (mut views, triangles) = render::workspace(&self.session, PX_SCALE, true);
+        let program = (views.len() > self.session.views.len()).then(|| views.pop().unwrap());
         let mut px = 0;
         for (i, (w, h, rgba)) in views.into_iter().enumerate() {
             px += w * h;
             self.px[i].set(w as u32, h as u32, rgba);
         }
         // Clean camera feed: the current expression, not the suite's webcam preset.
-        let mut camera = render::shot("webcam").expect("webcam camera");
-        camera.preset = None;
-        camera.eye_contact = false;
-        let (_, _, rgba) = render::render_shot(&self.session, camera, 512, 288, PX_SCALE);
+        let (_, _, rgba) = program.unwrap_or_else(|| {
+            let mut camera = render::shot("webcam").expect("webcam camera");
+            camera.preset = None;
+            camera.eye_contact = false;
+            render::render_shot(&self.session, camera, 512, 288, PX_SCALE)
+        });
         self.program.set(512, 288, rgba);
         self.hud.render_ms = start.elapsed().as_secs_f64() * 1000.0;
         self.hud.megapixels = px as f64 / 1e6;
-        self.hud.tris = ratcam_commands::catalogue::inspect(&self.session, None).triangles;
+        self.hud.tris = triangles;
     }
 }
 
@@ -152,6 +155,67 @@ fn init() -> State {
     }
     s.render_if_dirty();
     s
+}
+
+/// Headless camera throughput, not presentation FPS. Run with --ignored --nocapture.
+#[test]
+#[ignore]
+fn measured_viewport_throughput() {
+    let mut s = init();
+    s.act("outfit.load", json!({"name":"Throne"}), None);
+    s.act("expression.apply", json!({"preset":"eye-contact"}), None);
+    s.act("gaze.target", json!({"view":"persp"}), None);
+    if std::env::var_os("RATCAM_GLB").is_some() { assert!(s.session.model.character.is_some()); }
+    s.session.display.playing = true;
+    let mut times = vec![];
+    for i in 0..200 {
+        let start = std::time::Instant::now();
+        s.session.tick(1.0/30.0);
+        assert!(s.session.dirty);
+        s.render_if_dirty();
+        if i >= 20 { times.push(start.elapsed().as_secs_f64()*1000.); }
+    }
+    times.sort_by(f64::total_cmp);
+    let mean = times.iter().sum::<f64>() / times.len() as f64;
+    eprintln!("TIMING 180 frames, mean={mean:.3} ms median={:.3} ms p95={:.3} ms fps={:.2}", times[89], times[170], 1000./mean);
+}
+
+/// Opt-in real-time capture of the same Pixels feed shown by the editor.
+/// Never opens a camera or writes a default file. Pipe the resulting 512x288
+/// RGBA at 30 Hz through a video encoder outside the editor.
+#[test]
+#[ignore]
+fn capture_program() {
+    use std::{io::Write, time::{Duration, Instant}};
+    let path = std::env::var_os("RATCAM_PROGRAM_RGBA").expect("set a new capture path");
+    let mut s = init();
+    if std::env::var_os("RATCAM_GLB").is_some() { assert!(s.session.model.character.is_some()); }
+    scene(&mut s, json!([
+        {"command":"outfit.load","params":{"name":"Throne"}},
+        {"command":"expression.apply","params":{"preset":"eye-contact"}}
+    ]));
+    s.session.display.playing = true;
+    assert!(s.session.model.rig.auto_blink);
+    let mut out = std::fs::File::create_new(path).unwrap();
+    let mut misses = 0;
+    let mut blink_frames = 0;
+    let start = Instant::now();
+    let mut last = start;
+    for i in 0..300 {
+        let due = start + Duration::from_secs_f64(i as f64 / 30.);
+        std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        let now = Instant::now();
+        s.session.tick((now - last).as_secs_f64());
+        last = now;
+        s.render_if_dirty();
+        let frame = s.program.rgba();
+        assert_eq!(frame.len(),512*288*4);
+        out.write_all(&frame).unwrap();
+        if s.session.model.rig.pose(s.session.time).lid_close > 0.5 { blink_frames += 1; }
+        if due.elapsed() > Duration::from_secs_f64(1./30.) { misses += 1; }
+    }
+    eprintln!("Program capture: 300 frames in {:.3}s, {misses} deadline misses, {blink_frames} blink frames", start.elapsed().as_secs_f64());
+    assert!(blink_frames > 0);
 }
 
 fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {

@@ -23,11 +23,38 @@ pub fn style(s: &Session, k: ViewKind, px_scale: f32) -> raster::Style {
     }
 }
 
+pub(crate) fn body(s: &Session, pose: &ratcam_avatar::rig::Pose, ov: rat::Overlays, scene: &mut Scene) -> rat::Sockets {
+    if let Some(avatar) = &s.avatar {
+        let sockets = avatar.pose(s.model.preset.as_deref(), pose, scene);
+        if ov.sockets { draw_sockets(scene, &sockets); }
+        sockets
+    } else {
+        rat::build_rat(pose, &s.model.coat, ov, scene)
+    }
+}
+
+fn draw_sockets(scene: &mut Scene, sockets: &rat::Sockets) {
+    for (_, xf) in &sockets.0 {
+        for (axis,color) in [(Vec3::X,[1.,0.3,0.1]),(Vec3::Y,[0.2,1.,0.3]),(Vec3::Z,[0.35,0.7,1.])] {
+            scene.line(xf, &[Vec3::ZERO, axis*0.13], color, 1.2, true);
+        }
+    }
+}
+
+fn program_scene(s: &Session, sockets: &rat::Sockets, scene: &Scene) -> Scene {
+    // The call camera is uncrowned. Keep the hand prop and all non-head fits.
+    let mut wardrobe = s.model.wardrobe.clone();
+    wardrobe.worn.retain(|w| !s.lib.items.get(&w.item).is_some_and(|i| i.socket == rat::Socket::HeadTop));
+    let mut clean = Scene { body: scene.body.clone(), ..Default::default() };
+    fits::build_fits(&s.lib, &wardrobe, sockets, &mut clean);
+    clean
+}
+
 /// Build the rat plus worn fits at the session's current time.
 pub fn build_scene(s: &Session, ov: rat::Overlays) -> (Scene, rat::Sockets) {
     let pose = s.model.rig.pose(s.time);
     let mut scene = Scene::default();
-    let sockets = rat::build_rat(&pose, &s.model.coat, ov, &mut scene);
+    let sockets = body(s, &pose, ov, &mut scene);
     fits::build_fits(&s.lib, &s.model.wardrobe, &sockets, &mut scene);
     (scene, sockets)
 }
@@ -35,20 +62,46 @@ pub fn build_scene(s: &Session, ov: rat::Overlays) -> (Scene, rat::Sockets) {
 /// Render the four views (in parallel) at `px_scale` device pixels per point.
 /// Returns (width, height, rgba) per view, in `Session::views` order.
 pub fn render_views(s: &Session, px_scale: f32) -> Vec<(usize, usize, Vec<u8>)> {
+    workspace(s, px_scale, false).0
+}
+
+pub type Image = (usize, usize, Vec<u8>);
+
+/// With the live tile enabled, tick and skin once for all five cameras. The
+/// readbacks use the same immutable pose even if a new control event arrives.
+pub fn workspace(s: &Session, px_scale: f32, program: bool) -> (Vec<Image>, usize) {
     let g = s.display.gizmos;
-    let (plain, _) = build_scene(s, rat::Overlays { gaze_rays: g, ..Default::default() });
-    let (rigged, _) = build_scene(s, rat::Overlays { gaze_rays: g, sockets: g, joints: g });
+    let (plain, sockets) = build_scene(s, rat::Overlays { gaze_rays: g, ..Default::default() });
+    let rigged = if s.avatar.is_some() {
+        let mut scene = plain.clone();
+        if g { draw_sockets(&mut scene, &sockets); }
+        scene
+    } else {
+        build_scene(s, rat::Overlays { gaze_rays: g, sockets: g, joints: g }).0
+    };
+    let tile = (program && s.avatar.is_some()).then(|| program_scene(s, &sockets, &plain));
     let jobs: Vec<_> = s
         .views
         .iter()
         .map(|v| {
             let w = (v.size[0] * px_scale) as usize;
             let h = (v.size[1] * px_scale) as usize;
-            (camera(v), style(s, v.kind, px_scale), w.max(1), h.max(1), v.kind == ViewKind::Persp)
+            let mut cam = camera(v);
+            if s.avatar.is_some() {
+                if let raster::Projection::Ortho { ref mut half_h } = cam.proj {
+                    *half_h *= 1.7;
+                    if v.kind != ViewKind::Top { cam.eye.y -= 0.65; cam.target.y -= 0.65; }
+                } else {
+                    cam.eye.y -= 0.5;
+                    cam.target.y -= 0.5;
+                    cam.eye = cam.target + (cam.eye - cam.target) * 1.23;
+                }
+            }
+            (cam, style(s, v.kind, px_scale), w.max(1), h.max(1), v.kind == ViewKind::Persp)
         })
         .collect();
-    std::thread::scope(|sc| {
-        let hs: Vec<_> = jobs
+    let views = std::thread::scope(|sc| {
+        let mut hs: Vec<_> = jobs
             .iter()
             .map(|(cam, st, w, h, persp)| {
                 let scene = if *persp { &plain } else { &rigged };
@@ -59,8 +112,17 @@ pub fn render_views(s: &Session, px_scale: f32) -> Vec<(usize, usize, Vec<u8>)> 
                 })
             })
             .collect();
+        if let Some(tile) = &tile {
+            hs.push(sc.spawn(move || {
+                let (cam, style, _) = shot_setup(s, "webcam", px_scale);
+                let mut cv = raster::Canvas::new(512, 288);
+                raster::render(tile, &cam, &style, &mut cv);
+                (cv.w, cv.h, cv.rgba)
+            }));
+        }
         hs.into_iter().map(|h| h.join().expect("viewport render")).collect()
-    })
+    });
+    (views, plain.triangles())
 }
 
 /// One view, or all four tiled 2×2 (`quad`), as RGBA.
@@ -140,6 +202,13 @@ fn shot_setup(s: &Session, id: &str, px_scale: f32) -> (raster::Camera, raster::
     let none = rat::Overlays::default();
     let all = rat::Overlays { gaze_rays: true, sockets: true, joints: true };
     match id {
+        "beauty" if s.avatar.is_some() => (Camera::orbit(Vec3::new(0.,-0.73,0.),20.,6.,7.6,30.),persp,none),
+        "webcam" if s.avatar.is_some() => (Camera::orbit(Vec3::new(0.,-0.22,0.26), 0., 2., 3.8, 30.), raster::Style { bg_top: [0.55,0.52,0.48], bg_bottom:[0.30,0.28,0.26], ..persp }, none),
+        "front" | "side" if s.avatar.is_some() => (Camera::ortho(if id == "front" {Vec3::Z} else {Vec3::X},Vec3::Y,Vec3::new(0.,-0.78,0.),1.94),raster::Style {wire:0.14,..ortho},all),
+        "top" if s.avatar.is_some() => (Camera::ortho(Vec3::Y,-Vec3::Z,Vec3::new(0.,0.,-0.2),1.72),raster::Style {wire:0.10,..ortho},none),
+        "eye" if s.avatar.is_some() => (Camera::orbit(Vec3::new(0.356,0.064,0.38),30.,4.,1.09,30.),persp,none),
+        "ear_jaw" if s.avatar.is_some() => (Camera::orbit(Vec3::new(0.3,-0.04,0.15),64.,6.,3.2,30.),raster::Style {wire:0.10,..ortho},all),
+        _ if s.avatar.is_some() && id.starts_with("expr_") => (Camera::orbit(Vec3::new(0.,0.07,0.27),12.,5.,3.65,30.),persp,none),
         "beauty" => (Camera::orbit(Vec3::new(0.0, -0.55, 0.0), 24.0, 8.0, 5.0, 30.0), persp, none),
         "front" => (Camera::ortho(Vec3::Z, Vec3::Y, Vec3::new(0.0, -0.15, 0.0), 0.95), raster::Style { wire: 0.32, ..ortho }, all),
         "side" => (Camera::ortho(Vec3::X, Vec3::Y, Vec3::new(0.0, -0.15, 0.1), 0.95), raster::Style { wire: 0.2, ..ortho }, all),
@@ -170,7 +239,8 @@ pub fn render_shot(s: &Session, sh: Shot, w: usize, h: usize, px_scale: f32) -> 
         let e = cam.eye;
         let _ = tmp.call(crate::Source::Batch, "gaze.target", serde_json::json!({"point": [e.x, e.y, e.z]}), &Default::default());
     }
-    let (scene, _) = build_scene(&tmp, ov);
+    let (mut scene, sockets) = build_scene(&tmp, ov);
+    if tmp.avatar.is_some() && sh.id == "webcam" { scene = program_scene(&tmp, &sockets, &scene); }
     let mut cv = raster::Canvas::new(w.max(1), h.max(1));
     raster::render(&scene, &cam, &st, &mut cv);
     (cv.w, cv.h, cv.rgba)

@@ -215,7 +215,7 @@ pub fn inspect(s: &Session, t: Option<f64>) -> Inspect {
     let time = t.unwrap_or(s.time);
     let pose = s.model.rig.pose(time);
     let mut scene = ratcam_avatar::mesh::Scene::default();
-    let sockets = rat::build_rat(&pose, &s.model.coat, rat::Overlays::default(), &mut scene);
+    let sockets = render::body(s, &pose, rat::Overlays::default(), &mut scene);
     let boxes = fits::build_fits_report(&s.lib, &s.model.wardrobe, &sockets, &mut scene);
     let a = |v: Vec3| [v.x, v.y, v.z];
     Inspect {
@@ -239,7 +239,7 @@ pub fn inspect(s: &Session, t: Option<f64>) -> Inspect {
             })
             .collect(),
         items: boxes.into_iter().map(|(id, lo, hi)| ItemBox { id, min: a(lo), max: a(hi) }).collect(),
-        triangles: scene.tris.len(),
+        triangles: scene.triangles(),
     }
 }
 
@@ -769,7 +769,7 @@ fn build() -> Vec<Command> {
             let gp = (pitch - r.head_pitch) / k;
             r.gaze_yaw = gy.clamp(-40.0, 40.0);
             r.gaze_pitch = gp.clamp(-35.0, 35.0);
-            s.model.preset = None;
+            if s.avatar.is_none() { s.model.preset = None; }
             Ok(GazeResult { gaze_yaw: r.gaze_yaw, gaze_pitch: r.gaze_pitch, clamped: r.gaze_yaw != gy || r.gaze_pitch != gp })
         }),
         command("data.paths", Read, false, "Where runtime data lives: the data root (--data-dir, $RATCAM_DATA or the platform data dir) and its characters, fits and performances directories, the repo example root, and which fits directory is in use.", |_s, _: NoParams| Ok(crate::data::paths())),

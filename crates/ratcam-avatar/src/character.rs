@@ -1,0 +1,181 @@
+//! Bridge from a runtime character pack to the editor's head-unit coordinate
+//! system. Poses and socket frames always come from the same evaluation.
+use crate::{
+    glb,
+    mesh::{Scene, Surface},
+    rat::{Socket, Sockets},
+    rig::Pose,
+};
+use anyhow::{Result, ensure};
+use glam::{Mat4, Vec3, Vec4};
+use serde::Deserialize;
+use std::{collections::HashMap, path::Path};
+
+#[derive(Deserialize, Default)]
+struct Rotation {
+    yaw: f32,
+    pitch: f32,
+    roll: f32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Config {
+    meters_per_head_unit: f32,
+    #[serde(default)]
+    head_fit_pivot: Vec3,
+    #[serde(default)]
+    head_fit_rotations_yxz: HashMap<String, Rotation>,
+}
+
+pub struct Character {
+    asset: glb::Asset,
+    config: Config,
+    origin: Vec3,
+    colors: Vec<Vec<Vec4>>,
+    vertex_count: usize,
+}
+
+impl Character {
+    pub fn load(path: &Path) -> Result<Self> {
+        let asset = glb::Asset::load(path)?;
+        let config: Config = serde_json::from_slice(&std::fs::read(path.join("character.json"))?)?;
+        let rest = asset.pose(&glb::Pose::default());
+        for socket in Socket::ALL {
+            ensure!(
+                rest.sockets.contains_key(socket.name()),
+                "missing socket {}",
+                socket.name()
+            );
+        }
+        // Anchor the original camera controls at the centre of the skull, not the feet.
+        let ears = (rest.sockets["ear_l"].w_axis + rest.sockets["ear_r"].w_axis).truncate() * 0.5;
+        let origin = ears + Vec3::new(0., -0.13, 0.21);
+        let colors = rest
+            .meshes
+            .iter()
+            .map(|mesh| {
+                (0..mesh.positions.len())
+                    .map(|i| {
+                        let mut c = mesh.base_color(i);
+                        c.w = mesh
+                            .material
+                            .cutoff
+                            .map_or(1., |cutoff| (c.w - cutoff + 0.5).clamp(0., 1.));
+                        c
+                    })
+                    .collect()
+            })
+            .collect();
+        let vertex_count = rest.meshes.iter().map(|m| m.indices.len()).sum();
+        ensure!(vertex_count > 0, "no character triangles");
+        eprintln!(
+            "character ready: {} triangles, {} sockets",
+            vertex_count / 3,
+            Socket::ALL.len()
+        );
+        Ok(Self {
+            asset,
+            config,
+            origin,
+            colors,
+            vertex_count,
+        })
+    }
+
+    pub fn pose(&self, preset: Option<&str>, p: &Pose, scene: &mut Scene) -> Sockets {
+        let name = match preset.unwrap_or("neutral") {
+            "thinking" => "thinking_look_away".into(),
+            s => s.replace('-', "_"),
+        };
+        let mut pose = glb::Pose::default();
+        pose.weights.insert(name.clone(), 1.);
+        for (key, weight) in [
+            ("blink", p.lid_close),
+            ("jaw_open", p.jaw_deg / 26.),
+            ("ear_back", p.ear_flatten),
+            ("ear_perk", p.ear_rotate / 35.),
+            ("whisker_sweep", p.whisker_sweep),
+            ("whisker_fan", p.whisker_fan),
+        ] {
+            pose.weights.insert(key.to_owned(), weight.clamp(0., 1.));
+        }
+        // Presets already include head motion in their sculpt. Only apply a
+        // skeletal head delta when the operator is driving the rig manually.
+        if preset.is_none() {
+            pose.bones.insert(
+                "head".into(),
+                Mat4::from_rotation_y(p.head_yaw.to_radians())
+                    * Mat4::from_rotation_x(-p.head_pitch.to_radians())
+                    * Mat4::from_rotation_z(-p.head_roll.to_radians()),
+            );
+        }
+        let frame = self.asset.pose(&pose);
+        let unit = self.config.meters_per_head_unit;
+        let pivot = self.config.head_fit_pivot / unit;
+        let head = self
+            .config
+            .head_fit_rotations_yxz
+            .get(&name)
+            .map_or(Mat4::IDENTITY, |r| {
+                Mat4::from_translation(pivot)
+                    * Mat4::from_rotation_y(r.yaw)
+                    * Mat4::from_rotation_x(r.pitch)
+                    * Mat4::from_rotation_z(r.roll)
+                    * Mat4::from_translation(-pivot)
+            });
+        let mut sockets = Sockets::default();
+        for socket in Socket::ALL {
+            // Cancel the metres-to-head-units factor on the basis only: fit
+            // geometry is already decoded in head units. Do not inverse-bind.
+            let mut xf = frame.sockets[socket.name()] * Mat4::from_scale(Vec3::splat(unit));
+            if !matches!(socket, Socket::Back | Socket::Neck | Socket::PropR) {
+                xf = head * xf;
+            }
+            xf.w_axis -= self.origin.extend(0.);
+            sockets.0.push((socket, xf));
+            sockets.1.push((socket.name(), xf.w_axis.truncate()));
+            let dir = match socket {
+                Socket::EyeL => "gaze_l",
+                Socket::EyeR => "gaze_r",
+                Socket::Nose => "head_forward",
+                Socket::EarL => "ear_l_normal",
+                Socket::EarR => "ear_r_normal",
+                _ => continue,
+            };
+            sockets
+                .2
+                .push((dir, xf.z_axis.truncate().normalize_or_zero()));
+        }
+        let mut surface = Surface::default();
+        surface.vertices.reserve(self.vertex_count);
+        for (mesh, colors) in frame.meshes.iter().zip(&self.colors) {
+            // Indexed, area-weighted normals preserve the exporter's split
+            // vertices. Never weld neighbouring cards by quantized position.
+            let mut normals = vec![Vec3::ZERO; mesh.positions.len()];
+            for ids in mesh.indices.chunks_exact(3) {
+                let a = mesh.positions[ids[0] as usize];
+                let n = (mesh.positions[ids[1] as usize] - a)
+                    .cross(mesh.positions[ids[2] as usize] - a);
+                for &i in ids {
+                    normals[i as usize] += n;
+                }
+            }
+            for n in &mut normals {
+                *n = n.normalize_or_zero();
+            }
+            let roughness = mesh.material.roughness.clamp(0.09, 1.);
+            for &i in mesh.indices {
+                let i = i as usize;
+                let color = colors[i];
+                surface.vertices.push([
+                    (mesh.positions[i] - self.origin).extend(color.w).to_array(),
+                    normals[i].extend(-1.).to_array(),
+                    color.with_w(roughness).to_array(),
+                ]);
+            }
+        }
+        scene.body = Some(surface.into());
+        sockets
+    }
+}

@@ -58,7 +58,7 @@ fn dark() -> Rgb {
 pub enum MeshSource {
     /// Built from primitives at load time.
     Recipe(Vec<Part>),
-    /// A mesh file (glTF/OBJ, not loaded yet) with a procedural stand-in.
+    /// A socket-local binary glTF under the fits directory, with a procedural stand-in.
     File { path: String, fallback: Vec<Part> },
 }
 
@@ -144,6 +144,8 @@ pub const BUILTIN_OUTFITS: &[(&str, &str)] = &[
 #[derive(Clone, Debug, Default)]
 pub struct Library {
     pub items: BTreeMap<String, Item>,
+    /// Static socket-local triangles shared with clones used for suite shots.
+    pub meshes: BTreeMap<String, std::sync::Arc<[crate::mesh::Tri]>>,
     pub outfits: Vec<Outfit>,
     pub errors: Vec<String>,
 }
@@ -175,7 +177,11 @@ impl Library {
                     match std::fs::read_to_string(&p) {
                         Ok(src) => {
                             let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
-                            if outfit { lib.add_outfit_src(&name, &src) } else { lib.add_item_src(&name, &src) }
+                            if outfit {
+                                lib.add_outfit_src(&name, &src)
+                            } else {
+                                lib.load_item(dir, &name, &src, std::env::var_os("RATCAM_GLB").is_some());
+                            }
                         }
                         Err(e) => lib.errors.push(format!("{}: {e}", p.display())),
                     }
@@ -184,6 +190,29 @@ impl Library {
         }
         lib
     }
+    fn load_item(&mut self, dir: &Path, name: &str, src: &str, enabled: bool) {
+        let item = match ron_opts().from_str::<Item>(src) {
+            Ok(item) => item,
+            Err(e) => { self.errors.push(format!("{name}: {e}")); return; }
+        };
+        self.meshes.remove(&item.id);
+        if let MeshSource::File { path, .. } = &item.mesh {
+            if enabled {
+                match read_fit(dir, path) {
+                    Ok(tris) => {
+                        eprintln!("mesh fit {}: {} triangles", item.id, tris.len());
+                        self.meshes.insert(item.id.clone(), tris.into());
+                    }
+                    Err(e) => self.errors.push(format!("{name}: {e}; using procedural recipe")),
+                }
+            }
+            // Keep the full starter recipe, including variants, instead of
+            // replacing it with the file item's minimal placeholder.
+            if !self.meshes.contains_key(&item.id) && self.items.contains_key(&item.id) { return; }
+        }
+        self.items.insert(item.id.clone(), item);
+    }
+
     pub fn add_item_src(&mut self, name: &str, src: &str) {
         match ron_opts().from_str::<Item>(src) {
             Ok(item) => {
@@ -445,11 +474,38 @@ pub fn build_fits_report(lib: &Library, wardrobe: &Wardrobe, sockets: &Sockets, 
     report
 }
 
+fn read_fit(dir: &Path, path: &str) -> anyhow::Result<Vec<crate::mesh::Tri>> {
+    let file = dir.join(path).canonicalize()?;
+    anyhow::ensure!(file.starts_with(dir.canonicalize()?) && file.extension().is_some_and(|s| s == "glb"), "expected a GLB under fits");
+    let asset = crate::glb::Asset::decode(&std::fs::read(file)?, 0.06)?;
+    let frame = asset.pose(&crate::glb::Pose::default());
+    let mut tris = Vec::new();
+    for m in frame.meshes {
+        for tri in m.indices.chunks_exact(3) {
+            let ids = [tri[0] as usize,tri[1] as usize,tri[2] as usize];
+            let linear = ids.into_iter().map(|i| m.base_color(i).truncate()).sum::<Vec3>() / 3.;
+            tris.push(crate::mesh::Tri {
+                p: ids.map(|i| m.positions[i]),
+                c: linear.powf(1./1.9).to_array(),
+                tag: TAG_FIT,
+            });
+        }
+    }
+    anyhow::ensure!(!tris.is_empty() && tris.iter().flat_map(|t| t.p).all(|p| p.is_finite()), "invalid fit geometry");
+    Ok(tris)
+}
+
 fn build_one(lib: &Library, w: &Worn, sockets: &Sockets, scene: &mut Scene) {
     {
         let Some(item) = lib.items.get(&w.item) else { return };
         let Some(v) = item.variants.get(w.variant).or(item.variants.first()) else { return };
         let xf = sockets.get(item.socket);
+        if let Some(mesh) = lib.meshes.get(&w.item) {
+            scene.tris.extend(mesh.iter().map(|t| crate::mesh::Tri {
+                p: t.p.map(|p| xf.transform_point3(p)), ..*t
+            }));
+            return;
+        }
         let parts = match &item.mesh {
             MeshSource::Recipe(p) => p,
             MeshSource::File { fallback, .. } => fallback,
@@ -474,6 +530,16 @@ pub fn slot_groups(lib: &Library) -> Vec<(String, Vec<String>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_file_override_preserves_the_starter_recipe() {
+        let mut lib = Library::builtin();
+        let mut override_item = lib.items["crown.circuit"].clone();
+        override_item.mesh = MeshSource::File {path:"meshes/missing.glb".into(),fallback: vec![]};
+        lib.load_item(Path::new("."), "override.ron", &ron::to_string(&override_item).unwrap(), true);
+        assert!(matches!(lib.items["crown.circuit"].mesh,MeshSource::Recipe(_)));
+        assert!(lib.errors.iter().any(|s| s.contains("using procedural recipe")));
+    }
 
     #[test]
     fn builtins_parse() {

@@ -41,6 +41,7 @@ pub struct Material {
     pub metallic: f32,
     pub roughness: f32,
     pub double_sided: bool,
+    pub cutoff: Option<f32>,
     pub texture: Option<usize>,
     pub wrap: [WrappingMode; 2],
 }
@@ -292,6 +293,7 @@ impl Asset {
                     metallic: pbr.metallic_factor(),
                     roughness: pbr.roughness_factor(),
                     double_sided: mat.double_sided(),
+                    cutoff: (mat.alpha_mode() == gltf::material::AlphaMode::Mask).then(|| mat.alpha_cutoff().unwrap_or(0.5)),
                     texture: None,
                     wrap: [WrappingMode::Repeat; 2],
                 };
@@ -365,9 +367,13 @@ impl Asset {
                         .map(|&(i, bind)| world[i] * bind)
                         .collect();
                     for (p, (ids, weights)) in positions.iter_mut().zip(&skin.influences) {
-                        *p = (0..4)
-                            .map(|j| palette[ids[j] as usize].transform_point3(*p) * weights[j])
-                            .sum();
+                        let mut pos = Vec3::ZERO;
+                        for j in 0..4 {
+                            if weights[j] > 0. {
+                                pos += palette[ids[j] as usize].transform_point3(*p) * weights[j];
+                            }
+                        }
+                        *p = pos;
                     }
                 } else {
                     for p in &mut positions {

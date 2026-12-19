@@ -27,13 +27,27 @@ pub struct Seg {
 pub const TAG_RAT: u16 = 0;
 pub const TAG_FIT: u16 = 1;
 
+/// One immutable deformed body, shared by all cameras for this tick.
+/// Position/coverage, normal/kind, linear base color/roughness.
+#[derive(Debug, Default)]
+pub struct Surface {
+    pub vertices: Vec<[[f32; 4]; 3]>,
+    #[cfg(target_os = "macos")]
+    pub(crate) upload: std::sync::OnceLock<wgpu::Buffer>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Scene {
+    pub body: Option<std::sync::Arc<Surface>>,
     pub tris: Vec<Tri>,
     pub segs: Vec<Seg>,
 }
 
 impl Scene {
+    pub fn triangles(&self) -> usize {
+        self.tris.len() + self.body.as_ref().map_or(0, |body| body.vertices.len() / 3)
+    }
+
     pub fn tri(&mut self, xf: &Mat4, a: Vec3, b: Vec3, c: Vec3, col: Rgb, tag: u16) {
         self.tris.push(Tri {
             p: [xf.transform_point3(a), xf.transform_point3(b), xf.transform_point3(c)],

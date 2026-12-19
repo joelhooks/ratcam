@@ -17,13 +17,14 @@ struct Surface {
     @location(2) color: vec4f,
     @location(3) @interpolate(flat) kind: f32,
     @location(4) @interpolate(linear) bary: vec3f,
+    @location(5) coverage: f32,
 }
 
 @vertex fn vertex(@location(0) p: vec4f, @location(1) n: vec4f, @location(2) color: vec4f,
                   @builtin(vertex_index) i: u32) -> Surface {
     var bary = vec3f(0);
     bary[i % 3u] = 1.0;
-    return Surface(select(view.vp * p, p, n.w > 0.0), p.xyz, n.xyz, color, n.w, bary);
+    return Surface(select(view.vp * vec4f(p.xyz,1), p, n.w > 0.0), p.xyz, n.xyz, color, n.w, bary, p.w);
 }
 
 fn backdrop(p: vec2f) -> vec3f {
@@ -69,7 +70,7 @@ fn light(n: vec3f, v: vec3f, l: vec3f, base: vec3f, rough: f32) -> vec3f {
     if s.kind == 2.0 { return vec4f(s.color.rgb, 1); }
     let v = select(normalize(view.eye.xyz - s.world), view.direction.xyz, view.eye.w > 0.0);
     let n = normalize(select(-s.normal, s.normal, dot(v,s.normal) >= 0.0));
-    let base = pow(s.color.rgb, vec3f(1.9));
+    let base = select(pow(s.color.rgb, vec3f(1.9)), s.color.rgb, s.kind < 0.0);
     let key = light(n, v, normalize(vec3f(-0.55,0.85,0.65)), base, s.color.w);
     let fill = light(n, v, normalize(vec3f(0.8,0.2,0.45)), base, s.color.w);
     let rim = light(n, v, normalize(vec3f(0.6,0.7,-0.8)), base, s.color.w);
@@ -78,5 +79,5 @@ fn light(n: vec3f, v: vec3f, l: vec3f, base: vec3f, rough: f32) -> vec3f {
     let mapped = pow(lit / (1.0 + 0.5 * lit), vec3f(1.0/2.2));
     let color = select(vec3f(0.55,0.57,0.6), mapped, view.size.w > 0.0);
     let edge = 1.0 - smoothstep(0.25, 1.15 * view.direction.w, min(edges.x, min(edges.y, edges.z)));
-    return vec4f(mix(color, view.wire.rgb, edge * min(1.0, 1.8 * view.wire.w)), 1);
+    return vec4f(mix(color, view.wire.rgb, edge * min(1.0, 1.8 * view.wire.w)), s.coverage);
 }

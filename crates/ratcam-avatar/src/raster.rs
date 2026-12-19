@@ -194,6 +194,17 @@ pub fn render(scene: &Scene, cam: &Camera, style: &Style, canvas: &mut Canvas) {
         }
     }
 
+    if let Some(body) = &scene.body {
+        for tri in body.vertices.chunks_exact(3) {
+            let pos = |i: usize| to_screen(Vec4::from(tri[i][0]).truncate());
+            let (Some(a), Some(b), Some(c)) = (pos(0), pos(1), pos(2)) else { continue };
+            let normal = Vec4::from(tri[0][1]).truncate();
+            let light = 0.33 + 0.72 * normal.dot(key).abs();
+            let base = Vec4::from(tri[0][2]).truncate();
+            let color = (base.powf(0.5) * light).to_array();
+            raster_tri(canvas, a, b, c, color, [tri[0][0][3],tri[1][0][3],tri[2][0][3]]);
+        }
+    }
     for t in &scene.tris {
         let (Some(a), Some(b), Some(c)) = (to_screen(t.p[0]), to_screen(t.p[1]), to_screen(t.p[2])) else { continue };
         let mut n = (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]);
@@ -212,7 +223,7 @@ pub fn render(scene: &Scene, cam: &Camera, style: &Style, canvas: &mut Canvas) {
         } else {
             [0.55, 0.57, 0.6]
         };
-        raster_tri(canvas, a, b, c, col);
+        raster_tri(canvas, a, b, c, col, [1.;3]);
     }
 
     if style.wire > 0.0 {
@@ -231,7 +242,7 @@ pub fn render(scene: &Scene, cam: &Camera, style: &Style, canvas: &mut Canvas) {
     }
 }
 
-fn raster_tri(cv: &mut Canvas, a: Vec3, b: Vec3, c: Vec3, col: Rgb) {
+fn raster_tri(cv: &mut Canvas, a: Vec3, b: Vec3, c: Vec3, col: Rgb, coverage: [f32;3]) {
     let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
     if area.abs() < 1e-8 {
         return;
@@ -255,6 +266,7 @@ fn raster_tri(cv: &mut Canvas, a: Vec3, b: Vec3, c: Vec3, col: Rgb) {
             if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
                 continue;
             }
+            if coverage[0] * w0 + coverage[1] * w1 + coverage[2] * w2 < 0.5 { continue; }
             let z = a.z * w0 + b.z * w1 + c.z * w2;
             let di = y as usize * cv.w + x as usize;
             if z < cv.depth[di] {

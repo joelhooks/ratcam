@@ -164,6 +164,7 @@ impl Engine {
             }),
             multisample: w::MultisampleState {
                 count: SAMPLES,
+                alpha_to_coverage_enabled: true,
                 ..Default::default()
             },
             fragment: Some(w::FragmentState {
@@ -208,6 +209,14 @@ impl Engine {
                 binding: 0,
                 resource: ub.as_entire_binding(),
             }],
+        });
+        let body = scene.body.as_ref().map(|body| {
+            let buffer = body.upload.get_or_init(|| self.device.create_buffer_init(&w::util::BufferInitDescriptor {
+                label: Some("Posed character"),
+                contents: bytemuck::cast_slice(&body.vertices),
+                usage: w::BufferUsages::VERTEX,
+            }));
+            (buffer, body.vertices.len() as u32)
         });
         let verts = vertices(scene, cam, size, s.px_scale);
         let vb = self.device.create_buffer_init(&w::util::BufferInitDescriptor {
@@ -271,6 +280,10 @@ impl Engine {
             pass.set_bind_group(0, &group, &[]);
             pass.set_vertex_buffer(0, vb.slice(..));
             pass.draw(0..verts.len() as u32, 0..1);
+            if let Some((buffer, count)) = body {
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                pass.draw(0..count, 0..1);
+            }
         }
         enc.copy_texture_to_buffer(
             result.as_image_copy(),
