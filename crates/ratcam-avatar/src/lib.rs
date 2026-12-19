@@ -16,6 +16,7 @@ pub mod mesh;
 pub mod raster;
 pub mod rat;
 pub mod rig;
+pub mod speech;
 
 pub use glam::{Mat4, Quat, Vec3};
 pub use rig::RigParams;

@@ -123,6 +123,7 @@ pub struct Session {
     pub model: Model,
     /// Optional, immutable runtime character. Never re-decode it per camera.
     pub(crate) avatar: Option<std::sync::Arc<ratcam_avatar::character::Character>>,
+    speech: Option<std::sync::Arc<ratcam_avatar::speech::Track>>,
     pub views: Vec<ViewCam>,
     pub display: Display,
     pub lib: fits::Library,
@@ -167,11 +168,18 @@ impl Session {
                 Err(e) => { eprintln!("character unavailable, using procedural rig: {e}"); None }
             }
         });
+        let speech = std::env::var_os("RATCAM_SPEECH_WAV").filter(|_| avatar.is_some()).and_then(|path| {
+            match ratcam_avatar::speech::Track::load(std::path::Path::new(&path)) {
+                Ok(track) => Some(std::sync::Arc::new(track)),
+                Err(e) => { eprintln!("speech track unavailable: {e}"); None }
+            }
+        });
         let mut wardrobe = fits::Wardrobe::default();
         let _ = wardrobe.equip(&lib, "crown.circuit", 0);
         Session {
             model: Model { rig: RigParams::default(), emotion: (0.0, 0.0), preset: Some("neutral".into()), wardrobe, character: selected.filter(|_| avatar.is_some()), coat: Default::default() },
             avatar,
+            speech,
             views: default_views(),
             display: Display { wire: true, gizmos: true, activity: true, playing: true },
             lib,
@@ -189,11 +197,16 @@ impl Session {
         }
     }
 
+    pub fn mouth(&self) -> ratcam_avatar::speech::Mouth {
+        self.speech.as_ref().map(|track| track.at(self.time)).unwrap_or_default()
+    }
+
     /// A copy with the same model, cameras and library, for offscreen renders.
     pub fn clone_for_render(&self) -> Session {
         let mut s = Session::new(None);
         s.model = self.model.clone();
         s.avatar = self.avatar.clone();
+        s.speech = self.speech.clone();
         s.views = self.views.clone();
         s.display = self.display;
         s.lib = self.lib.clone();

@@ -117,6 +117,9 @@ impl State {
 fn init() -> State {
     ratcam_commands::data::take_flag(&std::env::args().collect::<Vec<_>>());
     let mut session = Session::new(find_fits_dir());
+    if WINDOWED.load(Ordering::Relaxed) && std::env::var_os("RATCAM_SPEECH_WAV").is_some() {
+        session.time = 0.;
+    }
     for (i, v) in ui::view_sizes().iter().enumerate() {
         session.views[i].size = *v;
     }
@@ -196,6 +199,8 @@ fn capture_program() {
     ]));
     s.session.display.playing = true;
     assert!(s.session.model.rig.auto_blink);
+    s.session.time = 0.;
+    let mut cues = Vec::with_capacity(300);
     let mut out = std::fs::File::create_new(path).unwrap();
     let mut misses = 0;
     let mut blink_frames = 0;
@@ -208,6 +213,7 @@ fn capture_program() {
         s.session.tick((now - last).as_secs_f64());
         last = now;
         s.render_if_dirty();
+        cues.push((s.session.time, s.session.mouth()));
         let frame = s.program.rgba();
         assert_eq!(frame.len(),512*288*4);
         out.write_all(&frame).unwrap();
@@ -216,6 +222,16 @@ fn capture_program() {
     }
     eprintln!("Program capture: 300 frames in {:.3}s, {misses} deadline misses, {blink_frames} blink frames", start.elapsed().as_secs_f64());
     assert!(blink_frames > 0);
+    if let Some(path) = std::env::var_os("RATCAM_MOUTH_TRACE") {
+        let mut log = std::fs::File::create_new(path).unwrap();
+        for (time, cue) in &cues {
+            writeln!(log, "{time:.6} {:.5} {}",
+                     cue.jaw, cue.weights.map(|w| format!("{w:.5}")).join(" ")).unwrap();
+        }
+    }
+    if std::env::var_os("RATCAM_SPEECH_WAV").is_some() {
+        assert!(cues.iter().any(|(_, m)| m.jaw > 0.5), "no audible speech");
+    }
 }
 
 fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {

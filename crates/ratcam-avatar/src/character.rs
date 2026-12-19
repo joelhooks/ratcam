@@ -84,6 +84,16 @@ impl Character {
     }
 
     pub fn pose(&self, preset: Option<&str>, p: &Pose, scene: &mut Scene) -> Sockets {
+        self.pose_speaking(preset, p, Default::default(), scene)
+    }
+
+    pub fn pose_speaking(
+        &self,
+        preset: Option<&str>,
+        p: &Pose,
+        mouth: crate::speech::Mouth,
+        scene: &mut Scene,
+    ) -> Sockets {
         let name = match preset.unwrap_or("neutral") {
             "thinking" => "thinking_look_away".into(),
             s => s.replace('-', "_"),
@@ -92,13 +102,18 @@ impl Character {
         pose.weights.insert(name.clone(), 1.);
         for (key, weight) in [
             ("blink", p.lid_close),
-            ("jaw_open", p.jaw_deg / 26.),
+            ("jaw_open", (p.jaw_deg / 26.).max(mouth.jaw)),
             ("ear_back", p.ear_flatten),
             ("ear_perk", p.ear_rotate / 35.),
-            ("whisker_sweep", p.whisker_sweep),
-            ("whisker_fan", p.whisker_fan),
+            ("whisker_sweep", p.whisker_sweep + 0.22 * mouth.jaw),
+            ("whisker_fan", p.whisker_fan + 0.25 * mouth.jaw),
         ] {
             pose.weights.insert(key.to_owned(), weight.clamp(0., 1.));
+        }
+        for (name, weight) in crate::speech::SHAPES.into_iter().zip(mouth.weights) {
+            if weight > 0. {
+                pose.weights.insert(name.to_owned(), weight);
+            }
         }
         // Presets already include head motion in their sculpt. Only apply a
         // skeletal head delta when the operator is driving the rig manually.
@@ -109,6 +124,12 @@ impl Character {
                     * Mat4::from_rotation_x(-p.head_pitch.to_radians())
                     * Mat4::from_rotation_z(-p.head_roll.to_radians()),
             );
+        }
+        // The nose and whisker roots are skinned to the head. Follow stress
+        // with a small nod, keeping all socket-local attachments in sync.
+        if mouth.jaw > 0. {
+            let head = pose.bones.entry("head".into()).or_insert(Mat4::IDENTITY);
+            *head *= Mat4::from_rotation_x(0.026 * mouth.jaw);
         }
         let frame = self.asset.pose(&pose);
         let unit = self.config.meters_per_head_unit;

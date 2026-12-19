@@ -25,7 +25,7 @@ pub fn style(s: &Session, k: ViewKind, px_scale: f32) -> raster::Style {
 
 pub(crate) fn body(s: &Session, pose: &ratcam_avatar::rig::Pose, ov: rat::Overlays, scene: &mut Scene) -> rat::Sockets {
     if let Some(avatar) = &s.avatar {
-        let sockets = avatar.pose(s.model.preset.as_deref(), pose, scene);
+        let sockets = avatar.pose_speaking(s.model.preset.as_deref(), pose, s.mouth(), scene);
         if ov.sockets { draw_sockets(scene, &sockets); }
         sockets
     } else {
