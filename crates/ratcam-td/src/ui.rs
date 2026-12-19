@@ -314,6 +314,23 @@ fn program(s: &State) -> El {
           row().padding(9.).gap(12.).child(el().size(256.,144.).pixels(&s.program)).child(transport))
 }
 
+// Keep raw paths in command replies, not in status and activity screenshots.
+fn display_paths(text: &str) -> String {
+    if !text.contains('/') { return text.into(); }
+    let mut shown = text.to_owned();
+    let data = ratcam_commands::data::root().0;
+    for (path, label) in [(Some(data), "data:"), (std::env::home_dir(), "~")] {
+        if let Some(path) = path.filter(|p| p.is_absolute() && p.parent().is_some()) {
+            shown = shown.replace(&format!("{}/", path.display()), &format!("{label}/"));
+            if shown.ends_with(&*path.to_string_lossy()) {
+                shown.truncate(shown.len() - path.to_string_lossy().len());
+                shown.push_str(label);
+            }
+        }
+    }
+    shown
+}
+
 fn wardrobe(s: &State) -> El {
     let w = RIGHT_W;
     let iw = w - 16.0;
@@ -408,7 +425,7 @@ fn wardrobe(s: &State) -> El {
     body = body.child(col().key("items").size(iw,232.).scroll(rune::ScrollSpec {stick_bottom:false}).child(grid));
     let bad = ["conflict", "requires", "locked", "not_found", "invalid", "io:", "failed", "unknown"];
     let status_c = if bad.iter().any(|b| s.status.contains(b)) { RED } else { MUTED };
-    body = body.child(t(s.status.clone(), 10.0, 500.0, status_c).w(iw).wrap().max_lines(2).py(4.0));
+    body = body.child(t(display_paths(&s.status), 10.0, 500.0, status_c).w(iw).wrap().max_lines(2).py(4.0));
     panel("WARDROBE · FITS LIBRARY", w, 338., body)
 }
 

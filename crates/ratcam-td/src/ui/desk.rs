@@ -140,7 +140,7 @@ fn timeline(s: &State) -> El {
                                     .child(t(&a.command, 12., 600., if a.ok { FG } else { RED }))
                                     .child(t(if a.undo_point { "UNDO POINT" } else { "" }, 9., 600., ACCENT)),
                             )
-                            .child(t(&a.note, 10.5, 450., MUTED).w(w - 26.).truncate()),
+                            .child(t(display_paths(&a.note), 10.5, 450., MUTED).w(w - 26.).truncate()),
                     ),
             );
         }
@@ -167,7 +167,7 @@ fn timeline(s: &State) -> El {
                     .w(w)
                     .justify_between()
                     .child(t(history, 10., 600., FG))
-                    .child(t(&s.socket, 10., 500., MUTED).max_w(w - 110.).truncate_middle()),
+                    .child(t(display_paths(&s.socket), 10., 500., MUTED).max_w(w - 110.).truncate_middle()),
             ),
     )
 }
