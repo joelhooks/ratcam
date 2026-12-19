@@ -106,6 +106,16 @@ Per-stage Core ML timings, 512×512 output, appearance features computed once an
 - **Fused W+G** is slower than the two separate calls (34.7 vs 30.4 ms), so split is the default.
 - **Accuracy:** Core ML fp16 matches PyTorch fp32 at 52 dB PSNR. Rust and Python renders of the same performance are bit-identical.
 
+### Compared: Ampixa talkinghead's distilled renderer
+
+`tools/ampixa_rat_test.py` runs the same performance, rig controls and hand-placed crop through [Ampixa/talkinghead](https://github.com/Ampixa/talkinghead) (Apache-2.0). That is a channel-pruned LivePortrait/Ditto renderer with human-trained extractors.
+
+- **Detector:** MediaPipe, Ampixa's face detector, finds **no face** in the rat (full image, crop, or 256 input). The hand-placed crop bypasses it.
+- **Speed (M5 Max):** warp 13.3 ms on all units, decoder 17.3 ms on the **Neural Engine**, where it is correct at 51 dB. That is about the same per-frame cost as the Animals rig, but split across GPU and ANE, so the two stages can overlap.
+- **Rat test: fails.** The blink, squint and jaw controls don't land on the rat through the human-trained extractors, and a 16° head turn smears the frame. The LivePortrait Animals weights keep the rat controllable.
+
+Its ANE-friendly decoder is the thing to borrow: distil or prune the Animals decoder so it runs on the ANE and frees the GPU for the warp.
+
 ### What made it fast enough
 
 LivePortrait's warp module uses two 5-D `grid_sample` calls and rank-6 tensors, which Core ML can't run. Its 3-D convolutions also run slowly on Apple GPUs. `tools/lp_common.py` re-expresses the module exactly (max error < 1e-5):
