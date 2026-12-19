@@ -38,10 +38,30 @@ impl Target {
             Target::Headless(_) => "headless",
         }
     }
-    fn call(&mut self, method: &str, params: Value) -> Result<Value, CmdError> {
+    fn call(&mut self, method: &str, mut params: Value) -> Result<Value, CmdError> {
+        absolutize(&mut params);
         match self {
             Target::Live(c) => c.call(method, params),
             Target::Headless(s) => s.call(Source::Cli, method, params, &CallOpts::default()),
+        }
+    }
+}
+
+/// `path` params are relative to the caller, not the editor process: make them absolute
+/// (also inside batch commands).
+fn absolutize(v: &mut Value) {
+    if let Some(p) = v.get_mut("path")
+        && let Some(s) = p.as_str()
+        && !std::path::Path::new(s).is_absolute()
+        && let Ok(cwd) = std::env::current_dir()
+    {
+        *p = Value::String(cwd.join(s).display().to_string());
+    }
+    if let Some(cmds) = v.get_mut("commands").and_then(|c| c.as_array_mut()) {
+        for c in cmds {
+            if let Some(p) = c.get_mut("params") {
+                absolutize(p);
+            }
         }
     }
 }

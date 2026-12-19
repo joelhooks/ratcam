@@ -8,10 +8,10 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 DEST="${1:-$HOME/Applications}"
 JOBS="${JOBS:-6}"
 CARGO="${CARGO:-$HOME/.cargo/bin/cargo}"
-(cd "$REPO" && "$CARGO" build --release -p ratcam-td -j "$JOBS")
+(cd "$REPO" && "$CARGO" build --release -p ratcam-td -p ratcam-agent -j "$JOBS")
 APP="$DEST/RatcamTD.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$REPO/target/release/ratcam-td" "$APP/Contents/MacOS/ratcam-td"
+cp "$REPO/target/release/ratcam-td" "$REPO/target/release/ratcam" "$APP/Contents/MacOS/"
 ln -sfn "$REPO/fits" "$APP/Contents/Resources/fits"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
