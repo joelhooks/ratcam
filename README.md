@@ -161,7 +161,7 @@ cargo build --release
 
 ## Licences
 
-- **ratcam code:** no licence chosen yet (all rights reserved).
+- **ratcam code:** MIT (see `LICENSE`).
 - **LivePortrait code and weights** (KwaiVGI, including the Animals v1.1 weights): MIT, per the upstream repository and the Hugging Face model card. The converted Core ML models are derivatives of those weights and are not committed.
 - **Not used:** LivePortrait's face detection relies on InsightFace models, which are non-commercial research only. Its Animals mode normally relies on X-Pose, which is also non-commercial and does not run on macOS. ratcam uses neither: the crop is hand-placed and the rig is driven by explicit controls. **If a later phase adds X-Pose or InsightFace keypoints, that path is non-commercial.**
-- **ShitRat character art:** belongs to its owner. Only the 256×256 network input is included.
+- **ShitRat character art:** belongs to its owner and is not covered by the MIT licence. Only the 256×256 network input is included.
