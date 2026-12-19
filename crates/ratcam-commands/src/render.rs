@@ -94,3 +94,84 @@ pub fn render_image(s: &Session, view: Option<ViewKind>, width: usize, height: u
         }
     }
 }
+
+/// One shot of the fixed eval suite (the panels of the concept rig sheet). Each shot is a
+/// camera, a style, overlays and optionally an expression applied to a copy of the session.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shot {
+    pub id: &'static str,
+    pub label: &'static str,
+    /// Expression preset applied before rendering (`None` keeps the session's).
+    pub preset: Option<&'static str>,
+    /// Point the eyes at this shot's camera.
+    pub eye_contact: bool,
+}
+
+pub const SUITE: [Shot; 17] = [
+    Shot { id: "beauty", label: "PERSPECTIVE BEAUTY", preset: None, eye_contact: true },
+    Shot { id: "front", label: "FRONT ORTHO [WIRE + RIG]", preset: None, eye_contact: false },
+    Shot { id: "side", label: "SIDE ORTHO [PROFILE]", preset: None, eye_contact: false },
+    Shot { id: "top", label: "TOP VIEW [CRANIAL]", preset: None, eye_contact: false },
+    Shot { id: "topology", label: "TOPOLOGY WIREFRAME", preset: None, eye_contact: false },
+    Shot { id: "groom", label: "STRAND FUR GROOM GUIDES", preset: None, eye_contact: false },
+    Shot { id: "whisker", label: "WHISKER STRAND RIG", preset: None, eye_contact: false },
+    Shot { id: "eye", label: "EYE RIG: CORNEA | IRIS | WET LINE", preset: None, eye_contact: true },
+    Shot { id: "ear_jaw", label: "EAR & JAW RIG", preset: None, eye_contact: false },
+    Shot { id: "webcam", label: "LIVE WEBCAM PREVIEW", preset: Some("eye-contact"), eye_contact: true },
+    Shot { id: "expr_neutral", label: "NEUTRAL", preset: Some("neutral"), eye_contact: true },
+    Shot { id: "expr_eye_contact", label: "EYE CONTACT", preset: Some("eye-contact"), eye_contact: true },
+    Shot { id: "expr_thinking", label: "THINKING (LOOK-AWAY)", preset: Some("thinking"), eye_contact: false },
+    Shot { id: "expr_happy_bruxing", label: "HAPPY BRUXING", preset: Some("happy-bruxing"), eye_contact: true },
+    Shot { id: "expr_curious_whisking", label: "CURIOUS WHISKING", preset: Some("curious-whisking"), eye_contact: false },
+    Shot { id: "expr_ears_back_annoyed", label: "EARS-BACK ANNOYED", preset: Some("ears-back-annoyed"), eye_contact: true },
+    Shot { id: "expr_smug_crown_adjust", label: "SMUG CROWN ADJUST", preset: Some("smug-crown-adjust"), eye_contact: false },
+];
+
+pub fn shot(id: &str) -> Option<Shot> {
+    SUITE.iter().copied().find(|s| s.id == id)
+}
+
+/// The camera, style and overlays for a suite shot. `aspect` is width / height.
+fn shot_setup(s: &Session, id: &str, px_scale: f32) -> (raster::Camera, raster::Style, rat::Overlays) {
+    use raster::Camera;
+    let persp = raster::Style { px_scale, bg_top: [0.20, 0.21, 0.23], bg_bottom: [0.07, 0.075, 0.085], ..Default::default() };
+    let ortho = style(s, ViewKind::Front, px_scale);
+    let head = Vec3::new(0.0, 0.05, 0.25);
+    let none = rat::Overlays::default();
+    let all = rat::Overlays { gaze_rays: true, sockets: true, joints: true };
+    match id {
+        "beauty" => (Camera::orbit(Vec3::new(0.0, -0.55, 0.0), 24.0, 8.0, 5.0, 30.0), persp, none),
+        "front" => (Camera::ortho(Vec3::Z, Vec3::Y, Vec3::new(0.0, -0.15, 0.0), 0.95), raster::Style { wire: 0.32, ..ortho }, all),
+        "side" => (Camera::ortho(Vec3::X, Vec3::Y, Vec3::new(0.0, -0.15, 0.1), 0.95), raster::Style { wire: 0.2, ..ortho }, all),
+        "top" => (Camera::ortho(Vec3::Y, Vec3::new(0.0, 0.0, -1.0), Vec3::new(0.0, 0.0, 0.05), 1.0), raster::Style { wire: 0.15, ..ortho }, none),
+        "topology" => (
+            Camera::orbit(head, 38.0, 12.0, 2.6, 30.0),
+            raster::Style { wire: 0.9, wire_color: [0.15, 0.15, 0.16], bg_top: [0.82, 0.83, 0.85], bg_bottom: [0.70, 0.71, 0.73], shade: true, ..persp },
+            none,
+        ),
+        "groom" => (Camera::orbit(head, 42.0, 10.0, 2.6, 30.0), persp, none),
+        "whisker" => (Camera::orbit(Vec3::new(0.25, -0.15, 0.65), 62.0, 8.0, 1.9, 30.0), raster::Style { wire: 0.0, ..ortho }, none),
+        "eye" => (Camera::orbit(Vec3::new(0.235, 0.10, 0.40), 36.0, 4.0, 0.7, 30.0), persp, all),
+        "ear_jaw" => (Camera::orbit(Vec3::new(0.3, 0.05, 0.1), 62.0, 10.0, 2.0, 30.0), raster::Style { wire: 0.25, ..ortho }, all),
+        "webcam" => (Camera::orbit(Vec3::new(0.0, -0.2, 0.1), 8.0, 4.0, 4.2, 30.0), raster::Style { bg_top: [0.55, 0.52, 0.48], bg_bottom: [0.30, 0.28, 0.26], ..persp }, none),
+        _ => (Camera::orbit(Vec3::new(0.0, 0.08, 0.2), 14.0, 6.0, 2.5, 30.0), persp, none),
+    }
+}
+
+/// Render one suite shot from a copy of `s`. Returns (w, h, rgba) at `w`×`h` pixels.
+pub fn render_shot(s: &Session, sh: Shot, w: usize, h: usize, px_scale: f32) -> (usize, usize, Vec<u8>) {
+    let mut tmp = s.clone_for_render();
+    tmp.display.playing = false;
+    if let Some(p) = sh.preset {
+        let _ = tmp.call(crate::Source::Batch, "expression.apply", serde_json::json!({"preset": p}), &Default::default());
+    }
+    let (cam, st, ov) = shot_setup(&tmp, sh.id, px_scale);
+    if sh.eye_contact {
+        let e = cam.eye;
+        let _ = tmp.call(crate::Source::Batch, "gaze.target", serde_json::json!({"point": [e.x, e.y, e.z]}), &Default::default());
+    }
+    let (scene, _) = build_scene(&tmp, ov);
+    let mut cv = raster::Canvas::new(w.max(1), h.max(1));
+    raster::render(&scene, &cam, &st, &mut cv);
+    (cv.w, cv.h, cv.rgba)
+}

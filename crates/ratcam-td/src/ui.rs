@@ -14,23 +14,23 @@ use serde_json::json;
 const fn lin(c: f32) -> f32 {
     c * c * (0.75 + 0.25 * c)
 }
-const fn hex(v: u32) -> Color {
+pub(crate) const fn hex(v: u32) -> Color {
     Color { r: lin(((v >> 16) & 0xff) as f32 / 255.0), g: lin(((v >> 8) & 0xff) as f32 / 255.0), b: lin((v & 0xff) as f32 / 255.0), a: 1.0 }
 }
-const BG: Color = hex(0x15171a);
-const PANEL: Color = hex(0x1f2226);
-const HEAD: Color = hex(0x2a2e33);
-const EDGE: Color = hex(0x363b42);
-const FG: Color = hex(0xe4e7eb);
-const MUTED: Color = hex(0x8d96a0);
-const ACCENT: Color = hex(0x4fa3ff);
-const GOLD: Color = hex(0xe0b04a);
-const GREEN: Color = hex(0x48c774);
+pub(crate) const BG: Color = hex(0x15171a);
+pub(crate) const PANEL: Color = hex(0x1f2226);
+pub(crate) const HEAD: Color = hex(0x2a2e33);
+pub(crate) const EDGE: Color = hex(0x363b42);
+pub(crate) const FG: Color = hex(0xe4e7eb);
+pub(crate) const MUTED: Color = hex(0x8d96a0);
+pub(crate) const ACCENT: Color = hex(0x4fa3ff);
+pub(crate) const GOLD: Color = hex(0xe0b04a);
+pub(crate) const GREEN: Color = hex(0x48c774);
 const RED: Color = hex(0xe5534b);
-const TRACK: Color = hex(0x101215);
+pub(crate) const TRACK: Color = hex(0x101215);
 const AGENT: Color = hex(0xc678dd);
 
-fn t(s: impl Into<String>, size: f32, weight: f32, c: Color) -> El {
+pub(crate) fn t(s: impl Into<String>, size: f32, weight: f32, c: Color) -> El {
     text(s.into()).font(TextStyle::new(size, weight)).color(c)
 }
 fn rgbc(c: [f32; 3]) -> Color {
@@ -149,7 +149,7 @@ fn button(key: String, label: &str, active: bool, w: f32, f: impl Fn(&mut State)
         .on_press(move |s: &mut State| f(s))
 }
 
-fn slider(c: Ctl, s: &State, w: f32) -> El {
+pub(crate) fn slider(c: Ctl, s: &State, w: f32) -> El {
     let (lo, hi) = c.range();
     let v = c.get(&s.session.model.rig);
     let f = ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
@@ -180,7 +180,7 @@ fn slider(c: Ctl, s: &State, w: f32) -> El {
 }
 
 /// A 2D pad. `get` reads (x, y) in -1..1, `set` writes it.
-fn pad(key: &'static str, size: f32, xy: (f32, f32), set: fn(f32, f32) -> serde_json::Value, dot: Color) -> El {
+pub(crate) fn pad(key: &'static str, size: f32, xy: (f32, f32), set: fn(f32, f32) -> serde_json::Value, dot: Color) -> El {
     let (x, y) = xy;
     let px = (x * 0.5 + 0.5) * size;
     let py = (0.5 - y * 0.5) * size;
@@ -229,8 +229,8 @@ fn board(s: &State, w: f32) -> El {
     panel("FACIAL CONTROL BOARD", w, BOARD_H, row().padding(8.0).gap(8.0).child(joy).child(c1).child(c2))
 }
 
-fn blend_space(s: &State, w: f32) -> El {
-    let size = (w - 34.0).min(BOARD_H - TITLE_H - 40.0);
+pub(crate) fn blend_space(s: &State, w: f32, h: f32) -> El {
+    let size = (w - 34.0).min(h - TITLE_H - 40.0);
     let mut field = el()
         .key("blend")
         .size(size, size)
@@ -260,7 +260,7 @@ fn blend_space(s: &State, w: f32) -> El {
         .items_center()
         .child(field)
         .child(t(format!("valence {v:+.2}  ·  arousal {a:+.2}"), 10.0, 500.0, MUTED));
-    panel("EMOTION BLEND SPACE", w, BOARD_H, body)
+    panel("EMOTION BLEND SPACE", w, h, body)
 }
 
 fn presets_hud(s: &State, w: f32) -> El {
@@ -406,6 +406,9 @@ fn wardrobe(s: &State) -> El {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    if s.layout == crate::Layout::Sheet {
+        return crate::sheet::view(s);
+    }
     // macOS draws the traffic lights over a full-size content view: start the bar after them.
     let inset = cx.titlebar_inset();
     let d = s.session.display;
@@ -432,7 +435,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let board_w = (bw * 0.52).floor();
     let blend_w = (bw * 0.23).floor();
     let preset_w = bw - board_w - blend_w;
-    let bottom = row().gap(GAP).child(board(s, board_w)).child(blend_space(s, blend_w)).child(presets_hud(s, preset_w));
+    let bottom = row().gap(GAP).child(board(s, board_w)).child(blend_space(s, blend_w, BOARD_H)).child(presets_hud(s, preset_w));
     let left = col().w(LEFT_W).gap(GAP).child(views).child(bottom);
     let body = row().padding(PAD).gap(GAP).child(left).child(wardrobe(s));
     col().size(WIN.0, WIN.1).fill(BG).child(top).child(body)

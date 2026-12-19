@@ -10,6 +10,7 @@
 
 #![forbid(unsafe_code)]
 
+mod sheet;
 mod ui;
 
 use ratcam_commands::control::{self, Request};
@@ -32,7 +33,16 @@ pub struct Hud {
     pub megapixels: f64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    Editor,
+    /// The fixed eval-suite rig sheet (`sheet.rs`).
+    Sheet,
+}
+
 pub struct State {
+    pub layout: Layout,
+    pub sheet: Vec<(ratcam_commands::render::Shot, Pixels)>,
     pub session: Session,
     pub px: [Pixels; 4],
     pub hud: Hud,
@@ -100,6 +110,8 @@ fn init() -> State {
     };
     let (tx, rx) = mpsc::channel();
     let mut s = State {
+        layout: Layout::Editor,
+        sheet: Vec::new(),
         session,
         px: std::array::from_fn(|_| Pixels::new()),
         hud: Hud { fps: 0.0, frame_ms: 0.0, render_ms: 0.0, tris: 0, megapixels: 0.0 },
@@ -226,6 +238,12 @@ fn main() {
             ("happy-bruxing", |s| scene(s, json!([{"command":"outfit.load","params":{"name":"Throne"}},{"command":"expression.apply","params":{"preset":"happy-bruxing"}}]))),
             ("ears-back-annoyed", |s| scene(s, json!([{"command":"outfit.load","params":{"name":"Studio"}},{"command":"expression.apply","params":{"preset":"ears-back-annoyed"}}]))),
             ("curious-whisking", |s| scene(s, json!([{"command":"expression.apply","params":{"preset":"curious-whisking"}}]))),
+            ("rig-sheet", |s| {
+                scene(s, json!([{"command":"outfit.load","params":{"name":"Throne"}}]));
+                s.layout = Layout::Sheet;
+                sheet::render_sheet(s);
+            }),
+            ("eval-editor", |s| scene(s, json!([{"command":"outfit.load","params":{"name":"Throne"}},{"command":"expression.apply","params":{"preset":"eye-contact"}},{"command":"gaze.target","params":{"view":"persp"}}]))),
             ("smug-crown-adjust", |s| scene(s, json!([{"command":"outfit.load","params":{"name":"Throne"}},{"command":"expression.apply","params":{"preset":"smug-crown-adjust"}}]))),
         ],
         setup: Some(setup),
