@@ -3567,6 +3567,13 @@
               }
             ],
             "description": "Prefer play while fresh (150 ms), or use only the meter (default)."
+          },
+          "weight_shift": {
+            "description": "Shift weight into a listening hold, releasing as attention returns.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "title": "LiveSetParams",
@@ -3746,6 +3753,11 @@
             "$ref": "#/$defs/VoiceSource",
             "default": "meter",
             "description": "Preferred speech input. Playback falls back to the meter after 150 ms."
+          },
+          "weight_shift": {
+            "default": false,
+            "description": "Settle toward the relaxed paw during a second listening pause.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3952,6 +3964,11 @@
             "$ref": "#/$defs/VoiceSource",
             "default": "meter",
             "description": "Preferred speech input. Playback falls back to the meter after 150 ms."
+          },
+          "weight_shift": {
+            "default": false,
+            "description": "Settle toward the relaxed paw during a second listening pause.",
+            "type": "boolean"
           }
         },
         "required": [

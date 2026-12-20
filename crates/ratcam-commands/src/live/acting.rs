@@ -82,6 +82,7 @@ pub(super) struct Actor {
     resume_at: Option<f32>,
     blink_on_pause: bool,
     attention: f32,
+    settle: f32,
     ears: Spring,
     whiskers: Spring,
 }
@@ -105,6 +106,7 @@ impl Default for Actor {
             resume_at: None,
             blink_on_pause: false,
             attention: 0.,
+            settle: 0.,
             ears: Spring::default(),
             whiskers: Spring::default(),
         }
@@ -114,6 +116,21 @@ impl Default for Actor {
 impl Actor {
     pub fn nod(&self, t: f32) -> f32 {
         pulse(t - self.nod_at, 0.16, 0.46)
+    }
+
+    pub fn shift_weight(&mut self, motion: &mut Motion, t: f32, dt: f32, enabled: bool) {
+        // The second pause already relaxes the right wrist. Carry that side
+        // down in a small arc. Unwind as the eyes refocus, before the head turns.
+        // A long silence, interruption or toggle also eases back to neutral.
+        let holding = enabled && self.resume_at.is_none()
+            && self.hold_at.is_some_and(|start| t - start < 0.88);
+        let step = dt.clamp(0., 0.12) / if holding { 0.38 } else { -0.52 };
+        self.settle = (self.settle + step).clamp(0., 1.);
+        if self.settle > 0. {
+            let amount = ease(self.settle);
+            motion.spine *= Mat4::from_translation(Vec3::new(-0.00032, -0.00042, 0.) * amount)
+                * Mat4::from_quat(turn(0., 0., 1.65 * amount));
+        }
     }
 
     pub fn relax_wrist(&self, motion: &mut Motion, t: f32) {
@@ -361,6 +378,33 @@ mod tests {
     }
 
     #[test]
+    fn weight_shift_is_bounded_and_releases_even_if_interrupted() {
+        let mut actor = Actor::default();
+        let sample = |actor: &mut Actor, enabled, t| {
+            let mut motion = Motion::default();
+            actor.shift_weight(&mut motion, t, 1. / 30., enabled);
+            motion.spine.transform_point3(Vec3::new(-0.025, 0.052, 0.))
+        };
+        let rest = sample(&mut actor, true, 0.);
+        actor.hold_at = Some(0.);
+        assert_eq!(sample(&mut actor, false, 0.), rest);
+        let first = sample(&mut actor, true, 0.);
+        assert!(first.distance(rest) < 0.0001);
+        for i in 1..15 { sample(&mut actor, true, i as f32 / 30.); }
+        let peak = sample(&mut actor, true, 0.5);
+        assert!(peak.x < rest.x && peak.y < rest.y);
+        assert!((0.0018..0.0025).contains(&peak.distance(rest)));
+        actor.resume_at = Some(0.53);
+        let release = sample(&mut actor, true, 0.53);
+        assert!(release.distance(rest) < peak.distance(rest));
+        assert!(release.distance(peak) < 0.0001);
+        actor.hold_at = None;
+        actor.resume_at = None;
+        for i in 0..16 { sample(&mut actor, true, 0.57 + i as f32 / 30.); }
+        assert_eq!(sample(&mut actor, true, 1.2), rest);
+    }
+
+    #[test]
     fn a_second_pause_relaxes_only_one_wrist_and_the_return_moves_the_eyes_once() {
         let mut actor = Actor::default();
         let mut rng = Rng(17);
@@ -391,6 +435,13 @@ mod tests {
                 nods.push(frame);
             }
             motion.arms = Some([Quat::IDENTITY; 6]);
+            actor.shift_weight(&mut motion, t, 1. / 30., true);
+            if frame < 73 || frame >= 104 {
+                assert_eq!(actor.settle, 0.);
+            }
+            if frame == 87 {
+                assert_eq!(actor.settle, 1.);
+            }
             actor.relax_wrist(&mut motion, t);
             let arms = motion.arms.unwrap();
             if frame == 87 {

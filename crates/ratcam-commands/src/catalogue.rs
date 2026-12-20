@@ -556,6 +556,8 @@ pub struct LiveSetParams {
     pub voice_src: Option<crate::live::VoiceSource>,
     /// Shape playback mouth levels independently of gesture accents.
     pub articulate: Option<bool>,
+    /// Shift weight into a listening hold, releasing as attention returns.
+    pub weight_shift: Option<bool>,
     /// Compare the live acting layer with legacy idle on the same camera.
     pub acting: Option<bool>,
     /// Reduce idle drift and let the ears and wrists settle after the head and arms.
@@ -993,6 +995,7 @@ fn build() -> Vec<Command> {
             let l = &mut s.live;
             if let Some(x) = p.voice_src { l.voice_src = x }
             if let Some(x) = p.articulate { l.articulate = x }
+            if let Some(x) = p.weight_shift { l.weight_shift = x }
             if let Some(x) = p.idle { l.idle = x }
             if let Some(x) = p.acting { l.acting = x }
             if let Some(x) = p.quiet_holds { l.quiet_holds = x }

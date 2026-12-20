@@ -55,6 +55,9 @@ pub struct LiveCtl {
     /// Leave room for syllable dips and close sooner on playback silence.
     #[serde(default)]
     pub articulate: bool,
+    /// Settle toward the relaxed paw during a second listening pause.
+    #[serde(default)]
+    pub weight_shift: bool,
     #[serde(skip)]
     #[schemars(skip)]
     pub playback: Option<(Instant, f32)>,
@@ -90,6 +93,7 @@ impl Default for LiveCtl {
             bg_bottom: [0.07, 0.075, 0.085],
             voice_src: VoiceSource::Meter,
             articulate: false,
+            weight_shift: false,
             playback: None,
             voice: 0.0,
             stats: LiveStats::default(),
@@ -256,6 +260,7 @@ impl Idle {
                 ctl.listening_blink,
             ));
             if let Some(motion) = &mut s.motion {
+                self.actor.shift_weight(motion, t as f32, dt as f32, ctl.weight_shift);
                 motion.arms = arms;
                 if s.gestures.at_rest() {
                     self.actor.relax_wrist(motion, t as f32);
