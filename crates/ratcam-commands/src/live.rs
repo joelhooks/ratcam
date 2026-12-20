@@ -58,6 +58,9 @@ pub struct LiveCtl {
     /// Settle toward the relaxed paw during a second listening pause.
     #[serde(default)]
     pub weight_shift: bool,
+    /// Blink during a confirmed break in speech rather than on the next accent.
+    #[serde(default)]
+    pub gap_blink: bool,
     #[serde(skip)]
     #[schemars(skip)]
     pub playback: Option<(Instant, f32)>,
@@ -94,6 +97,7 @@ impl Default for LiveCtl {
             voice_src: VoiceSource::Meter,
             articulate: false,
             weight_shift: false,
+            gap_blink: false,
             playback: None,
             voice: 0.0,
             stats: LiveStats::default(),
@@ -258,6 +262,7 @@ impl Idle {
             return;
         }
         if ctl.acting && s.avatar.is_some() && s.model.preset.as_deref() == Some("eye-contact") {
+            self.actor.cue_gap(t as f32, input, caller, quiet && ctl.gap_blink);
             s.motion = Some(self.actor.pose(
                 r, &mut self.rng, t as f32, dt as f32, self.mouth,
                 ctl.look_aways, s.model.wardrobe.is_worn("audio.headphones"), caller, nod, quiet, ctl.refocus && quiet,

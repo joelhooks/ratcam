@@ -3507,6 +3507,13 @@
               "null"
             ]
           },
+          "gap_blink": {
+            "description": "Move the talking blink into a sustained gap in speech.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "idle": {
             "description": "Idle life: random blinks, eye contact with the lens, look-aways, head sway.",
             "type": [
@@ -3710,6 +3717,11 @@
             "maxItems": 3,
             "minItems": 3,
             "type": "array"
+          },
+          "gap_blink": {
+            "default": false,
+            "description": "Blink during a confirmed break in speech rather than on the next accent.",
+            "type": "boolean"
           },
           "idle": {
             "description": "Idle life on top of the rig: random blinks, eye contact with the lens (micro-saccades,\noccasional look-aways) and a slow head sway. Off: the rig's gaze and blink are used as is.",
@@ -3921,6 +3933,11 @@
             "maxItems": 3,
             "minItems": 3,
             "type": "array"
+          },
+          "gap_blink": {
+            "default": false,
+            "description": "Blink during a confirmed break in speech rather than on the next accent.",
+            "type": "boolean"
           },
           "idle": {
             "description": "Idle life on top of the rig: random blinks, eye contact with the lens (micro-saccades,\noccasional look-aways) and a slow head sway. Off: the rig's gaze and blink are used as is.",

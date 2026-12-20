@@ -71,6 +71,8 @@ pub(super) struct Actor {
     look: Look,
     blink: f32,
     next_blink: f32,
+    gap_start: Option<f32>,
+    gap_blink: f32,
     last_sound: f32,
     speaking: bool,
     last_caller: f32,
@@ -95,6 +97,8 @@ impl Default for Actor {
             },
             blink: -10.,
             next_blink: 4.2,
+            gap_start: None,
+            gap_blink: -10.,
             last_sound: -10.,
             speaking: false,
             last_caller: -10.,
@@ -114,6 +118,31 @@ impl Default for Actor {
 }
 
 impl Actor {
+    // Use the incoming level, not the release tail. Only the speaking
+    // window can arm this cue; a caller taking the floor cancels it.
+    pub fn cue_gap(&mut self, t: f32, input: f32, caller: f32, enabled: bool) {
+        if !enabled || !self.speaking || input > 0.125 || caller > 0.14 {
+            self.gap_start = None;
+            return;
+        }
+        let start = *self.gap_start.get_or_insert(t);
+        // Check the refractory period at gap entry: never fire late just
+        // because the cooldown expired during an already quiet hold.
+        if t - start >= 0.18 && start - self.gap_blink.max(self.blink) > 1.45 {
+            self.gap_blink = t;
+        }
+    }
+
+    fn lid_time(&self) -> f32 {
+        // Keep the original event clock for RNG, ears and gaze. Replace
+        // the nearby lid closure rather than stacking a second blink.
+        if self.blink < self.gap_blink + 0.85 {
+            self.gap_blink
+        } else {
+            self.blink
+        }
+    }
+
     pub fn nod(&self, t: f32) -> f32 {
         pulse(t - self.nod_at, 0.16, 0.46)
     }
@@ -201,7 +230,7 @@ impl Actor {
                 self.resume_at = None;
             } else if t - self.nod_at > 1.4 {
                 self.nod_at = t;
-                if self.blink_on_pause && t - self.blink > 0.85 {
+                if self.blink_on_pause && t - self.blink.max(self.gap_blink) > 0.85 {
                     // Wait for the confirmed pause, then let the lids lead the
                     // head by three frames. Never predict an end mid-word.
                     self.blink = t;
@@ -261,7 +290,7 @@ impl Actor {
             self.next_blink = t + rng.range(4.7, 7.1) as f32;
         }
         rig.auto_blink = false;
-        rig.lids = rig.lids.max(pulse(t - self.blink, 0.065, 0.17));
+        rig.lids = rig.lids.max(pulse(t - self.lid_time(), 0.065, 0.17));
         let eyes = self.look.sample(t, 0., 0.09);
         let refix = self
             .resume_at
@@ -330,6 +359,35 @@ fn turn(yaw: f32, pitch: f32, roll: f32) -> Quat {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn gap_requires_continuous_quiet_and_replaces_the_nearby_blink() {
+        let mut actor = Actor { speaking: true, ..Actor::default() };
+        for (t, input, caller) in [
+            (0., 0., 0.), (0.15, 0., 0.), (0.16, 0.7, 0.),
+            (0.2, 0., 0.), (0.39, 0., 0.8),
+            (0.4, 0., 0.), (0.56, 0., 0.),
+        ] {
+            actor.cue_gap(t, input, caller, true);
+            assert!(actor.lid_time() < 0.);
+        }
+        actor.cue_gap(0.59, 0., 0., true);
+        assert_eq!(actor.lid_time(), 0.59);
+        actor.blink = 0.9;
+        actor.cue_gap(1., 0., 0., true);
+        assert_eq!(actor.lid_time(), 0.59);
+        actor.cue_gap(3., 0., 0., true);
+        assert_eq!(actor.lid_time(), 0.59);
+        actor.blink = 1.6;
+        assert_eq!(actor.lid_time(), 1.6);
+        actor.cue_gap(3.01, 0.8, 0., true);
+        actor.cue_gap(3.02, 0., 0., true);
+        actor.cue_gap(3.22, 0., 0., true);
+        assert_eq!(actor.lid_time(), 1.6);
+        actor.speaking = false;
+        actor.cue_gap(4., 0., 0., true);
+        assert_eq!(actor.lid_time(), 1.6);
+    }
+
     #[test]
     fn interrupted_glance_does_not_teleport_the_head_or_spine() {
         let mut look = Look::default();

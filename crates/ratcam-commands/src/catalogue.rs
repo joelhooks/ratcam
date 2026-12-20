@@ -558,6 +558,8 @@ pub struct LiveSetParams {
     pub articulate: Option<bool>,
     /// Shift weight into a listening hold, releasing as attention returns.
     pub weight_shift: Option<bool>,
+    /// Move the talking blink into a sustained gap in speech.
+    pub gap_blink: Option<bool>,
     /// Compare the live acting layer with legacy idle on the same camera.
     pub acting: Option<bool>,
     /// Reduce idle drift and let the ears and wrists settle after the head and arms.
@@ -996,6 +998,7 @@ fn build() -> Vec<Command> {
             if let Some(x) = p.voice_src { l.voice_src = x }
             if let Some(x) = p.articulate { l.articulate = x }
             if let Some(x) = p.weight_shift { l.weight_shift = x }
+            if let Some(x) = p.gap_blink { l.gap_blink = x }
             if let Some(x) = p.idle { l.idle = x }
             if let Some(x) = p.acting { l.acting = x }
             if let Some(x) = p.quiet_holds { l.quiet_holds = x }
