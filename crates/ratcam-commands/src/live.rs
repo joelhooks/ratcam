@@ -52,6 +52,9 @@ pub struct LiveCtl {
     /// Preferred speech input. Playback falls back to the meter after 150 ms.
     #[serde(default)]
     pub voice_src: VoiceSource,
+    /// Leave room for syllable dips and close sooner on playback silence.
+    #[serde(default)]
+    pub articulate: bool,
     #[serde(skip)]
     #[schemars(skip)]
     pub playback: Option<(Instant, f32)>,
@@ -86,6 +89,7 @@ impl Default for LiveCtl {
             bg_top: [0.20, 0.21, 0.23],
             bg_bottom: [0.07, 0.075, 0.085],
             voice_src: VoiceSource::Meter,
+            articulate: false,
             playback: None,
             voice: 0.0,
             stats: LiveStats::default(),
@@ -220,12 +224,22 @@ impl Idle {
             && s.model.preset.as_deref() == Some("eye-contact");
         let rate = if target > self.mouth { 40.0 } else if quiet && target < 0.04 { 29.0 } else { 14.0 };
         self.mouth += (target - self.mouth) * (1.0 - (-dt * rate).exp()) as f32;
+        // Keep the original envelope for head and paw accents. High playback
+        // levels otherwise sit against the shared sculpt budget across syllables.
+        let mouth = if ctl.articulate && source == VoiceSource::Play {
+            let previous = ctl.stats.mouth;
+            let shaped = target * (0.18 + 0.56 * target);
+            let rate = if shaped > previous { 40.0 } else if target < 0.04 { 46.0 } else { 24.0 };
+            previous + (shaped - previous) * (1.0 - (-dt * rate).exp()) as f32
+        } else {
+            self.mouth
+        };
         // A complete sculpt already opens the jaw. Let Character::speech_weights
         // share the budget rather than also forcing the procedural jaw.
         if s.avatar.is_none() {
-            r.jaw_open = r.jaw_open.max(self.mouth * 0.9);
+            r.jaw_open = r.jaw_open.max(mouth * 0.9);
         }
-        s.live.stats.mouth = self.mouth;
+        s.live.stats.mouth = mouth;
 
         s.motion = None;
         let caller = ctl.caller.filter(|(at,_)|at.elapsed()<Duration::from_millis(400)).map_or(0.,|(_,level)|level);
@@ -559,7 +573,7 @@ fn run(args: &[String]) -> Result<(), String> {
             cue: trace.then(|| s.mouth_weights()),
         })?;
         canvas.rgba = pixels;
-        stats.mouth = idle.mouth;
+        stats.mouth = s.live.stats.mouth;
         stats.voice_src = s.live.stats.voice_src;
         if s.motion.is_some() && s.live.idle {
             stats.listening = idle.actor.listening;

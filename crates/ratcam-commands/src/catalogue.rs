@@ -554,6 +554,8 @@ struct GestureParams {
 pub struct LiveSetParams {
     /// Prefer play while fresh (150 ms), or use only the meter (default).
     pub voice_src: Option<crate::live::VoiceSource>,
+    /// Shape playback mouth levels independently of gesture accents.
+    pub articulate: Option<bool>,
     /// Compare the live acting layer with legacy idle on the same camera.
     pub acting: Option<bool>,
     /// Reduce idle drift and let the ears and wrists settle after the head and arms.
@@ -990,6 +992,7 @@ fn build() -> Vec<Command> {
         command("live.set", Live, false, "Tune the live camera: idle life (blinks, eye contact, look-aways, head sway), mouth gain, background or chroma green. Not an undo step.", |s, p: LiveSetParams| {
             let l = &mut s.live;
             if let Some(x) = p.voice_src { l.voice_src = x }
+            if let Some(x) = p.articulate { l.articulate = x }
             if let Some(x) = p.idle { l.idle = x }
             if let Some(x) = p.acting { l.acting = x }
             if let Some(x) = p.quiet_holds { l.quiet_holds = x }

@@ -33,6 +33,34 @@ fn playback_is_opt_in_and_falls_back_to_the_current_meter() {
     assert!(s.live.stats.mouth < 0.001);
 }
 
+#[test]
+fn playback_articulation_keeps_the_attack_and_gesture_drive() {
+    let mut s = Session::new(None);
+    s.live.idle = false;
+    assert!(!s.live.articulate);
+    s.call(Source::Socket, "live.set", json!({"voice_src":"play","articulate":true}), &Default::default()).unwrap();
+    let mut idle = Idle::new(1);
+    let mut step = |input| {
+        s.live.playback = Some((Instant::now(), input));
+        idle.apply(&mut s, 0., 1. / 30.);
+        (s.live.stats.mouth, idle.mouth)
+    };
+    let (onset, accent) = step(1.);
+    assert!((accent - 0.7364).abs() < 0.001);
+    assert!((onset / 0.74 - accent).abs() < 0.001);
+    for _ in 0..6 { step(0.92); }
+    let (high, beat) = step(0.92);
+    let (dip, _) = step(0.68);
+    assert!(beat > 0.91 && high < 0.65 && high - dip > 0.13);
+    let (release, _) = step(0.);
+    assert!(release < dip * 0.23);
+    s.live.voice = 0.8;
+    s.live.voice_at = Some(Instant::now());
+    s.live.playback = None;
+    idle.apply(&mut s, 1., 0.1);
+    assert_eq!(s.live.stats.mouth, idle.mouth);
+}
+
 fn triangle(normals: bool) -> Vec<u8> {
     let mut bin: Vec<u8> = [-0.4f32, -0.5, 0., 0.4, -0.5, 0., 0., 0.3, 0.]
         .into_iter()

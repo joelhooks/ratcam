@@ -3456,6 +3456,13 @@
               "null"
             ]
           },
+          "articulate": {
+            "description": "Shape playback mouth levels independently of gesture accents.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "bg": {
             "description": "Flat background [r,g,b] 0..1 (sets top and bottom).",
             "items": {
@@ -3673,6 +3680,11 @@
             "description": "Live eye-contact acting layer. Disable to compare the same feed with legacy idle.",
             "type": "boolean"
           },
+          "articulate": {
+            "default": false,
+            "description": "Leave room for syllable dips and close sooner on playback silence.",
+            "type": "boolean"
+          },
           "bg_bottom": {
             "items": {
               "format": "float",
@@ -3872,6 +3884,11 @@
         "properties": {
           "acting": {
             "description": "Live eye-contact acting layer. Disable to compare the same feed with legacy idle.",
+            "type": "boolean"
+          },
+          "articulate": {
+            "default": false,
+            "description": "Leave room for syllable dips and close sooner on playback silence.",
             "type": "boolean"
           },
           "bg_bottom": {
