@@ -85,12 +85,22 @@ pub struct LiveStats {
     pub mouth: f32,
 }
 
-/// Map a `live.voice` call to a 0..1 level: `level` as is, or `db` (dBFS) from -50..-12.
+/// Map a `live.voice` call to a 0..1 level: `level` as is, or `db` (dBFS) from -44..-12.
 pub fn voice_level(level: Option<f32>, db: Option<f32>) -> f32 {
     match (level, db) {
         (Some(l), _) => l.clamp(0.0, 1.0),
-        (None, Some(d)) => ((d + 50.0) / 38.0).clamp(0.0, 1.0),
+        (None, Some(d)) => ((d + 44.0) / 32.0).clamp(0.0, 1.0),
         _ => 0.0,
+    }
+}
+
+pub(crate) fn loudness_mouth(open: f32) -> ratcam_avatar::speech::Mouth {
+    // Round quiet syllables, spread louder ones. Loudness cannot identify
+    // consonants or emphasis; leave those channels untouched.
+    let aa = open * (0.35 + 0.45 * open);
+    ratcam_avatar::speech::Mouth {
+        jaw: open * 0.9,
+        weights: [aa, 0., open - aa, 0., 0., 0.],
     }
 }
 
@@ -150,7 +160,11 @@ impl Idle {
         let target = if fresh { (ctl.voice * ctl.mouth_gain).clamp(0.0, 1.0) } else { 0.0 };
         let rate = if target > self.mouth { 40.0 } else { 14.0 };
         self.mouth += (target - self.mouth) * (1.0 - (-dt * rate).exp()) as f32;
-        r.jaw_open = r.jaw_open.max(self.mouth * 0.9);
+        // A complete sculpt already opens the jaw. Let Character::speech_weights
+        // share the budget rather than also forcing the procedural jaw.
+        if s.avatar.is_none() {
+            r.jaw_open = r.jaw_open.max(self.mouth * 0.9);
+        }
         s.live.stats.mouth = self.mouth;
 
         if !ctl.idle {
@@ -412,6 +426,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let mut canvas = raster::Canvas::new(w, h);
     let mut jpeg = Vec::with_capacity(256 * 1024);
     let period = Duration::from_secs_f64(1.0 / fps);
+    let trace = args.iter().any(|a| a == "--trace-frames");
     let t0 = Instant::now();
     let mut last = t0;
     let mut next = t0;
@@ -469,6 +484,15 @@ fn run(args: &[String]) -> Result<(), String> {
 
         next += period;
         let now = Instant::now();
+        if trace {
+            let cue = s.mouth_weights();
+            eprintln!("{}", serde_json::json!({
+                "frame": s.live.stats.frames, "t": t,
+                "ms": (now - last).as_secs_f64() * 1000.,
+                "late": now > next,
+                "jaw": cue.jaw, "aa": cue.weights[0], "oh": cue.weights[2]
+            }));
+        }
         if next > now {
             std::thread::sleep(next - now);
         } else if now - next > period * 3 {

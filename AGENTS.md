@@ -62,7 +62,14 @@ recent calls with their source (ui, agent, cli, batch, perf).
 
 ## Live camera
 
-`ratcam live` renders the perspective view as a webcam (1280x720 at 30 fps by default; on an
+For the 3D call view, run `RATCAM_GLB=<name> ratcam live --data-dir <root>` with
+`characters/<name>/character.json` and its sibling GLB. Without the variable, the renderer
+checks a pack manifest at the root, then `characters/shitrat3d/character.json`. Missing or
+invalid packs fall back to the procedural rat. The 3D feed starts uncrowned; equip a hat
+to extend the crop upward. Voice levels above -44 dBFS blend rounded and open vowels
+with the jaw. Use `--trace-frames` to log frame times, misses and applied weights to stderr.
+
+`ratcam live` renders the perspective view as a webcam (1280x720 at 30 fps by default; for the procedural rat on an
 Apple M-series Mini that's about 7 ms raster plus 6 ms JPEG a frame, roughly 40% of one core). It
 serves MJPEG on 127.0.0.1 only (`/raw.mjpg` for ffmpeg/OBS Media Source, `/stream.mjpg` and `/`
 for browsers, `/frame.jpg`, `/status`), and the same control socket as the editor, so every

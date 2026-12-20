@@ -69,7 +69,7 @@ fn live_pack_frame() {
     .unwrap();
     assert!(live_session(160, 90).avatar.is_none());
     fs::write(dir.join("triangle.glb"), triangle()).unwrap();
-    let s = live_session(160, 90);
+    let mut s = live_session(160, 90);
     assert!(s.avatar.is_some());
     let mut cv = raster::Canvas::new(160, 90);
     render_frame(&s, &mut cv);
@@ -80,6 +80,32 @@ fn live_pack_frame() {
             .count()
             > 100
     );
+    s.live.stats.running = true;
+    s.live.idle = false;
+    let mut idle = Idle::new(1);
+    let mut feed = |db| {
+        s.call(
+            Source::Socket,
+            "live.voice",
+            json!({"db":db}),
+            &Default::default(),
+        )
+        .unwrap();
+        idle.apply(&mut s, 0., 1. / 30.);
+        s.mouth_weights()
+    };
+    assert_eq!(feed(-47.).weights, [0.; 6]);
+    let loud = feed(-12.);
+    let [aa, ee, oh, m, th, b] = loud.weights;
+    assert!(aa > oh && oh > 0. && loud.jaw > 0.);
+    assert_eq!([ee, m, th, b], [0.; 4]);
+    assert!(aa + oh + loud.jaw <= 1.);
+    let release = feed(-80.);
+    assert!(release.weights[0] > 0. && release.weights[0] < aa);
+    s.live.voice_at = Some(Instant::now() - Duration::from_secs(1));
+    s.live.voice = 1.;
+    idle.apply(&mut s, 1., 1.);
+    assert!(s.live.stats.mouth < 0.001);
     fs::remove_dir_all(root).unwrap();
 }
 

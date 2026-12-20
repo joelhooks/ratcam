@@ -66,10 +66,9 @@ def main(argv):
                     lv = inp.get("inputLevelsMul") or []
                     mag = lv[0][0] if lv and lv[0] else 0.0
                     db = 20 * math.log10(mag) if mag > 1e-6 else -120.0
-                    if db > -60 or rat.n % 10 == 0:
-                        rat.send(db)
-                    else:
-                        rat.n += 1
+                    # Deliver the first silent sample too: otherwise the last
+                    # open vowel can stick for ten meter ticks.
+                    rat.send(db)
         except (OSError, SystemExit) as e:
             print(f"voice_tap: {e}; retrying in 2 s", file=sys.stderr, flush=True)
             time.sleep(2)

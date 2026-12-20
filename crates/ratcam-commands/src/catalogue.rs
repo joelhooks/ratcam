@@ -519,7 +519,7 @@ pub struct DisplayParams {
     pub playing: Option<bool>,
 }
 
-/// A voice level for the live jaw. Give `level` (0..1) or `db` (dBFS; -50..-12 maps to 0..1).
+/// Live mouth drive: `level` (0..1) or `db` (dBFS; gated below -44, full at -12).
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VoiceParams {
@@ -931,7 +931,7 @@ fn build() -> Vec<Command> {
             if let Some(x) = p.playing { d.playing = x }
             Ok(*d)
         }),
-        command("live.voice", Live, false, "Feed the live camera's jaw a voice level (call at 15-60 Hz while speaking; it closes 0.4 s after the last call). Not logged in activity.", |s, p: VoiceParams| {
+        command("live.voice", Live, false, "Feed the jaw and speech shapes at 15-60 Hz. Release starts on silence or after 0.4 s without input. Not logged in activity.", |s, p: VoiceParams| {
             let level = crate::live::voice_level(p.level, p.db);
             s.live.voice = level;
             s.live.voice_at = Some(std::time::Instant::now());
