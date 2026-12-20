@@ -1,0 +1,87 @@
+//! Fixed-step acting comparisons only. No socket, OBS, or wall-clock scheduling.
+use super::*;
+use std::{fs, io::BufWriter, path::Path};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Take {
+    seed: u64,
+    warm_frames: usize,
+    settings: serde_json::Value,
+    /// [speech, caller] dBFS at each frame boundary, including silence.
+    levels: Vec<[f32; 2]>,
+}
+
+pub(super) fn run(
+    args: &[String],
+    w: usize,
+    h: usize,
+    fps: f64,
+    quality: u8,
+) -> Result<(), String> {
+    let input = flag(args, "--replay").ok_or("--replay requires a JSON file")?;
+    let out = flag(args, "--out")
+        .filter(|v| !v.starts_with("--"))
+        .ok_or("--replay requires --out NEW_DIRECTORY")?;
+    let take: Take = serde_json::from_slice(&fs::read(input).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    if take.levels.is_empty() || !fps.is_finite() || w == 0 || h == 0 || w > 8192 || h > 8192 {
+        return Err("replay requires levels, finite fps and dimensions in 1..8192".into());
+    }
+    let mut s = live_session(w, h);
+    s.call(Source::Cli, "live.set", take.settings, &CallOpts::default())
+        .map_err(|e| e.message)?;
+    s.live.stats.running = true;
+    let dir = Path::new(&out);
+    fs::create_dir(dir).map_err(|e| format!("{out}: {e}"))?;
+    let file = |name: &str| {
+        fs::File::create_new(dir.join(name))
+            .map(BufWriter::new)
+            .map_err(|e| e.to_string())
+    };
+    let mut video = file("frames.mjpg")?;
+    let mut trace = file("trace.jsonl")?;
+    let mut idle = Idle::new(take.seed);
+    let mut canvas = raster::Canvas::new(w, h);
+    let epoch = Instant::now();
+    let dt = 1. / fps;
+    let warm = std::iter::repeat_n([-120., -120.], take.warm_frames);
+    for (frame, [voice, caller]) in warm.chain(take.levels).enumerate() {
+        let t = frame as f64 / fps;
+        let now = epoch + Duration::from_secs_f64(t);
+        let level = voice_level(None, Some(voice));
+        match s.live.voice_src {
+            VoiceSource::Play => s.live.playback = Some((now, level)),
+            VoiceSource::Meter => {
+                s.live.voice_at = Some(now);
+                s.live.voice = level;
+            }
+        }
+        s.live.caller = Some((now, voice_level(None, Some(caller))));
+        s.tick(dt);
+        let saved = s.model.rig;
+        idle.apply_at(&mut s, t, dt, now);
+        render_frame(&s, &mut canvas);
+        s.model.rig = saved;
+        if frame < take.warm_frames {
+            continue;
+        }
+        jpeg_encoder::Encoder::new(&mut video, quality)
+            .encode(
+                &canvas.rgba,
+                w as u16,
+                h as u16,
+                jpeg_encoder::ColorType::Rgba,
+            )
+            .map_err(|e| e.to_string())?;
+        let index = frame - take.warm_frames;
+        let row = serde_json::json!({"frame":index,"t_rel_talk_onset":index as f64 / fps,
+            "voice_src":s.live.stats.voice_src,"mouth":s.live.stats.mouth,
+            "listening":idle.actor.listening,"nod":idle.actor.nod(t as f32)});
+        writeln!(trace, "{row}").map_err(|e| e.to_string())?;
+    }
+    video
+        .flush()
+        .and_then(|_| trace.flush())
+        .map_err(|e| e.to_string())
+}

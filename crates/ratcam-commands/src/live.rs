@@ -208,18 +208,22 @@ impl Idle {
 
     /// Apply idle life and the voice-driven jaw to `s.model.rig` for one frame at wall time `t`.
     fn apply(&mut self, s: &mut Session, t: f64, dt: f64) {
+        self.apply_at(s, t, dt, Instant::now());
+    }
+
+    fn apply_at(&mut self, s: &mut Session, t: f64, dt: f64, now: Instant) {
         let ctl = s.live.clone();
         let empty = ctl.acting && gestures::eligible(s);
         let r = &mut s.model.rig;
 
         // Mouth: fast attack, slower release; silence after 0.4 s without a level.
         let playback = ctl.playback.filter(|(at, _)| {
-            ctl.voice_src == VoiceSource::Play && at.elapsed() < Duration::from_millis(150)
+            ctl.voice_src == VoiceSource::Play && now.duration_since(*at) < Duration::from_millis(150)
         });
         let (source, input) = if let Some((_, level)) = playback {
             (VoiceSource::Play, level)
         } else {
-            let fresh = ctl.voice_at.is_some_and(|a| a.elapsed() < Duration::from_millis(400));
+            let fresh = ctl.voice_at.is_some_and(|a| now.duration_since(a) < Duration::from_millis(400));
             (VoiceSource::Meter, if fresh { ctl.voice } else { 0.0 })
         };
         s.live.stats.voice_src = source;
@@ -246,7 +250,7 @@ impl Idle {
         s.live.stats.mouth = mouth;
 
         s.motion = None;
-        let caller = ctl.caller.filter(|(at,_)|at.elapsed()<Duration::from_millis(400)).map_or(0.,|(_,level)|level);
+        let caller = ctl.caller.filter(|(at,_)|now.duration_since(*at)<Duration::from_millis(400)).map_or(0.,|(_,level)|level);
         let level = if ctl.idle && ctl.talking_gestures { self.mouth } else { 0. };
         let (arms, nod) = s.gestures.sample(t as f32, dt as f32, level, empty, quiet);
         if !ctl.idle {
@@ -518,6 +522,7 @@ fn live_session(w: usize, h: usize) -> Session {
 }
 
 mod pipeline;
+mod replay;
 #[cfg(test)]
 mod tests;
 
@@ -529,6 +534,9 @@ fn run(args: &[String]) -> Result<(), String> {
     let port: u16 = flag(args, "--port").and_then(|p| p.parse().ok()).unwrap_or(8787);
     let quality: u8 = flag(args, "--quality").and_then(|p| p.parse().ok()).unwrap_or(85).clamp(30, 100);
 
+    if args.iter().any(|a| a == "--replay") {
+        return replay::run(args, w, h, fps, quality);
+    }
     let mut s = live_session(w, h);
 
     let (tx, rx) = mpsc::channel::<control::Request>();
