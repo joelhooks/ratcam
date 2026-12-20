@@ -78,6 +78,8 @@ pub(super) struct Actor {
     phrase_start: f32,
     thought_due: f32,
     nod_at: f32,
+    hold_at: Option<f32>,
+    resume_at: Option<f32>,
     attention: f32,
     ears: Spring,
     whiskers: Spring,
@@ -98,6 +100,8 @@ impl Default for Actor {
             phrase_start: -10.,
             thought_due: f32::INFINITY,
             nod_at: -10.,
+            hold_at: None,
+            resume_at: None,
             attention: 0.,
             ears: Spring::default(),
             whiskers: Spring::default(),
@@ -108,6 +112,21 @@ impl Default for Actor {
 impl Actor {
     pub fn nod(&self, t: f32) -> f32 {
         pulse(t - self.nod_at, 0.16, 0.46)
+    }
+
+    pub fn relax_wrist(&self, motion: &mut Motion, t: f32) {
+        let (Some(start), Some(arms)) = (self.hold_at, &mut motion.arms) else {
+            return;
+        };
+        // Right paw in its own post-bind frame. Let gravity take it down,
+        // then let it recover more slowly than the glance.
+        let age = t - start;
+        let amount = ease(age / 0.42) * (1. - ease((age - 0.76) / 0.56));
+        let wrist = ratcam_avatar::character::ARM_JOINTS
+            .iter()
+            .position(|&n| n == "paw_r")
+            .unwrap();
+        arms[wrist] *= Quat::from_rotation_z(-0.23 * amount);
     }
 
     pub fn pose(
@@ -122,6 +141,7 @@ impl Actor {
         caller: f32,
         beat: f32,
         quiet: bool,
+        refocus: bool,
     ) -> Motion {
         if voice > 0.13 {
             if quiet && t - self.last_sound > 0.9 {
@@ -132,7 +152,14 @@ impl Actor {
         let speaking = t - self.last_sound < 0.29;
         let change = speaking != self.speaking;
         self.speaking = speaking;
+        if !refocus || speaking || self.hold_at.is_some_and(|start| t - start > 1.6) {
+            self.hold_at = None;
+            self.resume_at = None;
+        }
         if caller > 0.14 && !speaking {
+            if !self.listening && self.hold_at.is_some() && self.resume_at.is_none() {
+                self.resume_at = Some(t);
+            }
             if !self.listening {
                 self.phrase_start = t;
             }
@@ -142,13 +169,14 @@ impl Actor {
         // A brief meter spike is not a phrase. Respond once to the pause,
         // without bobbing back to neutral between syllables.
         let phrase = self.last_caller - self.phrase_start;
-        if !speaking
-            && self.listening
-            && !listening
-            && t - self.nod_at > 1.4
-            && (!quiet || phrase >= 0.22)
-        {
-            self.nod_at = t;
+        if !speaking && self.listening && !listening && (!quiet || phrase >= 0.22) {
+            if refocus && t - self.nod_at <= 1.7 {
+                // A second nearby pause gets a hold, not another identical nod.
+                self.hold_at = Some(t);
+                self.resume_at = None;
+            } else if t - self.nod_at > 1.4 {
+                self.nod_at = t;
+            }
         }
         self.listening = listening;
         let attending = quiet && !speaking && t - self.last_caller < 1.15;
@@ -195,7 +223,15 @@ impl Actor {
         rig.auto_blink = false;
         rig.lids = rig.lids.max(pulse(t - self.blink, 0.065, 0.17));
         let eyes = self.look.sample(t, 0., 0.09);
-        let head = self.look.sample(t, if quiet { 0.15 } else { 0.10 }, 0.32);
+        let refix = self
+            .resume_at
+            .map_or(0., |start| pulse(t - start, 0.105, 0.46));
+        // The eye highlight is small at webcam scale. A slight delayed turn
+        // carries the new fixation without adding another pitch accent.
+        let follow = self
+            .resume_at
+            .map_or(0., |start| pulse(t - start - 0.15, 0.19, 0.69));
+        let head = self.look.sample(t, if quiet { 0.15 } else { 0.10 }, 0.32) - 0.22 * follow;
         let body = self.look.sample(t, if quiet { 0.28 } else { 0.22 }, 0.46);
         let phase = (t / 3.9 + 0.03 * (0.73 * t).sin()).fract();
         let still = if quiet {
@@ -237,8 +273,8 @@ impl Actor {
                 )
             }),
             focus: Vec3::new(
-                (if quiet { 1.68 } else { 1.16 }) * eyes + 0.025 * (t * 2.2).sin(),
-                -0.33 * eyes.abs() + 0.018 * (t * 1.64).sin(),
+                (if quiet { 1.68 } else { 1.16 }) * eyes + 0.025 * (t * 2.2).sin() - 1.12 * refix,
+                -0.33 * eyes.abs() + 0.018 * (t * 1.64).sin() - 0.19 * refix,
                 0.,
             ),
         }
@@ -288,6 +324,7 @@ mod tests {
                 caller,
                 0.,
                 true,
+                false,
             );
             if actor.nod_at != before {
                 starts.push(frame);
@@ -297,6 +334,54 @@ mod tests {
             }
         }
         assert_eq!(starts, [66, 111]);
+    }
+
+    #[test]
+    fn a_second_pause_relaxes_only_one_wrist_and_the_return_moves_the_eyes_once() {
+        let mut actor = Actor::default();
+        let mut rng = Rng(17);
+        let mut nods = Vec::new();
+        for frame in 0..144 {
+            let t = frame as f32 / 30.;
+            let caller = if frame < 24 || (44..67).contains(&frame) || (88..117).contains(&frame) {
+                0.8
+            } else {
+                0.
+            };
+            let before = actor.nod_at;
+            let mut motion = actor.pose(
+                &mut RigParams::default(),
+                &mut rng,
+                t,
+                1. / 30.,
+                0.,
+                true,
+                false,
+                caller,
+                0.,
+                true,
+                true,
+            );
+            if actor.nod_at != before {
+                nods.push(frame);
+            }
+            motion.arms = Some([Quat::IDENTITY; 6]);
+            actor.relax_wrist(&mut motion, t);
+            let arms = motion.arms.unwrap();
+            if frame == 87 {
+                assert!(arms[5].z < -0.1);
+                assert_eq!(arms[..5], [Quat::IDENTITY; 5]);
+                assert!(motion.focus.x.abs() < 0.03);
+            }
+            if frame == 91 {
+                assert!(motion.focus.x < -0.7);
+            }
+            if frame == 114 {
+                assert!(motion.focus.x.abs() < 0.03);
+                assert_eq!(arms, [Quat::IDENTITY; 6]);
+            }
+        }
+        assert_eq!(nods, [30, 123]);
     }
 
     #[test]

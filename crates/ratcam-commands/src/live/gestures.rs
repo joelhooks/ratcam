@@ -136,6 +136,10 @@ impl Player {
         player
     }
 
+    pub fn at_rest(&self) -> bool {
+        self.active.is_none() && self.transition.is_none()
+    }
+
     pub fn play(&mut self, gesture: Option<Gesture>) -> Result<(), CmdError> {
         if self.set.is_none() {
             return Err(CmdError::new("unavailable", "no live gesture pack"));

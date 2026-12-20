@@ -56,6 +56,8 @@ pub struct LiveCtl {
     pub acting: bool,
     /// Reduce drift and delay secondary motion on the live acting layer.
     pub quiet_holds: bool,
+    /// Relax one wrist and refocus on a returning caller during a hold.
+    pub refocus: bool,
 }
 
 impl Default for LiveCtl {
@@ -72,7 +74,8 @@ impl Default for LiveCtl {
             caller: None,
             talking_gestures: true,
             acting: true,
-            quiet_holds: false,
+            quiet_holds: true,
+            refocus: false,
         }
     }
 }
@@ -203,9 +206,14 @@ impl Idle {
         if ctl.acting && s.avatar.is_some() && s.model.preset.as_deref() == Some("eye-contact") {
             s.motion = Some(self.actor.pose(
                 r, &mut self.rng, t as f32, dt as f32, self.mouth,
-                ctl.look_aways, s.model.wardrobe.is_worn("audio.headphones"), caller, nod, quiet,
+                ctl.look_aways, s.model.wardrobe.is_worn("audio.headphones"), caller, nod, quiet, ctl.refocus && quiet,
             ));
-            if let Some(motion) = &mut s.motion { motion.arms = arms; }
+            if let Some(motion) = &mut s.motion {
+                motion.arms = arms;
+                if s.gestures.at_rest() {
+                    self.actor.relax_wrist(motion, t as f32);
+                }
+            }
             return;
         }
         // Blinks: 2–6 s apart, sometimes doubled; plus one when a look-away starts.

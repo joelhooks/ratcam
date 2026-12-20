@@ -3505,6 +3505,13 @@
               "null"
             ]
           },
+          "refocus": {
+            "description": "Relax one wrist and refocus when the caller resumes during a quiet hold.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "talking_gestures": {
             "description": "Accent stressed syllables with alternating paw beats.",
             "type": [
@@ -3647,6 +3654,10 @@
             "description": "Reduce drift and delay secondary motion on the live acting layer.",
             "type": "boolean"
           },
+          "refocus": {
+            "description": "Relax one wrist and refocus on a returning caller during a hold.",
+            "type": "boolean"
+          },
           "stats": {
             "$ref": "#/$defs/LiveStats",
             "description": "Filled in by the running `ratcam live` loop."
@@ -3671,7 +3682,8 @@
           "stats",
           "talking_gestures",
           "acting",
-          "quiet_holds"
+          "quiet_holds",
+          "refocus"
         ],
         "title": "LiveCtl",
         "type": "object"
@@ -3820,6 +3832,10 @@
             "description": "Reduce drift and delay secondary motion on the live acting layer.",
             "type": "boolean"
           },
+          "refocus": {
+            "description": "Relax one wrist and refocus on a returning caller during a hold.",
+            "type": "boolean"
+          },
           "stats": {
             "$ref": "#/$defs/LiveStats",
             "description": "Filled in by the running `ratcam live` loop."
@@ -3844,7 +3860,8 @@
           "stats",
           "talking_gestures",
           "acting",
-          "quiet_holds"
+          "quiet_holds",
+          "refocus"
         ],
         "title": "LiveCtl",
         "type": "object"
