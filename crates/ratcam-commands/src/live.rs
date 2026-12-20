@@ -85,6 +85,9 @@ pub struct LiveCtl {
     /// Plant empty paws and flex fingers on compatible eye-contact packs.
     #[serde(default)]
     pub paw_weight: bool,
+    /// Carry both wrists through the return and spread the pads under load.
+    #[serde(default)]
+    pub paw_cushion: bool,
     #[serde(skip)]
     #[schemars(skip)]
     pub bands: Option<[f32; 6]>,
@@ -136,6 +139,7 @@ impl Default for LiveCtl {
             muzzle_follow: false,
             ease_nose: false,
             paw_weight: false,
+            paw_cushion: false,
             bands: None,
             shaped: None,
             playback: None,
@@ -333,7 +337,8 @@ impl Idle {
                 motion.arms = arms;
                 if plant {
                     if let Some(avatar) = &s.avatar {
-                        let weights = self.paws.step(s.gestures.phase(), motion.spine, nod, dt as f32);
+                        let cushion = ctl.paw_cushion && avatar.paw_pressure_ready;
+                        let weights = self.paws.step(s.gestures.phase(), motion.spine, nod, dt as f32, cushion);
                         avatar.plant_paws(motion, weights);
                     }
                 }

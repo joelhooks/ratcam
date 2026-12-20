@@ -21,6 +21,8 @@ Use the trailing 30 ms of mono PCM normalized to ±1. Sum Hann-windowed real FFT
 
 `paw_weight` plants empty paws during idle acting in the eye-contact shot. It needs the existing gesture tracks, both `paw_curl_l` and `paw_curl_r` morphs and a v4 `character.json` with `paw_rest`. Its `rotations` map holds the six arm joints’ local XYZW deltas after bind; `pad_l` and `pad_r` are points in each paw node’s local metres. The solver holds those points through body motion and releases the gesturing side for the authored beat. Held props bypass both sides. `paws.jsonl` records left then right contact positions in model millimetres, release and curl weights, the six arm rotations and spine transform. Null weights mean the solver did not apply.
 
+`paw_cushion` requires `paw_weight` and both `paw_press_l` and `paw_press_r` shapes. It carries the left wrist earlier on return and adds a separate `press` weight to each paw row. Pressure follows landing and the supporting shoulder, not voice volume. With either shape missing, the original return and curl remain unchanged.
+
 The output is concatenated JPEGs (`frames.mjpg`) and one status row per frame (`trace.jsonl`). For example, mux a matching audio track with:
 
 ```sh

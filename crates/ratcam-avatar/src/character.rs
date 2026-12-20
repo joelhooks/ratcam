@@ -147,6 +147,7 @@ pub struct Character {
     vertex_count: usize,
     pub muzzle_ready: bool,
     paws: Option<paws::Rig>,
+    pub paw_pressure_ready: bool,
 }
 
 impl Character {
@@ -192,7 +193,10 @@ impl Character {
         let paws = config.paw_rest.as_ref()
             .filter(|_| config.version == 4 && asset.has_morph("paw_curl_l") && asset.has_morph("paw_curl_r"))
             .and_then(|rest_pose| paws::Rig::new(rest_pose, &rest.sockets, config.meters_per_head_unit));
+        let paw_pressure_ready = paws.is_some()
+            && asset.has_morph("paw_press_l") && asset.has_morph("paw_press_r");
         Ok(Self {
+            paw_pressure_ready,
             paws,
             muzzle_ready,
             asset,
@@ -264,6 +268,13 @@ impl Character {
             }
             if let Some(arms) = m.arms {
                 if let Some(weights) = m.paws.filter(|_| self.paws.is_some()) {
+                    if self.paw_pressure_ready {
+                        for (key, w) in ["paw_press_l", "paw_press_r"].into_iter().zip(weights) {
+                            if let Some(press) = w.press {
+                                pose.weights.insert(key.into(), press.clamp(0., 1.));
+                            }
+                        }
+                    }
                     for (key, w) in ["paw_curl_l", "paw_curl_r"].into_iter().zip(weights) {
                         pose.weights.insert(key.into(), w.curl.clamp(0., 1.));
                     }

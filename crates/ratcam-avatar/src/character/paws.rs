@@ -167,6 +167,8 @@ pub struct PawWeight {
     /// Additional lift during the return arc, in metres.
     pub clearance: f32,
     pub curl: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub press: Option<f32>,
     pub roll: f32,
     pub load: f32,
 }

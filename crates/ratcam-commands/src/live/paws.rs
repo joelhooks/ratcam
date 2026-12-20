@@ -17,6 +17,7 @@ impl Driver {
         spine: Mat4,
         nod: f32,
         dt: f32,
+        cushion: bool,
     ) -> [PawWeight; 2] {
         std::array::from_fn(|i| {
             let side = if i == 0 { 1. } else { -1. };
@@ -61,14 +62,24 @@ impl Driver {
             // The curled right hand points down earlier than the flatter left.
             // Carry it while the sleeve leads, not after the fingers roll flat.
             let trail = (self.wrist[i] - self.release[i]).max(0.);
-            let clearance = if i == 1 {
+            let clearance = if i == 1 || cushion {
                 0.012 * trail * self.wrist[i].powi(4)
             } else if trail > 0. {
                 0.012 * self.wrist[i] * (1. - self.wrist[i])
             } else {
                 0.
             };
+            // A returning hand takes pressure only as the pad makes contact.
+            // Existing elbow follow supplies the impact and recovery. Lean load
+            // comes from the filtered shoulder, not a second pulse or timer.
+            let press = cushion.then(|| {
+                let free = self.wrist[i].max(self.release[i]);
+                let contact = 1. - ease(free / 0.16);
+                let weight = self.load[i].powi(2).max(ease(pressure));
+                contact * (0.15 + 0.82 * weight)
+            });
             PawWeight {
+                press,
                 clearance,
                 release: self.release[i],
                 wrist: self.wrist[i],
@@ -92,6 +103,7 @@ mod tests {
                 Mat4::IDENTITY,
                 0.,
                 1. / 30.,
+                false,
             )
         };
         let [support, lift] = sample(0.205);
@@ -106,6 +118,42 @@ mod tests {
         assert!(sample(0.555)[1].curl > 0.84);
     }
     #[test]
+    fn pressure_is_separate_from_curl_and_recovers_after_landing() {
+        let mut old = Driver::default();
+        let mut new = Driver::default();
+        let mut peak = 0f32;
+        for frame in 0..42 {
+            let t = frame as f32 / 30.;
+            let beat = (t < 0.59).then_some((Gesture::Beat, 0, t, 0.49));
+            let base = old.step(beat, Mat4::IDENTITY, 0., 1. / 30., false)[0];
+            let paw = new.step(beat, Mat4::IDENTITY, 0., 1. / 30., true)[0];
+            assert_eq!(base.press, None);
+            assert_eq!(base.curl, paw.curl);
+            let press = paw.press.unwrap();
+            if frame == 9 {
+                assert!(paw.clearance > base.clearance);
+            }
+            if frame == 12 {
+                assert!(paw.clearance < base.clearance);
+            }
+            if (4..14).contains(&frame) {
+                assert_eq!(press, 0.);
+            }
+            if frame == 41 {
+                assert!((press - 0.15).abs() < 0.001);
+            }
+            peak = peak.max(press);
+        }
+        assert!((0.9..=1.).contains(&peak));
+        for _ in 0..12 {
+            new.step(None, Mat4::from_rotation_z(0.04), 0., 1. / 30., true);
+        }
+        let [left, right] = new.step(None, Mat4::from_rotation_z(0.04), 0., 1. / 30., true);
+        assert_eq!(left.press, Some(0.15));
+        assert!(right.press.unwrap() > 0.9);
+    }
+
+    #[test]
     fn wave_has_an_unmodified_middle_and_body_load_lags() {
         let mut d = Driver::default();
         let wave = d.step(
@@ -113,9 +161,10 @@ mod tests {
             Mat4::IDENTITY,
             0.,
             1. / 30.,
+            false,
         );
         assert!(wave.iter().all(|w| w.release == 1. && w.wrist == 1.));
-        let mut sample = || d.step(None, Mat4::from_rotation_z(0.03), 0., 1. / 30.);
+        let mut sample = || d.step(None, Mat4::from_rotation_z(0.03), 0., 1. / 30., false);
         let first = sample();
         let next = sample();
         assert!(first[0].curl > next[0].curl && first[1].curl < next[1].curl);

@@ -3591,6 +3591,13 @@
               "null"
             ]
           },
+          "paw_cushion": {
+            "description": "Carry both wrists through the return and spread the pads under load.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "paw_weight": {
             "description": "Plant empty paws and flex fingers on compatible eye-contact packs.",
             "type": [
@@ -3832,6 +3839,11 @@
           "muzzle_follow": {
             "default": false,
             "description": "Follow live playback with the v4 muzzle shapes and whisker fan.",
+            "type": "boolean"
+          },
+          "paw_cushion": {
+            "default": false,
+            "description": "Carry both wrists through the return and spread the pads under load.",
             "type": "boolean"
           },
           "paw_weight": {
@@ -4088,6 +4100,11 @@
           "muzzle_follow": {
             "default": false,
             "description": "Follow live playback with the v4 muzzle shapes and whisker fan.",
+            "type": "boolean"
+          },
+          "paw_cushion": {
+            "default": false,
+            "description": "Carry both wrists through the return and spread the pads under load.",
             "type": "boolean"
           },
           "paw_weight": {
