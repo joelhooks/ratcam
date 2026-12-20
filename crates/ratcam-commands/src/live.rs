@@ -119,7 +119,10 @@ impl Rng {
     }
 }
 
+mod acting;
+
 struct Idle {
+    actor: acting::Actor,
     rng: Rng,
     next_blink: f64,
     blink_at: f64,
@@ -136,6 +139,7 @@ struct Idle {
 impl Idle {
     fn new(seed: u64) -> Idle {
         Idle {
+            actor: Default::default(),
             rng: Rng(seed | 1),
             next_blink: 1.0,
             blink_at: -10.0,
@@ -167,7 +171,15 @@ impl Idle {
         }
         s.live.stats.mouth = self.mouth;
 
+        s.motion = None;
         if !ctl.idle {
+            return;
+        }
+        if s.avatar.is_some() && s.model.preset.as_deref() == Some("eye-contact") {
+            s.motion = Some(self.actor.pose(
+                r, &mut self.rng, t as f32, dt as f32, self.mouth,
+                ctl.look_aways, s.model.wardrobe.is_worn("audio.headphones"),
+            ));
             return;
         }
         // Blinks: 2–6 s apart, sometimes doubled; plus one when a look-away starts.

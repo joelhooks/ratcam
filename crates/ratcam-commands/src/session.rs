@@ -142,6 +142,7 @@ pub struct Session {
     clock: std::time::Instant,
     /// Live-camera controls (`live.*` commands); only `ratcam live` acts on them.
     pub live: crate::live::LiveCtl,
+    pub(crate) motion: Option<ratcam_avatar::character::Motion>,
 }
 
 pub fn default_views() -> Vec<ViewCam> {
@@ -208,6 +209,7 @@ impl Session {
             dirty: true,
             clock: std::time::Instant::now(),
             live: Default::default(),
+            motion: None,
         }
     }
 

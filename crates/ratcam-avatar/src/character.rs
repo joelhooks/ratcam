@@ -89,6 +89,16 @@ fn whisker_lines(positions: &[Vec3], mut ids: &[u32], origin: Vec3) -> Option<Ve
     (i as usize == positions.len() && !lines.is_empty()).then_some(lines)
 }
 
+/// Frame-local offsets on the live eye-contact sculpt. Rotations follow
+/// the authored bone transforms; gaze offsets move the fixation target.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Motion {
+    pub spine: Mat4,
+    pub head: Quat,
+    pub ears: [Quat; 2],
+    pub focus: Vec3,
+}
+
 pub struct Character {
     asset: glb::Asset,
     config: Config,
@@ -179,11 +189,32 @@ impl Character {
         lens: Option<Vec3>,
         scene: &mut Scene,
     ) -> Sockets {
+        self.pose_with_motion(preset, p, mouth, lens, None, scene)
+    }
+
+    pub fn pose_with_motion(
+        &self,
+        preset: Option<&str>,
+        p: &Pose,
+        mouth: crate::speech::Mouth,
+        lens: Option<Vec3>,
+        motion: Option<&Motion>,
+        scene: &mut Scene,
+    ) -> Sockets {
         let name = match preset.unwrap_or("neutral") {
             "thinking" => "thinking_look_away".into(),
             s => s.replace('-', "_"),
         };
         let mut pose = glb::Pose::default();
+        let mut lens = lens;
+        if let Some(m) = motion.filter(|_| self.config.version == 4 && name == "eye_contact") {
+            pose.bones.insert("spine".into(), m.spine);
+            pose.bones.insert("head".into(), Mat4::from_quat(m.head));
+            for (joint, q) in ["ear_joint_l", "ear_joint_r"].into_iter().zip(m.ears) {
+                pose.bones.insert(joint.into(), Mat4::from_quat(q));
+            }
+            lens = lens.map(|point| point + m.focus);
+        }
         pose.weights.insert(name.clone(), 1.);
         let speech = self.speech_weights(p, mouth);
         for (key, weight) in [
