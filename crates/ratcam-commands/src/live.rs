@@ -1,0 +1,433 @@
+//! `ratcam live`: the rat as a webcam. A headless loop renders the perspective view at a fixed
+//! size and rate, serves it as MJPEG on loopback (for an OBS Browser Source), and serves the
+//! same control socket as the editor, so agents drive it with the same catalogue.
+//!
+//! ```text
+//! ratcam live [--size 1280x720] [--fps 30] [--port 8787] [--quality 85]
+//!   http://127.0.0.1:<port>/            page with the stream, full-bleed (point OBS here)
+//!   http://127.0.0.1:<port>/stream.mjpg multipart JPEG stream (browsers)
+//!   http://127.0.0.1:<port>/raw.mjpg    concatenated JPEGs (ffmpeg / OBS Media Source: format mjpeg, framerate=<fps>)
+//!   http://127.0.0.1:<port>/frame.jpg   latest frame
+//!   http://127.0.0.1:<port>/status      the live.status JSON
+//! ```
+//!
+//! On top of whatever the rig says, the loop adds idle life (random blinks, eye contact with
+//! the lens with micro-saccades and occasional look-aways, a slow head sway) and drives the
+//! jaw from `live.voice` levels. `live.set` tunes it; `live.status` reports fps and timing.
+
+use crate::control;
+use crate::session::{Session, Source, ViewCam, ViewKind, find_fits_dir};
+use crate::{CallOpts, render};
+use ratcam_avatar::{Vec3, raster, rat};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+/// Live-camera controls and stats.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct LiveCtl {
+    /// Idle life on top of the rig: random blinks, eye contact with the lens (micro-saccades,
+    /// occasional look-aways) and a slow head sway. Off: the rig's gaze and blink are used as is.
+    pub idle: bool,
+    /// Glance away from the lens now and then (needs `idle`).
+    pub look_aways: bool,
+    /// Voice level to jaw gain (1 = level 1.0 opens the jaw fully).
+    pub mouth_gain: f32,
+    /// Background gradient, top and bottom, [r,g,b] 0..1. Set both the same for a flat key.
+    pub bg_top: [f32; 3],
+    pub bg_bottom: [f32; 3],
+    /// The last `live.voice` level (0..1).
+    pub voice: f32,
+    /// Filled in by the running `ratcam live` loop.
+    pub stats: LiveStats,
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub voice_at: Option<Instant>,
+}
+
+impl Default for LiveCtl {
+    fn default() -> Self {
+        LiveCtl {
+            idle: true,
+            look_aways: true,
+            mouth_gain: 1.0,
+            bg_top: [0.20, 0.21, 0.23],
+            bg_bottom: [0.07, 0.075, 0.085],
+            voice: 0.0,
+            stats: LiveStats::default(),
+            voice_at: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+pub struct LiveStats {
+    /// True when this process is the `ratcam live` loop.
+    pub running: bool,
+    pub url: String,
+    pub width: usize,
+    pub height: usize,
+    pub fps_target: f32,
+    /// Measured over the last second.
+    pub fps: f32,
+    /// Mean per-frame scene build + raster, and JPEG encode, over the last second (ms).
+    pub render_ms: f32,
+    pub encode_ms: f32,
+    pub jpeg_kb: f32,
+    /// Connected stream clients (OBS is one).
+    pub clients: usize,
+    pub frames: u64,
+    /// Current jaw drive from voice, 0..1.
+    pub mouth: f32,
+}
+
+/// Map a `live.voice` call to a 0..1 level: `level` as is, or `db` (dBFS) from -50..-12.
+pub fn voice_level(level: Option<f32>, db: Option<f32>) -> f32 {
+    match (level, db) {
+        (Some(l), _) => l.clamp(0.0, 1.0),
+        (None, Some(d)) => ((d + 50.0) / 38.0).clamp(0.0, 1.0),
+        _ => 0.0,
+    }
+}
+
+// ---------- idle life ----------
+
+struct Rng(u64);
+impl Rng {
+    fn f(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+    fn range(&mut self, a: f64, b: f64) -> f64 {
+        a + (b - a) * self.f()
+    }
+}
+
+struct Idle {
+    rng: Rng,
+    next_blink: f64,
+    blink_at: f64,
+    double: bool,
+    next_look: f64,
+    look_until: f64,
+    look_off: (f32, f32),
+    next_micro: f64,
+    micro: (f32, f32),
+    gaze: Option<(f32, f32)>,
+    mouth: f32,
+}
+
+impl Idle {
+    fn new(seed: u64) -> Idle {
+        Idle {
+            rng: Rng(seed | 1),
+            next_blink: 1.0,
+            blink_at: -10.0,
+            double: false,
+            next_look: 6.0,
+            look_until: 0.0,
+            look_off: (0.0, 0.0),
+            next_micro: 0.5,
+            micro: (0.0, 0.0),
+            gaze: None,
+            mouth: 0.0,
+        }
+    }
+
+    /// Apply idle life and the voice-driven jaw to `s.model.rig` for one frame at wall time `t`.
+    fn apply(&mut self, s: &mut Session, t: f64, dt: f64) {
+        let ctl = s.live.clone();
+        let r = &mut s.model.rig;
+
+        // Mouth: fast attack, slower release; silence after 0.4 s without a level.
+        let fresh = ctl.voice_at.is_some_and(|a| a.elapsed() < Duration::from_millis(400));
+        let target = if fresh { (ctl.voice * ctl.mouth_gain).clamp(0.0, 1.0) } else { 0.0 };
+        let rate = if target > self.mouth { 40.0 } else { 14.0 };
+        self.mouth += (target - self.mouth) * (1.0 - (-dt * rate).exp()) as f32;
+        r.jaw_open = r.jaw_open.max(self.mouth * 0.9);
+        s.live.stats.mouth = self.mouth;
+
+        if !ctl.idle {
+            return;
+        }
+        // Blinks: 2–6 s apart, sometimes doubled; plus one when a look-away starts.
+        if t >= self.next_blink {
+            self.blink_at = t;
+            self.double = self.rng.f() < 0.18;
+            self.next_blink = t + self.rng.range(2.0, 6.0);
+        }
+        let tri = |p: f64| if (0.0..0.15).contains(&p) { (1.0 - (p / 0.075 - 1.0).abs()) as f32 } else { 0.0 };
+        let mut blink = tri(t - self.blink_at);
+        if self.double {
+            blink = blink.max(tri(t - self.blink_at - 0.26));
+        }
+        r.auto_blink = false;
+        r.lids = r.lids.max(blink);
+
+        // Slow head sway, and a little nod with speech.
+        r.head_yaw += (2.0 * (t * 0.21).sin() + 0.8 * (t * 0.53 + 1.3).sin()) as f32;
+        r.head_pitch += (1.2 * (t * 0.27 + 1.0).sin()) as f32 - self.mouth * 2.5;
+        r.head_roll += (1.4 * (t * 0.15 + 2.0).sin()) as f32;
+
+        // Eye contact with the lens, micro-saccades, occasional look-aways.
+        let cam = render::camera(&s.views[0]).eye;
+        let d = cam - Vec3::new(0.0, 0.1, 0.42);
+        let yaw = d.x.atan2(d.z).to_degrees();
+        let pitch = d.y.atan2((d.x * d.x + d.z * d.z).sqrt()).to_degrees();
+        let k = 1.0 + 0.2 * r.head_follow;
+        let base = ((yaw - r.head_yaw) / k, (pitch - r.head_pitch) / k);
+        if t >= self.next_micro {
+            self.micro = (self.rng.range(-1.2, 1.2) as f32, self.rng.range(-0.8, 0.8) as f32);
+            self.next_micro = t + self.rng.range(0.4, 1.6);
+        }
+        if ctl.look_aways && t >= self.next_look {
+            let side = if self.rng.f() < 0.5 { -1.0 } else { 1.0 };
+            self.look_off = ((side * self.rng.range(10.0, 22.0)) as f32, self.rng.range(-7.0, 5.0) as f32);
+            self.look_until = t + self.rng.range(0.6, 1.8);
+            self.next_look = self.look_until + self.rng.range(4.0, 11.0);
+            if self.rng.f() < 0.5 {
+                self.blink_at = t;
+                self.double = false;
+            }
+        }
+        let away = if t < self.look_until { self.look_off } else { (0.0, 0.0) };
+        let want = (base.0 + away.0 + self.micro.0, base.1 + away.1 + self.micro.1);
+        let g = self.gaze.get_or_insert(want);
+        let a = (1.0 - (-dt * 20.0).exp()) as f32;
+        g.0 += (want.0 - g.0) * a;
+        g.1 += (want.1 - g.1) * a;
+        r.gaze_yaw = g.0.clamp(-40.0, 40.0);
+        r.gaze_pitch = g.1.clamp(-35.0, 35.0);
+    }
+}
+
+// ---------- frames over HTTP ----------
+
+struct Frames {
+    latest: Mutex<(u64, Arc<Vec<u8>>)>,
+    cv: Condvar,
+    status: Mutex<String>,
+    clients: AtomicUsize,
+}
+
+const PAGE: &str = r#"<!doctype html><html><head><meta charset="utf-8"><title>ratcam live</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}img{width:100%;height:100%;object-fit:cover;display:block}</style>
+</head><body><img id="f" alt=""><script>
+// Reconnect when the stream errors or the renderer restarts (its frame counter goes backwards
+// or stalls), so a supervised restart heals without touching OBS.
+const f=document.getElementById('f');let n=0,last=-1,stall=0;
+function go(){f.src='/stream.mjpg?'+(n++);stall=0;}
+f.onerror=()=>setTimeout(go,1000);
+setInterval(()=>{fetch('/status',{cache:'no-store'}).then(r=>r.json()).then(j=>{
+  const fr=j.stats.frames;if(fr<last||fr===last){if(++stall>=2||fr<last)go();}else stall=0;last=fr;
+}).catch(()=>{stall++;});},1500);
+go();
+</script></body></html>"#;
+
+fn serve_http(port: u16, frames: Arc<Frames>) -> Result<String, String> {
+    let l = TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("127.0.0.1:{port}: {e}"))?;
+    std::thread::spawn(move || {
+        for c in l.incoming().flatten() {
+            let fr = frames.clone();
+            std::thread::spawn(move || {
+                let _ = http_conn(c, &fr);
+            });
+        }
+    });
+    Ok(format!("http://127.0.0.1:{port}/"))
+}
+
+fn http_conn(c: TcpStream, fr: &Frames) -> std::io::Result<()> {
+    c.set_nodelay(true)?;
+    let mut rd = BufReader::new(c.try_clone()?);
+    let mut line = String::new();
+    rd.read_line(&mut line)?;
+    loop {
+        let mut h = String::new();
+        if rd.read_line(&mut h)? == 0 || h.trim().is_empty() {
+            break;
+        }
+    }
+    let path = line.split_whitespace().nth(1).unwrap_or("/").split('?').next().unwrap_or("/").to_string();
+    let mut w = c;
+    let send = |w: &mut TcpStream, ctype: &str, body: &[u8]| -> std::io::Result<()> {
+        write!(w, "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", body.len())?;
+        w.write_all(body)
+    };
+    match path.as_str() {
+        "/" | "/index.html" => send(&mut w, "text/html; charset=utf-8", PAGE.as_bytes()),
+        "/status" => {
+            let s = fr.status.lock().unwrap().clone();
+            send(&mut w, "application/json", s.as_bytes())
+        }
+        "/frame.jpg" => {
+            let img = fr.latest.lock().unwrap().1.clone();
+            send(&mut w, "image/jpeg", &img)
+        }
+        "/stream.mjpg" | "/raw.mjpg" => {
+            // multipart for browsers; raw concatenated JPEGs for ffmpeg (`-f mjpeg -framerate N`,
+            // e.g. an OBS Media Source), whose multipart demuxer would stamp frames at 25 fps.
+            let raw = path == "/raw.mjpg";
+            if raw {
+                write!(w, "HTTP/1.1 200 OK\r\nContent-Type: video/x-motion-jpeg\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")?;
+            } else {
+                write!(w, "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=ratframe\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n--ratframe\r\n")?;
+            }
+            fr.clients.fetch_add(1, Ordering::Relaxed);
+            let r = (|| -> std::io::Result<()> {
+                let mut seen = 0u64;
+                loop {
+                    let img = {
+                        let mut g = fr.latest.lock().unwrap();
+                        while g.0 == seen {
+                            let (ng, to) = fr.cv.wait_timeout(g, Duration::from_secs(5)).unwrap();
+                            g = ng;
+                            if to.timed_out() && g.0 == seen {
+                                break;
+                            }
+                        }
+                        seen = g.0;
+                        g.1.clone()
+                    };
+                    if raw {
+                        w.write_all(&img)?;
+                    } else {
+                        // Trailing boundary right after the frame, so browsers show it immediately.
+                        write!(w, "Content-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n", img.len())?;
+                        w.write_all(&img)?;
+                        w.write_all(b"\r\n--ratframe\r\n")?;
+                    }
+                    w.flush()?;
+                }
+            })();
+            fr.clients.fetch_sub(1, Ordering::Relaxed);
+            r
+        }
+        _ => {
+            let body = b"not found\n";
+            write!(w, "HTTP/1.1 404 Not Found\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())?;
+            w.write_all(body)
+        }
+    }
+}
+
+// ---------- the loop ----------
+
+fn flag(args: &[String], name: &str) -> Option<String> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
+}
+
+/// The webcam framing: head and shoulders, slightly off-axis.
+pub fn webcam_view(w: usize, h: usize) -> ViewCam {
+    ViewCam { kind: ViewKind::Persp, size: [w as f32, h as f32], yaw: 6.0, pitch: 4.0, dist: 3.7, pan: [0.0, 0.27], half_h: 1.15 }
+}
+
+pub fn main(args: &[String]) -> i32 {
+    match run(args) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{}", serde_json::json!({"error": {"code": "failed", "message": e}}));
+            1
+        }
+    }
+}
+
+fn run(args: &[String]) -> Result<(), String> {
+    let (w, h) = flag(args, "--size")
+        .and_then(|s| s.split_once('x').and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?))))
+        .unwrap_or((1280, 720));
+    let fps: f64 = flag(args, "--fps").and_then(|f| f.parse().ok()).unwrap_or(30.0f64).clamp(1.0, 60.0);
+    let port: u16 = flag(args, "--port").and_then(|p| p.parse().ok()).unwrap_or(8787);
+    let quality: u8 = flag(args, "--quality").and_then(|p| p.parse().ok()).unwrap_or(85).clamp(30, 100);
+
+    let mut s = Session::new(find_fits_dir());
+    s.display.wire = false;
+    s.display.gizmos = false;
+    s.display.activity = false;
+    s.display.playing = true;
+    s.views = vec![webcam_view(w, h)];
+
+    let (tx, rx) = mpsc::channel::<control::Request>();
+    let sock = control::serve(tx, || {})?;
+    let frames = Arc::new(Frames { latest: Mutex::new((0, Arc::new(Vec::new()))), cv: Condvar::new(), status: Mutex::new("{}".into()), clients: AtomicUsize::new(0) });
+    let url = serve_http(port, frames.clone())?;
+    s.live.stats = LiveStats { running: true, url: url.clone(), width: w, height: h, fps_target: fps as f32, ..Default::default() };
+    eprintln!("{}", serde_json::json!({"live": url, "socket": sock.display().to_string(), "size": [w, h], "fps": fps}));
+
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(7);
+    let mut idle = Idle::new(seed);
+    let mut canvas = raster::Canvas::new(w, h);
+    let mut jpeg = Vec::with_capacity(256 * 1024);
+    let period = Duration::from_secs_f64(1.0 / fps);
+    let t0 = Instant::now();
+    let mut last = t0;
+    let mut next = t0;
+    let (mut win_start, mut win_frames, mut win_render, mut win_enc, mut win_bytes) = (t0, 0u32, 0f64, 0f64, 0usize);
+
+    loop {
+        // Commands first, so a call lands in the very next frame.
+        while let Ok(req) = rx.try_recv() {
+            let r = s.call(Source::Socket, &req.method, req.params, &CallOpts::default());
+            let _ = req.reply.send(r);
+        }
+
+        let now = Instant::now();
+        let dt = (now - last).as_secs_f64();
+        last = now;
+        s.tick(dt);
+        let t = (now - t0).as_secs_f64();
+
+        // Render with idle life layered on a copy of the rig; the session's rig stays as set.
+        let saved = s.model.rig;
+        idle.apply(&mut s, t, dt);
+        let r0 = Instant::now();
+        let (scene, _) = render::build_scene(&s, rat::Overlays::default());
+        let style = raster::Style { bg_top: s.live.bg_top, bg_bottom: s.live.bg_bottom, ..Default::default() };
+        raster::render(&scene, &render::camera(&s.views[0]), &style, &mut canvas);
+        s.model.rig = saved;
+        let r1 = Instant::now();
+        jpeg.clear();
+        jpeg_encoder::Encoder::new(&mut jpeg, quality)
+            .encode(&canvas.rgba, w as u16, h as u16, jpeg_encoder::ColorType::Rgba)
+            .map_err(|e| format!("jpeg: {e}"))?;
+        let r2 = Instant::now();
+        {
+            let mut g = frames.latest.lock().unwrap();
+            g.0 += 1;
+            g.1 = Arc::new(jpeg.clone());
+        }
+        frames.cv.notify_all();
+
+        win_frames += 1;
+        win_render += (r1 - r0).as_secs_f64();
+        win_enc += (r2 - r1).as_secs_f64();
+        win_bytes += jpeg.len();
+        s.live.stats.frames += 1;
+        let span = (r2 - win_start).as_secs_f64();
+        if span >= 1.0 {
+            let n = win_frames as f64;
+            let st = &mut s.live.stats;
+            st.fps = (n / span) as f32;
+            st.render_ms = (win_render / n * 1000.0) as f32;
+            st.encode_ms = (win_enc / n * 1000.0) as f32;
+            st.jpeg_kb = (win_bytes as f64 / n / 1024.0) as f32;
+            st.clients = frames.clients.load(Ordering::Relaxed);
+            *frames.status.lock().unwrap() = serde_json::to_string(&s.live).unwrap_or_default();
+            (win_start, win_frames, win_render, win_enc, win_bytes) = (r2, 0, 0.0, 0.0, 0);
+        }
+
+        next += period;
+        let now = Instant::now();
+        if next > now {
+            std::thread::sleep(next - now);
+        } else if now - next > period * 3 {
+            next = now; // fell behind: don't try to catch up in a burst
+        }
+    }
+}

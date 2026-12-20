@@ -59,3 +59,28 @@ names:
 
 Calls show live in the window. Turn on the AGENT toggle to see the activity strip, which lists
 recent calls with their source (ui, agent, cli, batch, perf).
+
+## Live camera
+
+`ratcam live` renders the perspective view as a webcam (1280x720 at 30 fps by default; on an
+Apple M-series Mini that's about 7 ms raster plus 6 ms JPEG a frame, roughly 40% of one core). It
+serves MJPEG on 127.0.0.1 only (`/raw.mjpg` for ffmpeg/OBS Media Source, `/stream.mjpg` and `/`
+for browsers, `/frame.jpg`, `/status`), and the same control socket as the editor, so every
+command works live:
+
+```sh
+ratcam run expression.apply --params '{"preset":"happy-bruxing"}'   # lands in the next frame
+ratcam run live.set --params '{"chroma": true}'                     # green key; also idle, look_aways, mouth_gain, bg
+ratcam run live.voice --params '{"db": -18}'                        # jaw from a voice level (15-60 Hz)
+ratcam run live.status                                              # fps, render/encode ms, clients, mouth
+```
+
+Idle life (random blinks, eye contact with the lens with micro-saccades and look-aways, a slow
+head sway) and the voice-driven jaw are layered on the rig per frame; the rig you set is not
+changed. `scripts/live/` runs it next to OBS: `ratcam-live.sh start|stop|status|obs-setup|live|still|shot`,
+`obsws.py` (stdlib obs-websocket client; the password is read from OBS's own config) and
+`voice_tap.py` (lip-sync from OBS's own audio meter for an input, so no audio device is opened).
+OBS reads `/raw.mjpg` through a Media Source (`ffmpeg_source`, format `mjpeg`, `framerate=30`,
+no buffering): about 60–90 ms from a command to OBS. Browser Sources work too where OBS's CEF does.
+Proof helpers: `latency.py`, `clip.py` (records the OBS scene via source screenshots), `sample.sh`
+(fps/CPU every 30 s).

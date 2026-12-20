@@ -140,6 +140,8 @@ pub struct Session {
     pub dirty: bool,
     /// Wall clock for coalescing (seconds since start).
     clock: std::time::Instant,
+    /// Live-camera controls (`live.*` commands); only `ratcam live` acts on them.
+    pub live: crate::live::LiveCtl,
 }
 
 pub fn default_views() -> Vec<ViewCam> {
@@ -194,6 +196,7 @@ impl Session {
             batch_depth: 0,
             dirty: true,
             clock: std::time::Instant::now(),
+            live: Default::default(),
         }
     }
 
@@ -255,7 +258,7 @@ impl Session {
             self.redo.clear();
             self.last_coalesce = opts.coalesce.clone().map(|k| (k, now));
         }
-        if name != "commands.list" && name != "commands.describe" {
+        if name != "commands.list" && name != "commands.describe" && name != "live.voice" && name != "live.status" {
             self.seq += 1;
             self.activity.push_front(Activity {
                 seq: self.seq,
