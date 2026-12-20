@@ -527,6 +527,16 @@ pub struct VoiceParams {
     pub db: Option<f32>,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SpeechLevelParams {
+    pub level: Option<f32>,
+    pub db: Option<f32>,
+    /// Omit for the OBS meter. Use play for levels timed by the playback bridge.
+    #[serde(default)]
+    pub src: crate::live::VoiceSource,
+}
+
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct VoiceResult {
     pub level: f32,
@@ -542,6 +552,8 @@ struct GestureParams {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LiveSetParams {
+    /// Prefer play while fresh (150 ms), or use only the meter (default).
+    pub voice_src: Option<crate::live::VoiceSource>,
     /// Compare the live acting layer with legacy idle on the same camera.
     pub acting: Option<bool>,
     /// Reduce idle drift and let the ears and wrists settle after the head and arms.
@@ -963,14 +975,21 @@ fn build() -> Vec<Command> {
             s.live.caller = Some((std::time::Instant::now(), level));
             Ok(VoiceResult { level })
         }),
-        command("live.voice", Live, false, "Feed the jaw and speech shapes at 15-60 Hz. Release starts on silence or after 0.4 s without input. Not logged in activity.", |s, p: VoiceParams| {
+        command("live.voice", Live, false, "Feed speech levels. Playback expires after 150 ms; the fallback meter expires after 400 ms. Not logged in activity.", |s, p: SpeechLevelParams| {
             let level = crate::live::voice_level(p.level, p.db);
-            s.live.voice = level;
-            s.live.voice_at = Some(std::time::Instant::now());
+            let now = std::time::Instant::now();
+            match p.src {
+                crate::live::VoiceSource::Meter => {
+                    s.live.voice = level;
+                    s.live.voice_at = Some(now);
+                }
+                crate::live::VoiceSource::Play => s.live.playback = Some((now, level)),
+            }
             Ok(VoiceResult { level })
         }),
         command("live.set", Live, false, "Tune the live camera: idle life (blinks, eye contact, look-aways, head sway), mouth gain, background or chroma green. Not an undo step.", |s, p: LiveSetParams| {
             let l = &mut s.live;
+            if let Some(x) = p.voice_src { l.voice_src = x }
             if let Some(x) = p.idle { l.idle = x }
             if let Some(x) = p.acting { l.acting = x }
             if let Some(x) = p.quiet_holds { l.quiet_holds = x }

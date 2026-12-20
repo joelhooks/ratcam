@@ -2,6 +2,37 @@ use super::*;
 use serde_json::json;
 use std::fs;
 
+#[test]
+fn playback_is_opt_in_and_falls_back_to_the_current_meter() {
+    let mut s = Session::new(None);
+    s.live.stats.running = true;
+    s.live.idle = false;
+    let mut idle = Idle::new(1);
+    let opts = Default::default();
+    let play = json!({"src":"play","db":-12});
+    s.call(Source::Socket, "live.voice", play.clone(), &opts).unwrap();
+    idle.apply(&mut s, 0., 0.1);
+    assert_eq!(s.live.stats.mouth, 0.);
+    assert!(s.call(Source::Socket, "live.listen", play.clone(), &opts).is_err());
+    assert!(s.call(Source::Socket, "live.set", json!({"voice_src":"typo"}), &opts).is_err());
+    s.call(Source::Socket, "live.set", json!({"voice_src":"play"}), &opts).unwrap();
+    s.call(Source::Socket, "live.voice", play, &opts).unwrap();
+    idle.apply(&mut s, 0.1, 0.1);
+    assert_eq!(s.live.stats.voice_src, VoiceSource::Play);
+    assert!(s.mouth().weights[0] > 0.);
+    s.call(Source::Socket, "live.voice", json!({"src":"play","db":-120}), &opts).unwrap();
+    s.call(Source::Socket, "live.voice", json!({"db":-12}), &opts).unwrap();
+    idle.apply(&mut s, 0.2, 0.1);
+    assert!(s.live.stats.mouth < 0.3);
+    s.live.playback = Some((Instant::now() - Duration::from_millis(150), 0.));
+    idle.apply(&mut s, 0.3, 0.1);
+    assert_eq!(s.live.stats.voice_src, VoiceSource::Meter);
+    assert!(s.live.stats.mouth > 0.9);
+    s.live.voice_at = Some(Instant::now() - Duration::from_millis(400));
+    idle.apply(&mut s, 0.4, 1.);
+    assert!(s.live.stats.mouth < 0.001);
+}
+
 fn triangle(normals: bool) -> Vec<u8> {
     let mut bin: Vec<u8> = [-0.4f32, -0.5, 0., 0.4, -0.5, 0., 0., 0.3, 0.]
         .into_iter()

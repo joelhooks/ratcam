@@ -27,6 +27,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
+/// Prefer playback levels only while the bridge is reporting them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum VoiceSource {
+    #[default]
+    Meter,
+    Play,
+}
+
 /// Live-camera controls and stats.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct LiveCtl {
@@ -40,7 +49,13 @@ pub struct LiveCtl {
     /// Background gradient, top and bottom, [r,g,b] 0..1. Set both the same for a flat key.
     pub bg_top: [f32; 3],
     pub bg_bottom: [f32; 3],
-    /// The last `live.voice` level (0..1).
+    /// Preferred speech input. Playback falls back to the meter after 150 ms.
+    #[serde(default)]
+    pub voice_src: VoiceSource,
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub playback: Option<(Instant, f32)>,
+    /// Latest meter level (0..1), retained even during playback.
     pub voice: f32,
     /// Filled in by the running `ratcam live` loop.
     pub stats: LiveStats,
@@ -70,6 +85,8 @@ impl Default for LiveCtl {
             mouth_gain: 1.0,
             bg_top: [0.20, 0.21, 0.23],
             bg_bottom: [0.07, 0.075, 0.085],
+            voice_src: VoiceSource::Meter,
+            playback: None,
             voice: 0.0,
             stats: LiveStats::default(),
             voice_at: None,
@@ -100,6 +117,9 @@ pub struct LiveStats {
     /// Connected stream clients (OBS is one).
     pub clients: usize,
     pub frames: u64,
+    /// Source used on the last frame, including fallback.
+    #[serde(default)]
+    pub voice_src: VoiceSource,
     /// Current jaw drive from voice, 0..1.
     pub mouth: f32,
     /// Caller activity after the pause gate (no audio retained).
@@ -185,8 +205,17 @@ impl Idle {
         let r = &mut s.model.rig;
 
         // Mouth: fast attack, slower release; silence after 0.4 s without a level.
-        let fresh = ctl.voice_at.is_some_and(|a| a.elapsed() < Duration::from_millis(400));
-        let target = if fresh { (ctl.voice * ctl.mouth_gain).clamp(0.0, 1.0) } else { 0.0 };
+        let playback = ctl.playback.filter(|(at, _)| {
+            ctl.voice_src == VoiceSource::Play && at.elapsed() < Duration::from_millis(150)
+        });
+        let (source, input) = if let Some((_, level)) = playback {
+            (VoiceSource::Play, level)
+        } else {
+            let fresh = ctl.voice_at.is_some_and(|a| a.elapsed() < Duration::from_millis(400));
+            (VoiceSource::Meter, if fresh { ctl.voice } else { 0.0 })
+        };
+        s.live.stats.voice_src = source;
+        let target = (input * ctl.mouth_gain).clamp(0.0, 1.0);
         let quiet = ctl.acting && ctl.quiet_holds && s.avatar.is_some()
             && s.model.preset.as_deref() == Some("eye-contact");
         let rate = if target > self.mouth { 40.0 } else if quiet && target < 0.04 { 29.0 } else { 14.0 };
@@ -531,6 +560,7 @@ fn run(args: &[String]) -> Result<(), String> {
         })?;
         canvas.rgba = pixels;
         stats.mouth = idle.mouth;
+        stats.voice_src = s.live.stats.voice_src;
         if s.motion.is_some() && s.live.idle {
             stats.listening = idle.actor.listening;
             stats.nod = idle.actor.nod(t as f32);

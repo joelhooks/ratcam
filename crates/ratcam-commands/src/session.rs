@@ -216,7 +216,9 @@ impl Session {
     }
 
     pub fn mouth(&self) -> ratcam_avatar::speech::Mouth {
-        if self.live.stats.running && self.live.voice_at.is_some() {
+        if self.live.stats.running && (self.live.voice_at.is_some()
+            || (self.live.voice_src == crate::live::VoiceSource::Play && self.live.playback.is_some()))
+        {
             return crate::live::loudness_mouth(self.live.stats.mouth);
         }
         self.speech.as_ref().map(|track| track.at(self.time)).unwrap_or_default()

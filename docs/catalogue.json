@@ -3374,13 +3374,22 @@
       "undoable": false
     },
     {
-      "description": "Feed the jaw and speech shapes at 15-60 Hz. Release starts on silence or after 0.4 s without input. Not logged in activity.",
+      "description": "Feed speech levels. Playback expires after 150 ms; the fallback meter expires after 400 ms. Not logged in activity.",
       "effect": "live",
       "name": "live.voice",
       "params_schema": {
+        "$defs": {
+          "VoiceSource": {
+            "description": "Prefer playback levels only while the bridge is reporting them.",
+            "enum": [
+              "meter",
+              "play"
+            ],
+            "type": "string"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "Meter input: `level` (0..1) or `db` (dBFS; gated below -44, full at -12).",
         "properties": {
           "db": {
             "format": "float",
@@ -3395,9 +3404,14 @@
               "number",
               "null"
             ]
+          },
+          "src": {
+            "$ref": "#/$defs/VoiceSource",
+            "default": "meter",
+            "description": "Omit for the OBS meter. Use play for levels timed by the playback bridge."
           }
         },
-        "title": "VoiceParams",
+        "title": "SpeechLevelParams",
         "type": "object"
       },
       "result_schema": {
@@ -3421,6 +3435,16 @@
       "effect": "live",
       "name": "live.set",
       "params_schema": {
+        "$defs": {
+          "VoiceSource": {
+            "description": "Prefer playback levels only while the bridge is reporting them.",
+            "enum": [
+              "meter",
+              "play"
+            ],
+            "type": "string"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "description": "Live camera tuning; omitted fields stay as they are.",
@@ -3525,6 +3549,17 @@
               "boolean",
               "null"
             ]
+          },
+          "voice_src": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/VoiceSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Prefer play while fresh (150 ms), or use only the meter (default)."
           }
         },
         "title": "LiveSetParams",
@@ -3593,6 +3628,11 @@
               "url": {
                 "type": "string"
               },
+              "voice_src": {
+                "$ref": "#/$defs/VoiceSource",
+                "default": "meter",
+                "description": "Source used on the last frame, including fallback."
+              },
               "width": {
                 "format": "uint",
                 "minimum": 0,
@@ -3616,6 +3656,14 @@
               "nod"
             ],
             "type": "object"
+          },
+          "VoiceSource": {
+            "description": "Prefer playback levels only while the bridge is reporting them.",
+            "enum": [
+              "meter",
+              "play"
+            ],
+            "type": "string"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3678,9 +3726,14 @@
             "type": "boolean"
           },
           "voice": {
-            "description": "The last `live.voice` level (0..1).",
+            "description": "Latest meter level (0..1), retained even during playback.",
             "format": "float",
             "type": "number"
+          },
+          "voice_src": {
+            "$ref": "#/$defs/VoiceSource",
+            "default": "meter",
+            "description": "Preferred speech input. Playback falls back to the meter after 150 ms."
           }
         },
         "required": [
@@ -3776,6 +3829,11 @@
               "url": {
                 "type": "string"
               },
+              "voice_src": {
+                "$ref": "#/$defs/VoiceSource",
+                "default": "meter",
+                "description": "Source used on the last frame, including fallback."
+              },
               "width": {
                 "format": "uint",
                 "minimum": 0,
@@ -3799,6 +3857,14 @@
               "nod"
             ],
             "type": "object"
+          },
+          "VoiceSource": {
+            "description": "Prefer playback levels only while the bridge is reporting them.",
+            "enum": [
+              "meter",
+              "play"
+            ],
+            "type": "string"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3861,9 +3927,14 @@
             "type": "boolean"
           },
           "voice": {
-            "description": "The last `live.voice` level (0..1).",
+            "description": "Latest meter level (0..1), retained even during playback.",
             "format": "float",
             "type": "number"
+          },
+          "voice_src": {
+            "$ref": "#/$defs/VoiceSource",
+            "default": "meter",
+            "description": "Preferred speech input. Playback falls back to the meter after 150 ms."
           }
         },
         "required": [
