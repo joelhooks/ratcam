@@ -41,7 +41,7 @@ _supervise)
   while :; do
     t0=$(date +%s)
     case "$2" in
-      renderer) nice -n 5 "$HOME_DIR/bin/ratcam" live --data-dir "$HOME_DIR/data" --size "$SIZE" --fps "$FPS" --port "$PORT" & ;;
+      renderer) "$HOME_DIR/bin/ratcam" live --data-dir "$HOME_DIR/data" --size "$SIZE" --fps "$FPS" --port "$PORT" & ;;
       voice) python3 -u "$HOME_DIR/voice_tap.py" & ;;
     esac
     child=$!

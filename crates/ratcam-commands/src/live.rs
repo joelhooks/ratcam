@@ -343,7 +343,24 @@ pub fn webcam_view(w: usize, h: usize) -> ViewCam {
 }
 
 pub fn main(args: &[String]) -> i32 {
-    match run(args) {
+    #[cfg(target_os = "macos")]
+    let result = {
+        use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+        // QoS alone does not prevent timer throttling in a background shell.
+        // Hold the activity only for capture, never for a CLI control client.
+        let process = NSProcessInfo::processInfo();
+        let token = process.beginActivityWithOptions_reason(
+            NSActivityOptions::UserInteractive,
+            &NSString::from_str("Streaming live camera video"),
+        );
+        let result = run(args);
+        // SAFETY: exactly the token returned above, ended once by its owner.
+        unsafe { process.endActivity(&token) };
+        result
+    };
+    #[cfg(not(target_os = "macos"))]
+    let result = run(args);
+    match result {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("{}", serde_json::json!({"error": {"code": "failed", "message": e}}));

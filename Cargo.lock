@@ -1949,6 +1949,7 @@ dependencies = [
  "anyhow",
  "glam",
  "jpeg-encoder",
+ "objc2-foundation",
  "ratcam-avatar",
  "ron",
  "schemars",
