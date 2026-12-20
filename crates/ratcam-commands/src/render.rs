@@ -25,7 +25,7 @@ pub fn style(s: &Session, k: ViewKind, px_scale: f32) -> raster::Style {
 
 pub(crate) fn body(s: &Session, pose: &ratcam_avatar::rig::Pose, ov: rat::Overlays, scene: &mut Scene) -> rat::Sockets {
     if let Some(avatar) = &s.avatar {
-        let sockets = avatar.pose_speaking(s.model.preset.as_deref(), pose, s.mouth(), scene);
+        let sockets = avatar.pose_for_lens(s.model.preset.as_deref(), pose, s.mouth(), Some(program_camera().eye), scene);
         if ov.sockets { draw_sockets(scene, &sockets); }
         sockets
     } else {
@@ -193,6 +193,10 @@ pub fn shot(id: &str) -> Option<Shot> {
     SUITE.iter().copied().find(|s| s.id == id)
 }
 
+fn program_camera() -> raster::Camera {
+    raster::Camera::orbit(Vec3::new(-0.23, -0.155, 0.26), 0., 2., 5.6, 16.)
+}
+
 /// The camera, style and overlays for a suite shot. `aspect` is width / height.
 fn shot_setup(s: &Session, id: &str, px_scale: f32) -> (raster::Camera, raster::Style, rat::Overlays) {
     use raster::Camera;
@@ -206,7 +210,7 @@ fn shot_setup(s: &Session, id: &str, px_scale: f32) -> (raster::Camera, raster::
         // Leave room on camera left for the raised plug even in the narrower
         // rig sheet. Keep the eye line one third down in both program crops.
         "webcam" if s.avatar.is_some() => (
-            Camera::orbit(Vec3::new(-0.23, -0.155, 0.26), 0., 2., 5.6, 16.),
+            program_camera(),
             raster::Style { daylight: true, bg_top: [0.55, 0.52, 0.48], bg_bottom: [0.30, 0.28, 0.26], ..persp },
             none,
         ),

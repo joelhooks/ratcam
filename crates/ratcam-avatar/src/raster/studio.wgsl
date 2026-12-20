@@ -25,7 +25,9 @@ struct Surface {
                   @builtin(vertex_index) i: u32) -> Surface {
     var bary = vec3f(0);
     bary[i % 3u] = 1.0;
-    return Surface(select(view.vp * vec4f(p.xyz,1), p, n.w > 0.0), p.xyz, n.xyz, color, n.w, bary, p.w);
+    // Clip baked glint triangles out of this path; CPU still draws them.
+    let clip = select(view.vp * vec4f(p.xyz,1), p, n.w > 0.0);
+    return Surface(select(clip, vec4f(2,2,2,1), n.w == -5.0), p.xyz, n.xyz, color, n.w, bary, p.w);
 }
 
 // Out-of-focus room behind the subject. Analytic contours, not a captured
@@ -171,6 +173,20 @@ fn light(n: vec3f, v: vec3f, l: vec3f, base: vec3f, rough: f32) -> vec3f {
             let through = saturate(-dot(n,window));
             lit += vec3f(0.81,0.22,0.15) * (0.07 + 0.45*through + 0.90*thin);
         }
+    }
+    if s.kind == -4.0 {
+        // The wet surface reflects the window rather than a point lamp.
+        let ray = reflect(-v,n);
+        let pane = ray.xy - vec2f(0.42,0.43);
+        let glass = soft_box(pane,vec2f(0),vec2f(0.245,0.285),0.115)
+                    * smoothstep(-0.18,0.23,ray.z);
+        let bars = 0.12 + 0.88*smoothstep(0.0,0.08,min(abs(pane.x),abs(pane.y+0.08)));
+        let fresnel = 0.04 + 0.96 * pow(1.0-saturate(dot(n,v)),5.0);
+        let sky = smoothstep(-0.07,0.74,ray.y);
+        let bounce = vec3f(0.60,0.72,0.88) * (0.009*sky + fresnel*(0.032+0.10*sky));
+        let softbox = exp(-46.0 * dot(ray.xy+vec2f(0.52,-0.19),ray.xy+vec2f(0.52,-0.19))) * saturate(ray.z);
+        let iris = base * (0.67 + 1.35*saturate(-n.y));
+        lit = iris + bounce + 0.17*softbox + vec3f(1.0,0.98,0.91) * glass * bars * 1.60;
     }
     let mapped = pow(lit / (1.0 + 0.5 * lit), vec3f(1.0/2.2));
     let color = select(vec3f(0.55,0.57,0.6), mapped, view.size.w > 0.0);

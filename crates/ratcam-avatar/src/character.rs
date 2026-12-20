@@ -7,7 +7,7 @@ use crate::{
     rig::Pose,
 };
 use anyhow::{Result, ensure};
-use glam::{Mat4, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec3, Vec4};
 use serde::Deserialize;
 use std::{collections::HashMap, path::Path};
 
@@ -28,6 +28,21 @@ struct Config {
     head_fit_pivot: Vec3,
     #[serde(default)]
     head_fit_rotations_yxz: HashMap<String, Rotation>,
+}
+
+// Presets sculpt the head turn into vertex positions, including the globe.
+// Rotate the pupil about that *posed* centre, not the original bind pivot.
+fn contact(center: Vec3, forward: Vec3, lens: Vec3, blink: f32) -> Mat4 {
+    let ray = lens - center;
+    let below = ray.length() * 2_f32.to_radians().tan();
+    let Some(aim) = (ray - below * Vec3::Y).try_normalize() else {
+        return Mat4::IDENTITY;
+    };
+    // Leave the authored lid plane intact as the eye flattens shut.
+    let open = ((1. - blink) / 0.65).clamp(0., 1.);
+    let turn = Quat::IDENTITY.slerp(Quat::from_rotation_arc(forward, aim), open);
+    let inset = forward * (0.003 * open);
+    Mat4::from_translation(center - inset) * Mat4::from_quat(turn) * Mat4::from_translation(-center)
 }
 
 pub struct Character {
@@ -109,6 +124,17 @@ impl Character {
         mouth: crate::speech::Mouth,
         scene: &mut Scene,
     ) -> Sockets {
+        self.pose_for_lens(preset, p, mouth, None, scene)
+    }
+
+    pub fn pose_for_lens(
+        &self,
+        preset: Option<&str>,
+        p: &Pose,
+        mouth: crate::speech::Mouth,
+        lens: Option<Vec3>,
+        scene: &mut Scene,
+    ) -> Sockets {
         let name = match preset.unwrap_or("neutral") {
             "thinking" => "thinking_look_away".into(),
             s => s.replace('-', "_"),
@@ -147,7 +173,6 @@ impl Character {
             let head = pose.bones.entry("head".into()).or_insert(Mat4::IDENTITY);
             *head *= Mat4::from_rotation_x(0.026 * mouth.jaw);
         }
-        let frame = self.asset.pose(&pose);
         let unit = self.config.meters_per_head_unit;
         let pivot = self.config.head_fit_pivot / unit;
         let head = self
@@ -161,6 +186,37 @@ impl Character {
                     * Mat4::from_rotation_z(r.roll)
                     * Mat4::from_translation(-pivot)
             });
+        let frame = self.asset.pose(&pose);
+        let eyes = [("eye_joint_l", "eye_l"), ("eye_joint_r", "eye_r")].map(|(joint, socket)| {
+            let bind = frame.sockets.get(joint)?;
+            let pivot = (head * *bind).w_axis.truncate();
+            let center = frame
+                .meshes
+                .iter()
+                .filter(|m| m.material.name.as_deref() == Some("Cornea"))
+                .filter_map(|m| {
+                    let &first = m.positions.first()?;
+                    let (lo, hi) = m
+                        .positions
+                        .iter()
+                        .fold((first, first), |(lo, hi), &p| (lo.min(p), hi.max(p)));
+                    Some((lo + hi) * 0.5)
+                })
+                .min_by(|a, b| {
+                    a.distance_squared(pivot)
+                        .total_cmp(&b.distance_squared(pivot))
+                })?;
+            let forward = (head * frame.sockets[socket])
+                .z_axis
+                .truncate()
+                .try_normalize()?;
+            let delta = lens
+                .filter(|_| name == "eye_contact")
+                .map_or(Mat4::IDENTITY, |eye| {
+                    contact(center, forward, eye + self.origin, p.lid_close)
+                });
+            Some((socket, center, delta, forward))
+        });
         let mut sockets = Sockets::default();
         for socket in Socket::ALL {
             // Cancel the metres-to-head-units factor on the basis only: fit
@@ -168,6 +224,11 @@ impl Character {
             let mut xf = frame.sockets[socket.name()] * Mat4::from_scale(Vec3::splat(unit));
             if !matches!(socket, Socket::Back | Socket::Neck | Socket::PropR) {
                 xf = head * xf;
+            }
+            for &(id, _, delta, _) in eyes.iter().flatten() {
+                if socket.name() == id {
+                    xf = delta * xf;
+                }
             }
             xf.w_axis -= self.origin.extend(0.);
             sockets.0.push((socket, xf));
@@ -226,12 +287,45 @@ impl Character {
                 *n = n.normalize_or_zero();
             }
             let roughness = mesh.material.roughness.clamp(0.09, 1.);
-            // Ear cartilage transmits the program window's backlight.
-            let kind = if mesh.material.name.as_deref() == Some("Pinna") {
-                -3.
-            } else {
-                -1.
+            // Opt into wet shading only for rigs with both corneal domes.
+            let wet = eyes.iter().all(Option::is_some);
+            let kind = match mesh.material.name.as_deref() {
+                Some("Pinna") => -3.,
+                Some("Cornea" | "Iris" | "Pupil") if wet => -4.,
+                Some("Glint") if wet => -5., // baked dots remain for CPU fallback
+                _ => -1.,
             };
+            if kind == -4. {
+                // The iris and pupil are separate shells. Give the clear
+                // film over all three one continuous reflected image.
+                let Some(&sample) = mesh.positions.first() else {
+                    continue;
+                };
+                if let Some(&(_, center, delta, forward)) = eyes.iter().flatten().min_by(|a, b| {
+                    sample
+                        .distance_squared(a.1)
+                        .total_cmp(&sample.distance_squared(b.1))
+                }) {
+                    let turn = if mesh.material.name.as_deref() == Some("Cornea") {
+                        Mat4::from_translation(delta.transform_point3(center) - center)
+                    } else {
+                        delta
+                    };
+                    // The exposed corneal dome bulges out from the globe.
+                    let dome_center = delta.transform_point3(center) + forward * 0.026;
+                    for &i in mesh.indices {
+                        let i = i as usize;
+                        let pos = turn.transform_point3(mesh.positions[i]);
+                        let radial = (pos - dome_center).normalize_or_zero();
+                        surface.vertices.push([
+                            (pos - self.origin).extend(colors[i].w).to_array(),
+                            radial.extend(kind).to_array(),
+                            colors[i].with_w(roughness).to_array(),
+                        ]);
+                    }
+                    continue;
+                }
+            }
             for &i in mesh.indices {
                 let i = i as usize;
                 let color = colors[i];
@@ -244,5 +338,26 @@ impl Character {
         }
         scene.body = Some(surface.into());
         sockets
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn contact_converges_below_the_lens_and_releases_for_a_blink() {
+        let lens = Vec3::new(-0.23, 0.04, 5.86);
+        for sign in [-1., 1.] {
+            let center = Vec3::new(sign * 0.29, 0.1, 0.37);
+            let outward = Vec3::new(sign * 0.86, 0.04, 0.5).normalize();
+            let delta = contact(center, outward, lens, 0.);
+            let direction = delta.transform_vector3(outward);
+            let original = (lens - center).normalize();
+            assert!((direction.angle_between(original).to_degrees() - 2.).abs() < 0.01);
+            assert!(direction.y < original.y);
+            assert!((delta.transform_point3(center) - center).dot(outward) < 0.);
+            assert!(contact(center, outward, lens, 1.).abs_diff_eq(Mat4::IDENTITY, 1e-6));
+        }
     }
 }
