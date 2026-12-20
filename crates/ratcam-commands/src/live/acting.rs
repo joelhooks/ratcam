@@ -341,7 +341,9 @@ impl Actor {
         let overlap = if self.ear_dip == 0. {
             0.
         } else {
-            (1.8 * (beat.min(0.) - self.ear_dip)).clamp(-3., 3.)
+            // Carry the lag into the silhouette: pitch alone moves the
+            // tips mostly in depth from the front-facing call camera.
+            (3.6 * (beat.min(0.) - self.ear_dip)).clamp(-4., 4.)
         };
         rig.whisker_fan += (0.06 * breath + 0.05 * whisk).clamp(-0.18, 0.18);
         rig.whisker_sweep += (0.05 + 0.045 * whisk.abs() + 0.07 * flick).min(0.26);
@@ -353,11 +355,11 @@ impl Actor {
             ears: [1., -1.].map(|side| {
                 turn(
                     0.,
-                    ear * (0.68 * lag + side * 1.9 * flick - 2.5 * self.attention + overlap)
+                    ear * (0.68 * lag + side * 1.9 * flick - 2.5 * self.attention + 0.5 * overlap)
                         .clamp(-3., 3.),
                     ear * side
                         * if quiet {
-                            (0.8 * lag).clamp(-4., 4.)
+                            (0.8 * lag - overlap).clamp(-4., 4.)
                         } else {
                             0.8 * lag
                         },
