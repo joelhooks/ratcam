@@ -3591,6 +3591,13 @@
               "null"
             ]
           },
+          "soft_window": {
+            "description": "Reflect one soft window in wet eyes on the Metal renderer.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "sound_shapes": {
             "description": "Shape speech from fresh playback bands, falling back to loudness.",
             "type": [
@@ -3802,6 +3809,11 @@
           },
           "refocus": {
             "description": "Relax one wrist and refocus on a returning caller during a hold.",
+            "type": "boolean"
+          },
+          "soft_window": {
+            "default": false,
+            "description": "Reflect one soft window in wet eyes on the Metal renderer.",
             "type": "boolean"
           },
           "sound_shapes": {
@@ -4038,6 +4050,11 @@
           },
           "refocus": {
             "description": "Relax one wrist and refocus on a returning caller during a hold.",
+            "type": "boolean"
+          },
+          "soft_window": {
+            "default": false,
+            "description": "Reflect one soft window in wet eyes on the Metal renderer.",
             "type": "boolean"
           },
           "sound_shapes": {

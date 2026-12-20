@@ -73,6 +73,9 @@ pub struct LiveCtl {
     /// Tighter face framing with room for raised paws and automatic hat clearance.
     #[serde(default)]
     pub close_frame: bool,
+    /// Reflect one soft window in wet eyes on the Metal renderer.
+    #[serde(default)]
+    pub soft_window: bool,
     #[serde(skip)]
     #[schemars(skip)]
     pub bands: Option<[f32; 6]>,
@@ -120,6 +123,7 @@ impl Default for LiveCtl {
             gaze_breaks: false,
             sound_shapes: false,
             close_frame: false,
+            soft_window: false,
             bands: None,
             shaped: None,
             playback: None,
@@ -547,6 +551,7 @@ fn render_frame(s: &Session, canvas: &mut raster::Canvas) {
     } else {
         (render::camera(&s.views[0]), raster::Style::default())
     };
+    style.soft_window = s.live.soft_window;
     style.bg_top = s.live.bg_top;
     style.bg_bottom = s.live.bg_bottom;
     if style.bg_top == style.bg_bottom { style.daylight = false; }

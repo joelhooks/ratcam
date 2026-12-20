@@ -229,7 +229,7 @@ impl Engine {
             (cam.eye - cam.target).normalize().extend(s.px_scale),
             size.extend(s.grid as u8 as f32).extend(s.shade as u8 as f32),
             Vec3::from(s.bg_top).extend(s.daylight as u8 as f32),
-            Vec3::from(s.bg_bottom).extend(0.),
+            Vec3::from(s.bg_bottom).extend(s.soft_window as u8 as f32),
             Vec3::from(s.wire_color).extend(s.wire),
             contact(scene, cam, size),
         ];
