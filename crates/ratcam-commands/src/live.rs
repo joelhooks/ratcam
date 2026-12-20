@@ -79,6 +79,9 @@ pub struct LiveCtl {
     /// Follow live playback with the v4 muzzle shapes and whisker fan.
     #[serde(default)]
     pub muzzle_follow: bool,
+    /// Spread muzzle nose attacks over two frames, without delaying the jaw.
+    #[serde(default)]
+    pub ease_nose: bool,
     #[serde(skip)]
     #[schemars(skip)]
     pub bands: Option<[f32; 6]>,
@@ -128,6 +131,7 @@ impl Default for LiveCtl {
             close_frame: false,
             soft_window: false,
             muzzle_follow: false,
+            ease_nose: false,
             bands: None,
             shaped: None,
             playback: None,
@@ -323,7 +327,7 @@ impl Idle {
                 }
             }
             if follow {
-                let muscles = self.muzzle.step(s.mouth_weights(), dt as f32);
+                let muscles = self.muzzle.step(s.mouth_weights(), dt as f32, ctl.ease_nose);
                 if let Some(motion) = &mut s.motion { motion.muzzle = muscles; }
             }
             return;

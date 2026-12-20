@@ -3534,6 +3534,13 @@
               "null"
             ]
           },
+          "ease_nose": {
+            "description": "Spread muzzle nose attacks over two frames, without delaying the jaw.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "gap_blink": {
             "description": "Move the talking blink into a sustained gap in speech.",
             "type": [
@@ -3783,6 +3790,11 @@
             "description": "Let the ears trail the dip of a spoken paw beat.",
             "type": "boolean"
           },
+          "ease_nose": {
+            "default": false,
+            "description": "Spread muzzle nose attacks over two frames, without delaying the jaw.",
+            "type": "boolean"
+          },
           "gap_blink": {
             "default": false,
             "description": "Blink during a confirmed break in speech rather than on the next accent.",
@@ -4027,6 +4039,11 @@
           "ear_overlap": {
             "default": false,
             "description": "Let the ears trail the dip of a spoken paw beat.",
+            "type": "boolean"
+          },
+          "ease_nose": {
+            "default": false,
+            "description": "Spread muzzle nose attacks over two frames, without delaying the jaw.",
             "type": "boolean"
           },
           "gap_blink": {
