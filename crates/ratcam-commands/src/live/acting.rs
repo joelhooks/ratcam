@@ -3,12 +3,12 @@
 use super::Rng;
 use ratcam_avatar::{Mat4, Quat, RigParams, Vec3, character::Motion};
 
-fn ease(x: f32) -> f32 {
+pub(super) fn ease(x: f32) -> f32 {
     let x = x.clamp(0., 1.);
     x * x * (3. - 2. * x)
 }
 
-fn pulse(t: f32, peak: f32, end: f32) -> f32 {
+pub(super) fn pulse(t: f32, peak: f32, end: f32) -> f32 {
     ease(t / peak) * (1. - ease((t - peak) / (end - peak)))
 }
 
@@ -57,6 +57,10 @@ pub(super) struct Actor {
     next_blink: f32,
     last_sound: f32,
     speaking: bool,
+    last_caller: f32,
+    listening: bool,
+    nod_at: f32,
+    attention: f32,
     ears: Spring,
     whiskers: Spring,
 }
@@ -71,6 +75,10 @@ impl Default for Actor {
             next_blink: 4.2,
             last_sound: -10.,
             speaking: false,
+            last_caller: -10.,
+            listening: false,
+            nod_at: -10.,
+            attention: 0.,
             ears: Spring::default(),
             whiskers: Spring::default(),
         }
@@ -87,6 +95,8 @@ impl Actor {
         voice: f32,
         look_aways: bool,
         headphones: bool,
+        caller: f32,
+        beat: f32,
     ) -> Motion {
         if voice > 0.13 {
             self.last_sound = t;
@@ -94,8 +104,18 @@ impl Actor {
         let speaking = t - self.last_sound < 0.29;
         let change = speaking != self.speaking;
         self.speaking = speaking;
-        let returning = self.look.to != 0. && (speaking || !look_aways || t >= self.look.next);
-        let leaving = self.look.to == 0. && !speaking && look_aways && t >= self.look.next;
+        if caller > 0.14 && !speaking {
+            self.last_caller = t;
+        }
+        let listening = !speaking && t - self.last_caller < 0.21;
+        if !speaking && self.listening && !listening && t - self.nod_at > 1.4 {
+            self.nod_at = t;
+        }
+        self.listening = listening;
+        self.attention += (listening as u8 as f32 - self.attention) * (1. - (-dt * 6.).exp());
+        let engaged = speaking || t - self.last_caller < 0.8;
+        let returning = self.look.to != 0. && (engaged || !look_aways || t >= self.look.next);
+        let leaving = self.look.to == 0. && !engaged && look_aways && t >= self.look.next;
         if returning {
             self.look.turn(t, 0., rng.range(4.6, 8.5) as f32);
         } else if leaving {
@@ -119,8 +139,10 @@ impl Actor {
         let breath = pulse(phase, 0.38, 1.);
         let shift = (0.67 * t).sin() + 0.3 * (1.26 * t).sin();
         let yaw = 5.6 * head + 1.35 * (1.14 * t).sin() + 0.55 * (1.83 * t).sin();
-        let pitch = 1.3 * (1.14 * t + 0.9).cos() - 1.6 * head.abs() + 0.6 * breath;
-        let roll = -1.6 * head + 1.15 * (0.83 * t + 0.6).sin();
+        let pitch = beat - 3.2 * pulse(t - self.nod_at, 0.16, 0.46) + 1.3 * (1.14 * t + 0.9).cos()
+            - 1.6 * head.abs()
+            + 0.6 * breath;
+        let roll = 2.6 * self.attention - 1.6 * head + 1.15 * (0.83 * t + 0.6).sin();
         let lag = self.ears.follow(yaw + pitch * 0.6, dt, 2.6);
         let whisk = self.whiskers.follow(yaw - pitch, dt, 3.4);
         let flick = pulse(t - self.blink - 0.07, 0.09, 0.36);
@@ -128,13 +150,14 @@ impl Actor {
         rig.whisker_fan += (0.06 * breath + 0.05 * whisk).clamp(-0.18, 0.18);
         rig.whisker_sweep += (0.05 + 0.045 * whisk.abs() + 0.07 * flick).min(0.26);
         Motion {
+            arms: None,
             spine: Mat4::from_translation(Vec3::Y * (0.00055 * breath))
                 * Mat4::from_quat(turn(1.3 * body, -0.53 * breath, 0.52 * shift)),
             head: turn(yaw, -pitch, roll),
             ears: [1., -1.].map(|side| {
                 turn(
                     0.,
-                    ear * (0.68 * lag + side * 1.9 * flick).clamp(-3., 3.),
+                    ear * (0.68 * lag + side * 1.9 * flick - 2.5 * self.attention).clamp(-3., 3.),
                     ear * side * 0.8 * lag,
                 )
             }),

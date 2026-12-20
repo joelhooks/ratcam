@@ -142,6 +142,7 @@ pub struct Session {
     clock: std::time::Instant,
     /// Live-camera controls (`live.*` commands); only `ratcam live` acts on them.
     pub live: crate::live::LiveCtl,
+    pub(crate) gestures: crate::live::gestures::Player,
     pub(crate) motion: Option<ratcam_avatar::character::Motion>,
 }
 
@@ -210,6 +211,7 @@ impl Session {
             clock: std::time::Instant::now(),
             live: Default::default(),
             motion: None,
+            gestures: Default::default(),
         }
     }
 
@@ -274,7 +276,7 @@ impl Session {
             self.redo.clear();
             self.last_coalesce = opts.coalesce.clone().map(|k| (k, now));
         }
-        if name != "commands.list" && name != "commands.describe" && name != "live.voice" && name != "live.status" {
+        if name != "commands.list" && name != "commands.describe" && name != "live.voice" && name != "live.listen" && name != "live.status" {
             self.seq += 1;
             self.activity.push_front(Activity {
                 seq: self.seq,

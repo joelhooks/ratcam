@@ -89,6 +89,10 @@ fn whisker_lines(positions: &[Vec3], mut ids: &[u32], origin: Vec3) -> Option<Ve
     (i as usize == positions.len() && !lines.is_empty()).then_some(lines)
 }
 
+pub const ARM_JOINTS: [&str; 6] = [
+    "upperarm_l", "forearm_l", "paw_l", "upperarm_r", "forearm_r", "paw_r",
+];
+
 /// Frame-local offsets on the live eye-contact sculpt. Rotations follow
 /// the authored bone transforms; gaze offsets move the fixation target.
 #[derive(Clone, Copy, Debug, Default)]
@@ -97,6 +101,7 @@ pub struct Motion {
     pub head: Quat,
     pub ears: [Quat; 2],
     pub focus: Vec3,
+    pub arms: Option<[Quat; 6]>,
 }
 
 pub struct Character {
@@ -212,6 +217,11 @@ impl Character {
             pose.bones.insert("head".into(), Mat4::from_quat(m.head));
             for (joint, q) in ["ear_joint_l", "ear_joint_r"].into_iter().zip(m.ears) {
                 pose.bones.insert(joint.into(), Mat4::from_quat(q));
+            }
+            if let Some(arms) = m.arms {
+                for (bone, q) in ARM_JOINTS.into_iter().zip(arms) {
+                    pose.bones.insert(bone.into(), Mat4::from_quat(q));
+                }
             }
             lens = lens.map(|point| point + m.focus);
         }

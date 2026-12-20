@@ -519,7 +519,7 @@ pub struct DisplayParams {
     pub playing: Option<bool>,
 }
 
-/// Live mouth drive: `level` (0..1) or `db` (dBFS; gated below -44, full at -12).
+/// Meter input: `level` (0..1) or `db` (dBFS; gated below -44, full at -12).
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VoiceParams {
@@ -532,10 +532,20 @@ pub struct VoiceResult {
     pub level: f32,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct GestureParams {
+    name: crate::live::gestures::Gesture,
+}
+
 /// Live camera tuning; omitted fields stay as they are.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LiveSetParams {
+    /// Compare the live acting layer with legacy idle on the same camera.
+    pub acting: Option<bool>,
+    /// Accent stressed syllables with alternating paw beats.
+    pub talking_gestures: Option<bool>,
     /// Idle life: random blinks, eye contact with the lens, look-aways, head sway.
     pub idle: Option<bool>,
     /// Occasional glances away from the lens (needs idle).
@@ -931,6 +941,22 @@ fn build() -> Vec<Command> {
             if let Some(x) = p.playing { d.playing = x }
             Ok(*d)
         }),
+        command("gesture.play", Live, false, "Play a beat or wave on the live eye-contact pose with empty paws. Replaces the previous gesture.", |s, p: GestureParams| {
+            if !s.live.acting || !crate::live::gestures::eligible(s) {
+                return Err(CmdError::new("unavailable", "enable acting, use eye-contact and remove the hand prop first"));
+            }
+            s.gestures.play(Some(p.name))?;
+            Ok(true)
+        }),
+        command("gesture.release", Live, false, "Ease back to empty-paw rest.", |s, _: NoParams| {
+            s.gestures.play(None)?;
+            Ok(true)
+        }),
+        command("live.listen", Live, false, "Caller meter only. Drive listening attention without opening the mouth.", |s, p: VoiceParams| {
+            let level = crate::live::voice_level(p.level, p.db);
+            s.live.caller = Some((std::time::Instant::now(), level));
+            Ok(VoiceResult { level })
+        }),
         command("live.voice", Live, false, "Feed the jaw and speech shapes at 15-60 Hz. Release starts on silence or after 0.4 s without input. Not logged in activity.", |s, p: VoiceParams| {
             let level = crate::live::voice_level(p.level, p.db);
             s.live.voice = level;
@@ -940,6 +966,8 @@ fn build() -> Vec<Command> {
         command("live.set", Live, false, "Tune the live camera: idle life (blinks, eye contact, look-aways, head sway), mouth gain, background or chroma green. Not an undo step.", |s, p: LiveSetParams| {
             let l = &mut s.live;
             if let Some(x) = p.idle { l.idle = x }
+            if let Some(x) = p.acting { l.acting = x }
+            if let Some(x) = p.talking_gestures { l.talking_gestures = x }
             if let Some(x) = p.look_aways { l.look_aways = x }
             if let Some(x) = p.mouth_gain { l.mouth_gain = x.clamp(0.0, 4.0) }
             match p.chroma {

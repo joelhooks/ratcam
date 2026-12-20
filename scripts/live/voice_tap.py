@@ -30,14 +30,14 @@ class Rat:
     def __init__(self, path):
         self.path, self.s, self.n = path, None, 0
 
-    def send(self, db):
+    def send(self, db, method="live.voice"):
         try:
             if self.s is None:
                 self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
                 self.s.connect(self.path)
                 self.s.setblocking(False)
             self.n += 1
-            msg = {"jsonrpc": "2.0", "id": self.n, "method": "live.voice", "params": {"db": round(db, 1)}}
+            msg = {"jsonrpc": "2.0", "id": self.n, "method": method, "params": {"db": round(db, 1)}}
             self.s.sendall((json.dumps(msg) + "\n").encode())
             try:  # drain replies without waiting for them
                 while self.s.recv(65536):
@@ -52,7 +52,10 @@ class Rat:
 
 def main(argv):
     name = argv[argv.index("--input") + 1] if "--input" in argv else "Mic/Aux"
-    rat = Rat(sock_path(argv))
+    caller = argv[argv.index("--caller") + 1] if "--caller" in argv else "Caller"
+    # The server replies once per frame per connection. Never queue the
+    # alternating meters behind each other on a single request stream.
+    rat, listener = Rat(sock_path(argv)), Rat(sock_path(argv))
     while True:
         try:
             ws = obsws.connect(event_subscriptions=INPUT_VOLUME_METERS)
@@ -61,14 +64,18 @@ def main(argv):
                 if m.get("op") != 5 or m["d"].get("eventType") != "InputVolumeMeters":
                     continue
                 for inp in m["d"]["eventData"]["inputs"]:
-                    if inp.get("inputName") != name:
+                    source = inp.get("inputName")
+                    if source not in (name, caller):
                         continue
                     lv = inp.get("inputLevelsMul") or []
                     mag = lv[0][0] if lv and lv[0] else 0.0
                     db = 20 * math.log10(mag) if mag > 1e-6 else -120.0
                     # Deliver the first silent sample too: otherwise the last
                     # open vowel can stick for ten meter ticks.
-                    rat.send(db)
+                    if source == name:
+                        rat.send(db)
+                    else:
+                        listener.send(db, "live.listen")
         except (OSError, SystemExit) as e:
             print(f"voice_tap: {e}; retrying in 2 s", file=sys.stderr, flush=True)
             time.sleep(2)

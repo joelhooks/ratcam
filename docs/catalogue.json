@@ -3279,13 +3279,108 @@
       "undoable": false
     },
     {
+      "description": "Play a beat or wave on the live eye-contact pose with empty paws. Replaces the previous gesture.",
+      "effect": "live",
+      "name": "gesture.play",
+      "params_schema": {
+        "$defs": {
+          "Gesture": {
+            "enum": [
+              "beat",
+              "wave"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "$ref": "#/$defs/Gesture"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "GestureParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "boolean",
+        "type": "boolean"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Ease back to empty-paw rest.",
+      "effect": "live",
+      "name": "gesture.release",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "No parameters.",
+        "title": "NoParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "boolean",
+        "type": "boolean"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Caller meter only. Drive listening attention without opening the mouth.",
+      "effect": "live",
+      "name": "live.listen",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Meter input: `level` (0..1) or `db` (dBFS; gated below -44, full at -12).",
+        "properties": {
+          "db": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "level": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "title": "VoiceParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "level": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "level"
+        ],
+        "title": "VoiceResult",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
       "description": "Feed the jaw and speech shapes at 15-60 Hz. Release starts on silence or after 0.4 s without input. Not logged in activity.",
       "effect": "live",
       "name": "live.voice",
       "params_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "Live mouth drive: `level` (0..1) or `db` (dBFS; gated below -44, full at -12).",
+        "description": "Meter input: `level` (0..1) or `db` (dBFS; gated below -44, full at -12).",
         "properties": {
           "db": {
             "format": "float",
@@ -3330,6 +3425,13 @@
         "additionalProperties": false,
         "description": "Live camera tuning; omitted fields stay as they are.",
         "properties": {
+          "acting": {
+            "description": "Compare the live acting layer with legacy idle on the same camera.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "bg": {
             "description": "Flat background [r,g,b] 0..1 (sets top and bottom).",
             "items": {
@@ -3393,6 +3495,13 @@
             "format": "float",
             "type": [
               "number",
+              "null"
+            ]
+          },
+          "talking_gestures": {
+            "description": "Accent stressed syllables with alternating paw beats.",
+            "type": [
+              "boolean",
               "null"
             ]
           }
@@ -3480,6 +3589,10 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "Live-camera controls and stats.",
         "properties": {
+          "acting": {
+            "description": "Live eye-contact acting layer. Disable to compare the same feed with legacy idle.",
+            "type": "boolean"
+          },
           "bg_bottom": {
             "items": {
               "format": "float",
@@ -3516,6 +3629,10 @@
             "$ref": "#/$defs/LiveStats",
             "description": "Filled in by the running `ratcam live` loop."
           },
+          "talking_gestures": {
+            "description": "Automatically accent stressed syllables with a paw beat.",
+            "type": "boolean"
+          },
           "voice": {
             "description": "The last `live.voice` level (0..1).",
             "format": "float",
@@ -3529,7 +3646,9 @@
           "bg_top",
           "bg_bottom",
           "voice",
-          "stats"
+          "stats",
+          "talking_gestures",
+          "acting"
         ],
         "title": "LiveCtl",
         "type": "object"
@@ -3627,6 +3746,10 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "Live-camera controls and stats.",
         "properties": {
+          "acting": {
+            "description": "Live eye-contact acting layer. Disable to compare the same feed with legacy idle.",
+            "type": "boolean"
+          },
           "bg_bottom": {
             "items": {
               "format": "float",
@@ -3663,6 +3786,10 @@
             "$ref": "#/$defs/LiveStats",
             "description": "Filled in by the running `ratcam live` loop."
           },
+          "talking_gestures": {
+            "description": "Automatically accent stressed syllables with a paw beat.",
+            "type": "boolean"
+          },
           "voice": {
             "description": "The last `live.voice` level (0..1).",
             "format": "float",
@@ -3676,7 +3803,9 @@
           "bg_top",
           "bg_bottom",
           "voice",
-          "stats"
+          "stats",
+          "talking_gestures",
+          "acting"
         ],
         "title": "LiveCtl",
         "type": "object"

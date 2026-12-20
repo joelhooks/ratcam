@@ -47,6 +47,13 @@ pub struct LiveCtl {
     #[serde(skip)]
     #[schemars(skip)]
     pub voice_at: Option<Instant>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub caller: Option<(Instant, f32)>,
+    /// Automatically accent stressed syllables with a paw beat.
+    pub talking_gestures: bool,
+    /// Live eye-contact acting layer. Disable to compare the same feed with legacy idle.
+    pub acting: bool,
 }
 
 impl Default for LiveCtl {
@@ -60,6 +67,9 @@ impl Default for LiveCtl {
             voice: 0.0,
             stats: LiveStats::default(),
             voice_at: None,
+            caller: None,
+            talking_gestures: true,
+            acting: true,
         }
     }
 }
@@ -120,6 +130,7 @@ impl Rng {
 }
 
 mod acting;
+pub(crate) mod gestures;
 
 struct Idle {
     actor: acting::Actor,
@@ -157,6 +168,7 @@ impl Idle {
     /// Apply idle life and the voice-driven jaw to `s.model.rig` for one frame at wall time `t`.
     fn apply(&mut self, s: &mut Session, t: f64, dt: f64) {
         let ctl = s.live.clone();
+        let empty = ctl.acting && gestures::eligible(s);
         let r = &mut s.model.rig;
 
         // Mouth: fast attack, slower release; silence after 0.4 s without a level.
@@ -172,14 +184,19 @@ impl Idle {
         s.live.stats.mouth = self.mouth;
 
         s.motion = None;
+        let caller = ctl.caller.filter(|(at,_)|at.elapsed()<Duration::from_millis(400)).map_or(0.,|(_,level)|level);
+        let level = if ctl.idle && ctl.talking_gestures { self.mouth } else { 0. };
+        let (arms, nod) = s.gestures.sample(t as f32, dt as f32, level, empty);
         if !ctl.idle {
+            s.motion = arms.map(|arms| ratcam_avatar::character::Motion { arms:Some(arms), ..Default::default() });
             return;
         }
-        if s.avatar.is_some() && s.model.preset.as_deref() == Some("eye-contact") {
+        if ctl.acting && s.avatar.is_some() && s.model.preset.as_deref() == Some("eye-contact") {
             s.motion = Some(self.actor.pose(
                 r, &mut self.rng, t as f32, dt as f32, self.mouth,
-                ctl.look_aways, s.model.wardrobe.is_worn("audio.headphones"),
+                ctl.look_aways, s.model.wardrobe.is_worn("audio.headphones"), caller, nod,
             ));
+            if let Some(motion) = &mut s.motion { motion.arms = arms; }
             return;
         }
         // Blinks: 2–6 s apart, sometimes doubled; plus one when a look-away starts.
@@ -422,6 +439,7 @@ fn live_session(w: usize, h: usize) -> Session {
     s.views = vec![webcam_view(w, h)];
     if s.avatar.is_some() {
         s.model.preset = Some("eye-contact".into());
+        s.gestures = gestures::Player::load(&crate::data::root().0);
         let _ = s.model.wardrobe.unequip(&s.lib, "crown.circuit");
         let (_, style, _) = render::shot_setup(&s, "webcam", 1.);
         s.live.bg_top = style.bg_top;

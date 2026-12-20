@@ -80,9 +80,20 @@ ratcam run expression.apply --params '{"preset":"happy-bruxing"}'   # lands in t
 ratcam run live.set --params '{"chroma": true}'                     # green key; also idle, look_aways, mouth_gain, bg
 ratcam run live.voice --params '{"db": -18}'                        # jaw from a voice level (15-60 Hz)
 ratcam run live.status                                              # fps, render/encode ms, clients, mouth
+ratcam run live.listen --params '{"db": -20}'                        # caller, never jaw input
+ratcam run gesture.play --params '{"name":"wave"}'                   # wave or beat
+ratcam run gesture.release                                          # ease back to rest
+ratcam run live.set --params '{"talking_gestures":false}'             # manual gestures only
+ratcam run live.set --params '{"acting":false}'                       # legacy idle for comparison
 ```
 
-Idle life (random blinks, eye contact with the lens with micro-saccades and look-aways, a slow
+The v4 live eye-contact pose layers breathing, glances, phrase blinks and listening nods.
+With a compatible `gestures/gestures.json` under the data root, empty paws rest in frame
+and alternate on speech accents. A hand prop or another expression takes precedence.
+The OBS tap listens for a separate `Caller` input (override with `--caller`).
+It sends meter values only. No caller input is required.
+
+Procedural idle life (random blinks, eye contact with the lens with micro-saccades and look-aways, a slow
 head sway) and the voice-driven jaw are layered on the rig per frame; the rig you set is not
 changed. `scripts/live/` runs it next to OBS: `ratcam-live.sh start|stop|status|obs-setup|live|still|shot`,
 `obsws.py` (stdlib obs-websocket client; the password is read from OBS's own config) and
