@@ -3520,6 +3520,13 @@
               "null"
             ]
           },
+          "close_frame": {
+            "description": "Tighten the avatar shot without moving the eye-contact point.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "ear_overlap": {
             "description": "Let the ears trail the dip of a spoken paw beat.",
             "type": [
@@ -3752,6 +3759,11 @@
             "minItems": 3,
             "type": "array"
           },
+          "close_frame": {
+            "default": false,
+            "description": "Tighter face framing with room for raised paws and automatic hat clearance.",
+            "type": "boolean"
+          },
           "ear_overlap": {
             "default": false,
             "description": "Let the ears trail the dip of a spoken paw beat.",
@@ -3982,6 +3994,11 @@
             "maxItems": 3,
             "minItems": 3,
             "type": "array"
+          },
+          "close_frame": {
+            "default": false,
+            "description": "Tighter face framing with room for raised paws and automatic hat clearance.",
+            "type": "boolean"
           },
           "ear_overlap": {
             "default": false,

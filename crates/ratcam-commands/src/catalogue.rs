@@ -568,6 +568,8 @@ pub struct LiveSetParams {
     pub gaze_breaks: Option<bool>,
     /// Shape speech from fresh playback bands, falling back to loudness.
     pub sound_shapes: Option<bool>,
+    /// Tighten the avatar shot without moving the eye-contact point.
+    pub close_frame: Option<bool>,
     /// Compare the live acting layer with legacy idle on the same camera.
     pub acting: Option<bool>,
     /// Reduce idle drift and let the ears and wrists settle after the head and arms.
@@ -1019,6 +1021,7 @@ fn build() -> Vec<Command> {
             if let Some(x) = p.ear_overlap { l.ear_overlap = x }
             if let Some(x) = p.gaze_breaks { l.gaze_breaks = x }
             if let Some(x) = p.sound_shapes { l.sound_shapes = x }
+            if let Some(x) = p.close_frame { l.close_frame = x }
             if let Some(x) = p.idle { l.idle = x }
             if let Some(x) = p.acting { l.acting = x }
             if let Some(x) = p.quiet_holds { l.quiet_holds = x }

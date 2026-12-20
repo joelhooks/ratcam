@@ -70,6 +70,9 @@ pub struct LiveCtl {
     /// Shape speech from fresh playback bands, falling back to loudness.
     #[serde(default)]
     pub sound_shapes: bool,
+    /// Tighter face framing with room for raised paws and automatic hat clearance.
+    #[serde(default)]
+    pub close_frame: bool,
     #[serde(skip)]
     #[schemars(skip)]
     pub bands: Option<[f32; 6]>,
@@ -116,6 +119,7 @@ impl Default for LiveCtl {
             ear_overlap: false,
             gaze_breaks: false,
             sound_shapes: false,
+            close_frame: false,
             bands: None,
             shaped: None,
             playback: None,
@@ -505,6 +509,17 @@ pub fn main(args: &[String]) -> i32 {
     }
 }
 
+// Re-aim the shot without moving the lens used for eye contact. At 512x288
+// the neutral eye midpoint moves from (298, 101) to roughly (269, 102).
+fn close_frame(mut cam: raster::Camera) -> raster::Camera {
+    let forward = (cam.target - cam.eye).normalize();
+    let right = forward.cross(cam.up).normalize();
+    let up = right.cross(forward);
+    cam.target += right * 0.165 + up * 0.027;
+    cam.proj = raster::Projection::Perspective { fov_y_deg: 14.5 };
+    cam
+}
+
 // Keep the program lens and lower crop fixed. Raise the top edge only
 // when a worn mesh needs it, leaving a little room for motion.
 fn headroom(mut cam: raster::Camera, fits: &[ratcam_avatar::mesh::Tri]) -> raster::Camera {
@@ -527,6 +542,7 @@ fn render_frame(s: &Session, canvas: &mut raster::Canvas) {
     let (scene, _) = render::build_scene(s, rat::Overlays::default());
     let (cam, mut style) = if s.avatar.is_some() {
         let (cam, style, _) = render::shot_setup(s, "webcam", 1.);
+        let cam = if s.live.close_frame { close_frame(cam) } else { cam };
         (headroom(cam, &scene.tris), style)
     } else {
         (render::camera(&s.views[0]), raster::Style::default())

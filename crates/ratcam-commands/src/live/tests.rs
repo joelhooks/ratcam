@@ -262,5 +262,27 @@ fn tall_fit_clears_the_top_of_the_frame() {
     scene.tri(&Default::default(), tip, Vec3::X, -Vec3::X, [1.; 3], 0);
     let y = |c: raster::Camera| c.view_proj(16. / 9.).project_point3(tip).y;
     assert!(y(cam) > 1.);
-    assert!(y(headroom(cam, &scene.tris)) < 0.97);
+    for shot in [cam, close_frame(cam)] {
+        let fitted = headroom(shot, &scene.tris);
+        assert_eq!(fitted.eye, cam.eye);
+        assert!(y(fitted) < 0.97);
+    }
+}
+
+#[test]
+fn closer_framing_keeps_eye_line_and_raised_paw() {
+    let wide = raster::Camera::orbit(Vec3::ZERO, 0., 2., 5.6, 16.);
+    let close = close_frame(wide);
+    let project = |x: f32, y: f32| {
+        let point = wide.view_proj(16. / 9.).inverse()
+            .project_point3(Vec3::new(x / 256. - 1., 1. - y / 144., 0.5));
+        let ray = point - wide.eye;
+        let depth = ray.dot((wide.target - wide.eye).normalize());
+        let ndc = close.view_proj(16. / 9.).project_point3(wide.eye + ray * (5.6 / depth));
+        ((1. + ndc.x) * 256., (1. - ndc.y) * 144.)
+    };
+    let (x, y) = project(298., 101.);
+    assert!((x - 269.).abs() < 2. && (y - 102.).abs() < 2., "{x}, {y}");
+    assert!(project(210., 195.).1 < 220.);
+    assert!(project(210., 40.).1 > 25.);
 }
