@@ -530,6 +530,8 @@ pub struct VoiceParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SpeechLevelParams {
+    /// Playback only: five fractional band powers and trailing rise in dB.
+    pub bands: Option<[f32; 6]>,
     pub level: Option<f32>,
     pub db: Option<f32>,
     /// Omit for the OBS meter. Use play for levels timed by the playback bridge.
@@ -564,6 +566,8 @@ pub struct LiveSetParams {
     pub ear_overlap: Option<bool>,
     /// Look aside on a gap blink and down on the first caller pause.
     pub gaze_breaks: Option<bool>,
+    /// Shape speech from fresh playback bands, falling back to loudness.
+    pub sound_shapes: Option<bool>,
     /// Compare the live acting layer with legacy idle on the same camera.
     pub acting: Option<bool>,
     /// Reduce idle drift and let the ears and wrists settle after the head and arms.
@@ -988,12 +992,21 @@ fn build() -> Vec<Command> {
         command("live.voice", Live, false, "Feed speech levels. Playback expires after 150 ms; the fallback meter expires after 400 ms. Not logged in activity.", |s, p: SpeechLevelParams| {
             let level = crate::live::voice_level(p.level, p.db);
             let now = std::time::Instant::now();
+            if let Some(bands) = &p.bands {
+                if p.src != crate::live::VoiceSource::Play || !crate::live::spectrum::valid(bands) {
+                    return Err(CmdError::new("invalid_params", "invalid playback bands")
+                        .hint("use src play, five power fractions totaling at most one and a rise in dB"));
+                }
+            }
             match p.src {
                 crate::live::VoiceSource::Meter => {
                     s.live.voice = level;
                     s.live.voice_at = Some(now);
                 }
-                crate::live::VoiceSource::Play => s.live.playback = Some((now, level)),
+                crate::live::VoiceSource::Play => {
+                    s.live.playback = Some((now, level));
+                    s.live.bands = p.bands;
+                }
             }
             Ok(VoiceResult { level })
         }),
@@ -1005,6 +1018,7 @@ fn build() -> Vec<Command> {
             if let Some(x) = p.gap_blink { l.gap_blink = x }
             if let Some(x) = p.ear_overlap { l.ear_overlap = x }
             if let Some(x) = p.gaze_breaks { l.gaze_breaks = x }
+            if let Some(x) = p.sound_shapes { l.sound_shapes = x }
             if let Some(x) = p.idle { l.idle = x }
             if let Some(x) = p.acting { l.acting = x }
             if let Some(x) = p.quiet_holds { l.quiet_holds = x }

@@ -67,6 +67,15 @@ pub struct LiveCtl {
     /// Look aside on a gap blink and down on the first caller pause.
     #[serde(default)]
     pub gaze_breaks: bool,
+    /// Shape speech from fresh playback bands, falling back to loudness.
+    #[serde(default)]
+    pub sound_shapes: bool,
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub bands: Option<[f32; 6]>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub shaped: Option<ratcam_avatar::speech::Mouth>,
     #[serde(skip)]
     #[schemars(skip)]
     pub playback: Option<(Instant, f32)>,
@@ -106,6 +115,9 @@ impl Default for LiveCtl {
             gap_blink: false,
             ear_overlap: false,
             gaze_breaks: false,
+            sound_shapes: false,
+            bands: None,
+            shaped: None,
             playback: None,
             voice: 0.0,
             stats: LiveStats::default(),
@@ -183,10 +195,12 @@ impl Rng {
 }
 
 mod acting;
+pub(crate) mod spectrum;
 pub(crate) mod gestures;
 
 struct Idle {
     actor: acting::Actor,
+    spectrum: spectrum::Driver,
     rng: Rng,
     next_blink: f64,
     blink_at: f64,
@@ -204,6 +218,7 @@ impl Idle {
     fn new(seed: u64) -> Idle {
         Idle {
             actor: Default::default(),
+            spectrum: Default::default(),
             rng: Rng(seed | 1),
             next_blink: 1.0,
             blink_at: -10.0,
@@ -260,6 +275,8 @@ impl Idle {
             r.jaw_open = r.jaw_open.max(mouth * 0.9);
         }
         s.live.stats.mouth = mouth;
+        let bands = ctl.bands.filter(|_| ctl.sound_shapes && source == VoiceSource::Play);
+        s.live.shaped = self.spectrum.cue(t, dt, input, mouth, bands);
 
         s.motion = None;
         let caller = ctl.caller.filter(|(at,_)|now.duration_since(*at)<Duration::from_millis(400)).map_or(0.,|(_,level)|level);

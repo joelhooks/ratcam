@@ -3391,6 +3391,19 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "bands": {
+            "description": "Playback only: five fractional band powers and trailing rise in dB.",
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 6,
+            "minItems": 6,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "db": {
             "format": "float",
             "type": [
@@ -3566,6 +3579,13 @@
           },
           "refocus": {
             "description": "Relax one wrist and refocus when the caller resumes during a quiet hold.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "sound_shapes": {
+            "description": "Shape speech from fresh playback bands, falling back to loudness.",
             "type": [
               "boolean",
               "null"
@@ -3770,6 +3790,11 @@
           },
           "refocus": {
             "description": "Relax one wrist and refocus on a returning caller during a hold.",
+            "type": "boolean"
+          },
+          "sound_shapes": {
+            "default": false,
+            "description": "Shape speech from fresh playback bands, falling back to loudness.",
             "type": "boolean"
           },
           "stats": {
@@ -3996,6 +4021,11 @@
           },
           "refocus": {
             "description": "Relax one wrist and refocus on a returning caller during a hold.",
+            "type": "boolean"
+          },
+          "sound_shapes": {
+            "default": false,
+            "description": "Shape speech from fresh playback bands, falling back to loudness.",
             "type": "boolean"
           },
           "stats": {

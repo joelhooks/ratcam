@@ -34,6 +34,34 @@ fn playback_is_opt_in_and_falls_back_to_the_current_meter() {
 }
 
 #[test]
+fn playback_bands_never_leak_into_unshaped_playback_or_meter_fallback() {
+    let mut s = Session::new(None);
+    let mut idle = Idle::new(1);
+    s.live.stats.running = true;
+    s.live.idle = false;
+    let opts = Default::default();
+    let play = json!({"src":"play","db":-12,"bands":[0,0,0,1,0,0]});
+    s.call(Source::Socket, "live.set", json!({"voice_src":"play"}), &opts).unwrap();
+    s.call(Source::Socket, "live.voice", play.clone(), &opts).unwrap();
+    idle.apply(&mut s, 0., 0.1);
+    assert_eq!(s.mouth().weights[1], 0.);
+    s.call(Source::Socket, "live.set", json!({"sound_shapes":true}), &opts).unwrap();
+    idle.apply(&mut s, 0.1, 0.1);
+    assert!(s.mouth().weights[1] > 0.8);
+    for bad in [json!({"db":-12,"bands":[0,0,0,1,0,0]}),
+        json!({"src":"play","bands":[0,1,0,1,0,0]})] {
+        assert!(s.call(Source::Socket, "live.voice", bad, &opts).is_err());
+    }
+    s.call(Source::Socket, "live.voice", json!({"src":"play","db":-12}), &opts).unwrap();
+    idle.apply(&mut s, 0.2, 0.1);
+    assert_eq!(s.mouth().weights[1], 0.);
+    s.call(Source::Socket, "live.voice", play, &opts).unwrap();
+    s.live.playback = Some((Instant::now() - Duration::from_millis(151), 1.));
+    idle.apply(&mut s, 0.3, 0.1);
+    assert_eq!(s.mouth().weights[1], 0.);
+}
+
+#[test]
 fn playback_articulation_keeps_the_attack_and_gesture_drive() {
     let mut s = Session::new(None);
     s.live.idle = false;

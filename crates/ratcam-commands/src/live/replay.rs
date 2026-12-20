@@ -10,6 +10,7 @@ struct Take {
     settings: serde_json::Value,
     /// [speech, caller] dBFS at each frame boundary, including silence.
     levels: Vec<[f32; 2]>,
+    bands: Option<Vec<spectrum::Bands>>,
 }
 
 pub(super) fn run(
@@ -28,6 +29,11 @@ pub(super) fn run(
     if take.levels.is_empty() || !fps.is_finite() || w == 0 || h == 0 || w > 8192 || h > 8192 {
         return Err("replay requires levels, finite fps and dimensions in 1..8192".into());
     }
+    if let Some(bands) = &take.bands {
+        if bands.len() != take.levels.len() || !bands.iter().all(spectrum::valid) {
+            return Err("expected one valid playback band vector per output frame".into());
+        }
+    }
     let mut s = live_session(w, h);
     s.call(Source::Cli, "live.set", take.settings, &CallOpts::default())
         .map_err(|e| e.message)?;
@@ -41,6 +47,7 @@ pub(super) fn run(
     };
     let mut video = file("frames.mjpg")?;
     let mut trace = file("trace.jsonl")?;
+    let mut shapes = take.bands.as_ref().map(|_| file("mouth.jsonl")).transpose()?;
     let mut idle = Idle::new(take.seed);
     let mut canvas = raster::Canvas::new(w, h);
     let epoch = Instant::now();
@@ -50,6 +57,8 @@ pub(super) fn run(
         let t = frame as f64 / fps;
         let now = epoch + Duration::from_secs_f64(t);
         let level = voice_level(None, Some(voice));
+        s.live.bands = frame.checked_sub(take.warm_frames)
+            .and_then(|i| take.bands.as_ref().map(|b| b[i]));
         match s.live.voice_src {
             VoiceSource::Play => s.live.playback = Some((now, level)),
             VoiceSource::Meter => {
@@ -61,6 +70,13 @@ pub(super) fn run(
         s.tick(dt);
         let saved = s.model.rig;
         idle.apply_at(&mut s, t, dt, now);
+        if let Some(out) = &mut shapes {
+            if frame >= take.warm_frames {
+                let m = s.mouth_weights();
+                let row = serde_json::json!({"frame":frame-take.warm_frames,"jaw":m.jaw,"weights":m.weights});
+                writeln!(out, "{row}").map_err(|e| e.to_string())?;
+            }
+        }
         render_frame(&s, &mut canvas);
         s.model.rig = saved;
         if frame < take.warm_frames {
@@ -79,6 +95,9 @@ pub(super) fn run(
             "voice_src":s.live.stats.voice_src,"mouth":s.live.stats.mouth,
             "listening":idle.actor.listening,"nod":idle.actor.nod(t as f32)});
         writeln!(trace, "{row}").map_err(|e| e.to_string())?;
+    }
+    if let Some(out) = &mut shapes {
+        out.flush().map_err(|e| e.to_string())?;
     }
     video
         .flush()

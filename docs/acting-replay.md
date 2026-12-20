@@ -13,6 +13,10 @@ Use `ratcam live --replay take.json --out take-a --fps 30 --size 1280x720` to ru
 
 `settings` takes `live.set` parameters. Warm frames advance the actor and renderer in silence but produce no output. Each subsequent row supplies `[speech_dBFS, caller_dBFS]` at the start of one frame. Row zero corresponds to audio sample zero. At 48 kHz and 30 fps, advance exactly 1,600 samples per row. Use explicit silence rather than dropping rows. The selected speech source receives every row; replay does not simulate network jitter or meter fallback.
 
+For sound-driven lips, set `voice_src` to `play` and compare `sound_shapes` off/on with the same optional top-level `bands` array. Provide one six-number row per level. The live equivalent is `live.voice` with `src: "play"`, `db` and one `bands` row. Missing bands or meter fallback use loudness alone.
+
+Use the trailing 30 ms of mono PCM normalized to ±1. Sum Hann-windowed real FFT power in five half-open bands bounded by 80, 390, 950, 1450, 3200 and 7600 Hz. Divide by their combined power (floor 1e-6). The sixth number is the last third's mean square relative to the first third in dB (add 1e-10 to both before dividing). These are acoustic hints, not phoneme labels. With bands present, `mouth.jsonl` records the rendered jaw and weights in AA, EE, OH, M, TH, B order. The ordinary trace still reports the shared loudness envelope.
+
 The output is concatenated JPEGs (`frames.mjpg`) and one status row per frame (`trace.jsonl`). For example, mux a matching audio track with:
 
 ```sh
