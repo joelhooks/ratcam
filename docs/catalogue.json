@@ -3612,6 +3612,13 @@
               "null"
             ]
           },
+          "photo_camera": {
+            "description": "Apply photographic focus, exposure and seeded grain to the Metal daylight feed.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "quiet_holds": {
             "description": "Reduce idle drift and let the ears and wrists settle after the head and arms.",
             "type": [
@@ -3870,6 +3877,10 @@
             "description": "Plant empty paws and flex fingers on compatible eye-contact packs.",
             "type": "boolean"
           },
+          "photo_camera": {
+            "description": "Daylight camera response in the Metal program feed.",
+            "type": "boolean"
+          },
           "quiet_holds": {
             "description": "Reduce drift and delay secondary motion on the live acting layer.",
             "type": "boolean"
@@ -3923,6 +3934,7 @@
           "mouth_gain",
           "bg_top",
           "bg_bottom",
+          "photo_camera",
           "voice",
           "stats",
           "talking_gestures",
@@ -4141,6 +4153,10 @@
             "description": "Plant empty paws and flex fingers on compatible eye-contact packs.",
             "type": "boolean"
           },
+          "photo_camera": {
+            "description": "Daylight camera response in the Metal program feed.",
+            "type": "boolean"
+          },
           "quiet_holds": {
             "description": "Reduce drift and delay secondary motion on the live acting layer.",
             "type": "boolean"
@@ -4194,6 +4210,7 @@
           "mouth_gain",
           "bg_top",
           "bg_bottom",
+          "photo_camera",
           "voice",
           "stats",
           "talking_gestures",

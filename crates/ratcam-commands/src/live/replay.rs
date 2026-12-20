@@ -102,7 +102,7 @@ pub(super) fn run(
                 writeln!(out, "{row}").map_err(|e| e.to_string())?;
             }
         }
-        render_frame(&s, &mut canvas);
+        render_frame(&s, &mut canvas, frame as u32);
         s.model.rig = saved;
         if frame < take.warm_frames {
             continue;

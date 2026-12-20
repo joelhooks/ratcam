@@ -77,6 +77,9 @@ fn room(uv: vec2f) -> vec3f {
     c -= 0.12 * soft_box(recess,vec2f(0.08,0.27),vec2f(0.28,0.017),0.045);
     c -= 0.19 * soft_box(recess,vec2f(0.015,0.19),vec2f(0.08,0.075),0.049);
     c *= 1.0 - 0.24 * soft_box(uv,vec2f(0.89,0.38),vec2f(0.02,0.8),0.052);
+    // Expose plaster separately from the window before compositing fur.
+    let photo = view.top.w > 1.5;
+    if photo { c *= vec3f(0.61,0.62,0.61); }
     c = mix(c,vec3f(1.0,1.0,1.0),smoothstep(0.91,0.95,x));
     c -= vec3f(0.13,0.11,0.08)*soft_box(uv,vec2f(0.976,0.45),vec2f(0.008,0.6),0.024);
     let sill = vec2f(x,y-0.55*x);
@@ -103,6 +106,7 @@ fn room(uv: vec2f) -> vec3f {
         let leaf = 1.0 - smoothstep(0.0,0.052,length(d));
         c = mix(c,vec3f(0.22,0.27,0.15) + 0.18*sin(f*0.9),0.73*leaf);
     }
+    if photo { c *= 1.0 - 0.13*smoothstep(0.53,0.77,y); }
     let shade = 1.0 - 0.23*dot(uv-0.5,uv-0.5) - 0.12*smoothstep(0.75,1.1,y);
     return c * shade;
 }

@@ -7,6 +7,9 @@ use glam::Vec2;
 use std::{collections::HashMap, sync::OnceLock};
 use wgpu::{self as w, util::DeviceExt};
 
+#[path = "camera.rs"]
+mod camera;
+
 const COLOR: w::TextureFormat = w::TextureFormat::Rgba8Unorm;
 const DEPTH: w::TextureFormat = w::TextureFormat::Depth32Float;
 const SAMPLES: u32 = 4;
@@ -162,6 +165,7 @@ struct Engine {
     queue: w::Queue,
     pipeline: w::RenderPipeline,
     whisker_pipeline: w::RenderPipeline,
+    camera: OnceLock<w::RenderPipeline>,
 }
 impl Engine {
     fn new() -> anyhow::Result<Self> {
@@ -214,12 +218,13 @@ impl Engine {
         let pipeline = make_pipeline(false);
         let whisker_pipeline = make_pipeline(true);
         eprintln!("ratcam viewport: wgpu Metal, {}", adapter.get_info().name);
-        Ok(Self { device, queue, pipeline, whisker_pipeline })
+        Ok(Self { device, queue, pipeline, whisker_pipeline, camera: OnceLock::new() })
     }
     fn render(&self, scene: &Scene, cam: &Camera, s: &Style, cv: &mut Canvas) -> anyhow::Result<()> {
         let size = Vec2::new(cv.w as f32, cv.h as f32);
         let vp = cam.view_proj(size.x / size.y);
         let ortho = matches!(cam.proj, Projection::Ortho { .. });
+        let photo = s.photo_frame.filter(|_| s.daylight && !ortho);
         let globals = [
             vp.x_axis,
             vp.y_axis,
@@ -228,7 +233,7 @@ impl Engine {
             cam.eye.extend(ortho as u8 as f32),
             (cam.eye - cam.target).normalize().extend(s.px_scale),
             size.extend(s.grid as u8 as f32).extend(s.shade as u8 as f32),
-            Vec3::from(s.bg_top).extend(s.daylight as u8 as f32),
+            Vec3::from(s.bg_top).extend(if photo.is_some() { 2. } else { s.daylight as u8 as f32 }),
             Vec3::from(s.bg_bottom).extend(s.soft_window as u8 as f32),
             Vec3::from(s.wire_color).extend(s.wire),
             contact(scene, cam, size),
@@ -286,8 +291,9 @@ impl Engine {
             })
         };
         let color = tex(COLOR, SAMPLES, w::TextureUsages::empty()).create_view(&Default::default());
-        let depth = tex(DEPTH, SAMPLES, w::TextureUsages::empty()).create_view(&Default::default());
-        let result = tex(COLOR, 1, w::TextureUsages::COPY_SRC);
+        let sampled = if photo.is_some() { w::TextureUsages::TEXTURE_BINDING } else { w::TextureUsages::empty() };
+        let depth = tex(DEPTH, SAMPLES, sampled).create_view(&Default::default());
+        let result = tex(COLOR, 1, w::TextureUsages::COPY_SRC | sampled);
         let stride = (extent.width * 4).next_multiple_of(w::COPY_BYTES_PER_ROW_ALIGNMENT);
         let staging = self.device.create_buffer(&w::BufferDescriptor {
             label: None,
@@ -312,7 +318,7 @@ impl Engine {
                     view: &depth,
                     depth_ops: Some(w::Operations {
                         load: w::LoadOp::Clear(1.),
-                        store: w::StoreOp::Discard,
+                        store: if photo.is_some() { w::StoreOp::Store } else { w::StoreOp::Discard },
                     }),
                     stencil_ops: None,
                 }),
@@ -334,6 +340,11 @@ impl Engine {
                 pass.draw(opaque..verts.len() as u32, 0..1);
             }
         }
+        let result = if let Some(frame) = photo {
+            let output = tex(COLOR, 1, w::TextureUsages::COPY_SRC);
+            self.expose(&mut enc, &result, &depth, &output, frame);
+            output
+        } else { result };
         enc.copy_texture_to_buffer(
             result.as_image_copy(),
             w::TexelCopyBufferInfo {
@@ -366,6 +377,25 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::mesh::Seg;
+
+    #[test]
+    fn camera_texture_repeats_by_frame_not_render_order() {
+        let gpu = Engine::new().expect("Metal adapter");
+        let cam = Camera::orbit(Vec3::ZERO, 0., 2., 5.6, 16.);
+        let mut cv = Canvas::new(257, 145);
+        let mut render = |photo_frame, daylight| {
+            let style = Style { daylight, photo_frame, ..Default::default() };
+            gpu.render(&Scene::default(), &cam, &style, &mut cv).unwrap();
+            cv.rgba.clone()
+        };
+        let base = render(None, true);
+        let a = render(Some(300), true);
+        assert_ne!(a, base);
+        assert_ne!(a, render(Some(301), true));
+        assert_eq!(a, render(Some(300), true));
+        assert_eq!(base, render(None, true));
+        assert_eq!(render(None, false), render(Some(300), false));
+    }
 
     #[test]
     fn subpixel_whisker_crosses_every_column_and_fades_at_the_tip() {

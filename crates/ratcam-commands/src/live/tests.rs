@@ -217,7 +217,7 @@ fn live_pack_frame() {
     let mut s = live_session(160, 90);
     assert!(s.avatar.is_some());
     let mut cv = raster::Canvas::new(160, 90);
-    render_frame(&s, &mut cv);
+    render_frame(&s, &mut cv, 0);
     assert!(
         cv.rgba
             .chunks_exact(4)

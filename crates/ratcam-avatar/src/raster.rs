@@ -61,6 +61,8 @@ pub struct Style {
     pub daylight: bool,
     /// Reflect one soft window in wet eyes on the Metal renderer.
     pub soft_window: bool,
+    /// Some(frame ordinal) enables the Metal daylight camera pass.
+    pub photo_frame: Option<u32>,
     /// Wireframe overlay alpha (0 = none).
     pub wire: f32,
     pub wire_color: Rgb,
@@ -76,6 +78,7 @@ impl Default for Style {
             grid: false,
             daylight: false,
             soft_window: false,
+            photo_frame: None,
             wire: 0.0,
             wire_color: [0.75, 0.78, 0.82],
             shade: true,

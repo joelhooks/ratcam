@@ -27,6 +27,8 @@ Use the trailing 30 ms of mono PCM normalized to ±1. Sum Hann-windowed real FFT
 
 `soft_mouth` requires `fibre_light` and a complete normalized RGBA8 `COLOR_2` set on Jaw down Groom, Coat, Foot (6), Nose, Lip, Rose, Throat and Tongue. The same RGB gain carries local tint and contact shadow with the moving surfaces. Alpha varies skin matte strength without changing coverage. On Rose, alpha ≥ 0.5 identifies the 35 cleft vertices, zero the 58 backing vertices. No triangle may mix them. Missing sets fall back to the fibre materials. Compare the first opening to each side’s closed frame: a fixed count of dark pixels also measures the chin shadow.
 
+`photo_camera` (default off) is a Metal daylight effect. It exposes the room before compositing, then applies depth-dependent softness, a display-space tone curve and fine grain before readback. Grain uses a fixed seed and the rendered frame ordinal including warm-up, independent of the actor seed. Keep warm-up identical for comparisons. Solid backgrounds and software rendering bypass the effect.
+
 The output is concatenated JPEGs (`frames.mjpg`) and one status row per frame (`trace.jsonl`). For example, mux a matching audio track with:
 
 ```sh

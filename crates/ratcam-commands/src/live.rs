@@ -94,6 +94,8 @@ pub struct LiveCtl {
     /// Soften lip borders and skin highlights on complete fibre packs.
     #[serde(default)]
     pub soft_mouth: bool,
+    /// Daylight camera response in the Metal program feed.
+    pub photo_camera: bool,
     #[serde(skip)]
     #[schemars(skip)]
     pub bands: Option<[f32; 6]>,
@@ -148,6 +150,7 @@ impl Default for LiveCtl {
             paw_cushion: false,
             fibre_light: false,
             soft_mouth: false,
+            photo_camera: false,
             bands: None,
             shaped: None,
             playback: None,
@@ -588,7 +591,7 @@ fn headroom(mut cam: raster::Camera, fits: &[ratcam_avatar::mesh::Tri]) -> raste
     cam
 }
 
-fn render_frame(s: &Session, canvas: &mut raster::Canvas) {
+fn render_frame(s: &Session, canvas: &mut raster::Canvas, frame: u32) {
     let (scene, _) = render::build_scene(s, rat::Overlays::default());
     let (cam, mut style) = if s.avatar.is_some() {
         let (cam, style, _) = render::shot_setup(s, "webcam", 1.);
@@ -601,6 +604,7 @@ fn render_frame(s: &Session, canvas: &mut raster::Canvas) {
     style.bg_top = s.live.bg_top;
     style.bg_bottom = s.live.bg_bottom;
     if style.bg_top == style.bg_bottom { style.daylight = false; }
+    style.photo_frame = (style.daylight && s.live.photo_camera).then_some(frame);
     raster::render(&scene, &cam, &style, canvas);
 }
 
@@ -657,6 +661,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let t0 = Instant::now();
     let mut last = t0;
     let mut next = t0;
+    let mut frame = 0u32;
     let encoder = pipeline::Pipeline::new(frames.clone(), s.live.stats.clone(), quality, t0);
 
     loop {
@@ -676,7 +681,8 @@ fn run(args: &[String]) -> Result<(), String> {
         let saved = s.model.rig;
         idle.apply(&mut s, t, dt);
         let r0 = Instant::now();
-        render_frame(&s, &mut canvas);
+        render_frame(&s, &mut canvas, frame);
+        frame = frame.wrapping_add(1);
         s.model.rig = saved;
         next += period;
         let (pixels, mut stats) = encoder.submit(pipeline::Frame {
