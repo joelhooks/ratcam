@@ -160,12 +160,22 @@ pub fn find_fits_dir() -> Option<PathBuf> {
 
 impl Session {
     pub fn new(lib_dir: Option<PathBuf>) -> Session {
-        let lib = fits::Library::load(lib_dir.as_deref());
-        let selected = std::env::var("RATCAM_GLB").ok().filter(|name| !name.is_empty()
-            && std::path::Path::new(name).file_name() == Some(name.as_ref()));
-        let avatar = selected.as_ref().filter(|_| lib_dir.is_some()).and_then(|name| {
-            let dir = crate::data::root().0.join("characters").join(name);
-            match ratcam_avatar::character::Character::load(&dir) {
+        Self::init(lib_dir, true)
+    }
+
+    fn init(lib_dir: Option<PathBuf>, load_pack: bool) -> Session {
+        let root = crate::data::root().0;
+        let packs = root.join("characters");
+        let selected = match std::env::var("RATCAM_GLB") {
+            Ok(name) => (std::path::Path::new(&name).file_name() == Some(name.as_ref()))
+                .then(|| (name.clone(), packs.join(name))),
+            Err(_) if root.join("character.json").is_file() => Some(("default".into(), root)),
+            Err(_) if packs.join("shitrat3d/character.json").is_file() =>
+                Some(("shitrat3d".into(), packs.join("shitrat3d"))),
+            _ => None,
+        };
+        let avatar = selected.as_ref().filter(|_| load_pack).and_then(|(_, dir)| {
+            match ratcam_avatar::character::Character::load(dir) {
                 Ok(asset) => Some(std::sync::Arc::new(asset)),
                 Err(e) => { eprintln!("character unavailable, using procedural rig: {e}"); None }
             }
@@ -176,10 +186,11 @@ impl Session {
                 Err(e) => { eprintln!("speech track unavailable: {e}"); None }
             }
         });
+        let lib = fits::Library::load_with_meshes(lib_dir.as_deref(), avatar.is_some());
         let mut wardrobe = fits::Wardrobe::default();
         let _ = wardrobe.equip(&lib, "crown.circuit", 0);
         Session {
-            model: Model { rig: RigParams::default(), emotion: (0.0, 0.0), preset: Some("neutral".into()), wardrobe, character: selected.filter(|_| avatar.is_some()), coat: Default::default() },
+            model: Model { rig: RigParams::default(), emotion: (0.0, 0.0), preset: Some("neutral".into()), wardrobe, character: selected.map(|(name, _)| name).filter(|_| avatar.is_some()), coat: Default::default() },
             avatar,
             speech,
             views: default_views(),
@@ -214,7 +225,7 @@ impl Session {
 
     /// A copy with the same model, cameras and library, for offscreen renders.
     pub fn clone_for_render(&self) -> Session {
-        let mut s = Session::new(None);
+        let mut s = Session::init(None, false);
         s.model = self.model.clone();
         s.avatar = self.avatar.clone();
         s.speech = self.speech.clone();

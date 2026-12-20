@@ -812,7 +812,7 @@ fn build() -> Vec<Command> {
             let (root, _) = crate::data::root();
             let (copied, skipped) = crate::data::copy_tree(&from, &root).map_err(|e| CmdError::new("io", format!("{}: {e}", root.display())))?;
             s.lib_dir = crate::data::fits_dir();
-            s.lib = fits::Library::load(s.lib_dir.as_deref());
+            s.lib = fits::Library::load_with_meshes(s.lib_dir.as_deref(), s.avatar.is_some());
             Ok(DataInit { root: root.display().to_string(), from: from.display().to_string(), copied, skipped })
         }),
         command("character.list", Files, false, "Character packs in the data root (and the repo example, unless shadowed): model id, images, converted models found, and whether character.json carries a 3D `coat`.", |_s, _: NoParams| Ok(crate::data::characters())),
@@ -837,7 +837,7 @@ fn build() -> Vec<Command> {
             Ok(CharacterLoaded { character: c, coat_applied: applied })
         }),
         command("fits.list", Files, false, "Reload the fits library from disk and list items, outfits, sockets and validation errors (each with a fix). Call after writing an item file.", |s, _: NoParams| {
-            s.lib = fits::Library::load(s.lib_dir.as_deref());
+            s.lib = fits::Library::load_with_meshes(s.lib_dir.as_deref(), s.avatar.is_some());
             let lib = &s.lib;
             s.model.wardrobe.worn.retain(|w| lib.items.contains_key(&w.item));
             Ok(fit_list(s))

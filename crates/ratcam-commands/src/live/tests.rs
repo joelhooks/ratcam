@@ -1,0 +1,95 @@
+use super::*;
+use serde_json::json;
+use std::fs;
+
+fn triangle() -> Vec<u8> {
+    let mut bin: Vec<u8> = [-0.4f32, -0.5, 0., 0.4, -0.5, 0., 0., 0.3, 0.]
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    bin.extend([0, 1, 2, 0]);
+    let mut nodes: Vec<_> = rat::Socket::ALL
+        .iter()
+        .map(|s| json!({"name":s.name()}))
+        .collect();
+    nodes.push(json!({"mesh":0}));
+    let mut doc = serde_json::to_vec(&json!({
+        "asset":{"version":"2.0"}, "scene":0,
+        "scenes":[{"nodes":(0..nodes.len()).collect::<Vec<_>>()}], "nodes":nodes,
+        "buffers":[{"byteLength":40}],
+        "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":3}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[-0.4,-0.5,0],"max":[0.4,0.3,0]},
+                     {"bufferView":1,"componentType":5121,"count":3,"type":"SCALAR"}],
+        "materials":[{"pbrMetallicRoughness":{"baseColorFactor":[1,0,0,1]}}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}]
+    })).unwrap();
+    while doc.len() % 4 != 0 {
+        doc.push(b' ');
+    }
+    let mut bytes = b"glTF\x02\0\0\0".to_vec();
+    bytes.extend(((28 + doc.len() + bin.len()) as u32).to_le_bytes());
+    for (tag, data) in [(b"JSON", doc), (b"BIN\0", bin)] {
+        bytes.extend((data.len() as u32).to_le_bytes());
+        bytes.extend(tag);
+        bytes.extend(data);
+    }
+    bytes
+}
+
+#[test]
+fn live_pack_frame() {
+    // Isolate the process-wide CLI data root from the other tests.
+    if std::env::var_os("LIVE_FIXTURE_CHILD").is_none() {
+        for named in [false, true] {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args(["--exact", "live::tests::live_pack_frame"])
+                .env("LIVE_FIXTURE_CHILD", "1")
+                .env_remove("RATCAM_GLB");
+            if named {
+                child.env("RATCAM_GLB", "fixture");
+            }
+            assert!(child.status().unwrap().success());
+        }
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("live-fixture-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let dir = if std::env::var_os("RATCAM_GLB").is_some() {
+        root.join("characters/fixture")
+    } else {
+        root.clone()
+    };
+    fs::create_dir_all(&dir).unwrap();
+    crate::data::take_flag(&["--data-dir".into(), root.display().to_string()]);
+    fs::write(
+        dir.join("character.json"),
+        r#"{"model":"triangle.glb","version":4,"metersPerHeadUnit":1}"#,
+    )
+    .unwrap();
+    assert!(live_session(160, 90).avatar.is_none());
+    fs::write(dir.join("triangle.glb"), triangle()).unwrap();
+    let s = live_session(160, 90);
+    assert!(s.avatar.is_some());
+    let mut cv = raster::Canvas::new(160, 90);
+    render_frame(&s, &mut cv);
+    assert!(
+        cv.rgba
+            .chunks_exact(4)
+            .filter(|p| p[0] > p[1].saturating_add(50))
+            .count()
+            > 100
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn tall_fit_clears_the_top_of_the_frame() {
+    let cam = raster::Camera::orbit(Vec3::ZERO, 0., 2., 5.6, 16.);
+    let tip = Vec3::new(0., 1.6, 0.);
+    let mut scene = ratcam_avatar::mesh::Scene::default();
+    scene.tri(&Default::default(), tip, Vec3::X, -Vec3::X, [1.; 3], 0);
+    let y = |c: raster::Camera| c.view_proj(16. / 9.).project_point3(tip).y;
+    assert!(y(cam) > 1.);
+    assert!(y(headroom(cam, &scene.tris)) < 0.97);
+}

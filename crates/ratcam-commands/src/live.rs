@@ -338,6 +338,58 @@ pub fn main(args: &[String]) -> i32 {
     }
 }
 
+// Keep the program lens and lower crop fixed. Raise the top edge only
+// when a worn mesh needs it, leaving a little room for motion.
+fn headroom(mut cam: raster::Camera, fits: &[ratcam_avatar::mesh::Tri]) -> raster::Camera {
+    let raster::Projection::Perspective { fov_y_deg } = cam.proj else { return cam };
+    let forward = (cam.target - cam.eye).normalize();
+    let up = forward.cross(cam.up).normalize().cross(forward);
+    let half = 0.5 * fov_y_deg.to_radians();
+    let top = fits.iter().flat_map(|tri| tri.p).fold(half, |top, p| {
+        let d = p - cam.eye;
+        top.max(d.dot(up).atan2(d.dot(forward)) + 0.012)
+    });
+    if top > half {
+        cam.target = cam.eye + forward + up * ((top - half) * 0.5).tan();
+        cam.proj = raster::Projection::Perspective { fov_y_deg: (top + half).to_degrees() };
+    }
+    cam
+}
+
+fn render_frame(s: &Session, canvas: &mut raster::Canvas) {
+    let (scene, _) = render::build_scene(s, rat::Overlays::default());
+    let (cam, mut style) = if s.avatar.is_some() {
+        let (cam, style, _) = render::shot_setup(s, "webcam", 1.);
+        (headroom(cam, &scene.tris), style)
+    } else {
+        (render::camera(&s.views[0]), raster::Style::default())
+    };
+    style.bg_top = s.live.bg_top;
+    style.bg_bottom = s.live.bg_bottom;
+    if style.bg_top == style.bg_bottom { style.daylight = false; }
+    raster::render(&scene, &cam, &style, canvas);
+}
+
+fn live_session(w: usize, h: usize) -> Session {
+    let mut s = Session::new(find_fits_dir());
+    s.display.wire = false;
+    s.display.gizmos = false;
+    s.display.activity = false;
+    s.display.playing = true;
+    s.views = vec![webcam_view(w, h)];
+    if s.avatar.is_some() {
+        s.model.preset = Some("eye-contact".into());
+        let _ = s.model.wardrobe.unequip(&s.lib, "crown.circuit");
+        let (_, style, _) = render::shot_setup(&s, "webcam", 1.);
+        s.live.bg_top = style.bg_top;
+        s.live.bg_bottom = style.bg_bottom;
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests;
+
 fn run(args: &[String]) -> Result<(), String> {
     let (w, h) = flag(args, "--size")
         .and_then(|s| s.split_once('x').and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?))))
@@ -346,12 +398,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let port: u16 = flag(args, "--port").and_then(|p| p.parse().ok()).unwrap_or(8787);
     let quality: u8 = flag(args, "--quality").and_then(|p| p.parse().ok()).unwrap_or(85).clamp(30, 100);
 
-    let mut s = Session::new(find_fits_dir());
-    s.display.wire = false;
-    s.display.gizmos = false;
-    s.display.activity = false;
-    s.display.playing = true;
-    s.views = vec![webcam_view(w, h)];
+    let mut s = live_session(w, h);
 
     let (tx, rx) = mpsc::channel::<control::Request>();
     let sock = control::serve(tx, || {})?;
@@ -387,9 +434,7 @@ fn run(args: &[String]) -> Result<(), String> {
         let saved = s.model.rig;
         idle.apply(&mut s, t, dt);
         let r0 = Instant::now();
-        let (scene, _) = render::build_scene(&s, rat::Overlays::default());
-        let style = raster::Style { bg_top: s.live.bg_top, bg_bottom: s.live.bg_bottom, ..Default::default() };
-        raster::render(&scene, &render::camera(&s.views[0]), &style, &mut canvas);
+        render_frame(&s, &mut canvas);
         s.model.rig = saved;
         let r1 = Instant::now();
         jpeg.clear();

@@ -198,7 +198,7 @@ fn program_camera() -> raster::Camera {
 }
 
 /// The camera, style and overlays for a suite shot. `aspect` is width / height.
-fn shot_setup(s: &Session, id: &str, px_scale: f32) -> (raster::Camera, raster::Style, rat::Overlays) {
+pub(crate) fn shot_setup(s: &Session, id: &str, px_scale: f32) -> (raster::Camera, raster::Style, rat::Overlays) {
     use raster::Camera;
     let persp = raster::Style { px_scale, bg_top: [0.20, 0.21, 0.23], bg_bottom: [0.07, 0.075, 0.085], ..Default::default() };
     let ortho = style(s, ViewKind::Front, px_scale);

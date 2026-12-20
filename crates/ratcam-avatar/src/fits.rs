@@ -167,6 +167,10 @@ impl Library {
     }
     /// Built-ins, then every `items/*.ron` and `outfits/*.ron` under `dir` (overriding by id/name).
     pub fn load(dir: Option<&Path>) -> Library {
+        Self::load_with_meshes(dir, std::env::var_os("RATCAM_GLB").is_some())
+    }
+
+    pub fn load_with_meshes(dir: Option<&Path>, enabled: bool) -> Library {
         let mut lib = Library::builtin();
         if let Some(dir) = dir {
             for (sub, outfit) in [("items", false), ("outfits", true)] {
@@ -180,7 +184,7 @@ impl Library {
                             if outfit {
                                 lib.add_outfit_src(&name, &src)
                             } else {
-                                lib.load_item(dir, &name, &src, std::env::var_os("RATCAM_GLB").is_some());
+                                lib.load_item(dir, &name, &src, enabled);
                             }
                         }
                         Err(e) => lib.errors.push(format!("{}: {e}", p.display())),
