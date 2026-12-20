@@ -136,6 +136,18 @@ impl Player {
         player
     }
 
+    /// Same clock and side as the sampled track, including manual waves.
+    pub(super) fn phase(&self) -> Option<(Gesture, usize, f32, f32)> {
+        let (gesture, start, _) = self.active?;
+        let set = self.set.as_ref()?;
+        let track = match gesture {
+            Gesture::Wave => &set.wave,
+            Gesture::Beat if self.left => &set.left,
+            Gesture::Beat => &set.right,
+        };
+        Some((gesture, usize::from(!self.left), self.clock - start, track.0.last()?.0))
+    }
+
     pub fn at_rest(&self) -> bool {
         self.active.is_none() && self.transition.is_none()
     }

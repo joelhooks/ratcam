@@ -49,6 +49,7 @@ pub(super) fn run(
     let mut trace = file("trace.jsonl")?;
     let mut shapes = take.bands.as_ref().map(|_| file("mouth.jsonl")).transpose()?;
     let mut muzzle = s.live.muzzle_follow.then(|| file("muzzle.jsonl")).transpose()?;
+    let mut paws = s.live.paw_weight.then(|| file("paws.jsonl")).transpose()?;
     let mut idle = Idle::new(take.seed);
     let mut canvas = raster::Canvas::new(w, h);
     let epoch = Instant::now();
@@ -90,6 +91,17 @@ pub(super) fn run(
                 writeln!(out, "{row}").map_err(|e| e.to_string())?;
             }
         }
+        if let Some(out) = &mut paws {
+            if frame >= take.warm_frames {
+                let motion = s.motion.unwrap_or_default();
+                let contacts = s.avatar.as_ref().and_then(|a| a.paw_contacts_mm(&motion));
+                let row = serde_json::json!({
+                    "frame":frame-take.warm_frames, "weights":motion.paws,
+                    "arms":motion.arms, "contacts_mm":contacts, "spine":motion.spine,
+                });
+                writeln!(out, "{row}").map_err(|e| e.to_string())?;
+            }
+        }
         render_frame(&s, &mut canvas);
         s.model.rig = saved;
         if frame < take.warm_frames {
@@ -108,6 +120,9 @@ pub(super) fn run(
             "voice_src":s.live.stats.voice_src,"mouth":s.live.stats.mouth,
             "listening":idle.actor.listening,"nod":idle.actor.nod(t as f32)});
         writeln!(trace, "{row}").map_err(|e| e.to_string())?;
+    }
+    if let Some(out) = &mut paws {
+        out.flush().map_err(|e| e.to_string())?;
     }
     if let Some(out) = &mut muzzle {
         out.flush().map_err(|e| e.to_string())?;

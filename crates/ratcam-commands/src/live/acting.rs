@@ -377,6 +377,7 @@ impl Actor {
         Motion {
             arms: None,
             muzzle: Default::default(),
+            paws: None,
             spine: Mat4::from_translation(Vec3::Y * (0.00055 * breath))
                 * Mat4::from_quat(turn(1.3 * body, -0.53 * breath, drift * 0.52 * shift)),
             head: turn(yaw, -pitch, roll),

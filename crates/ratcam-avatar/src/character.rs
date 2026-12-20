@@ -21,6 +21,8 @@ struct Rotation {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Config {
+    #[serde(rename = "paw_rest")]
+    paw_rest: Option<paws::Rest>,
     #[serde(default)]
     version: u32,
     meters_per_head_unit: f32,
@@ -89,6 +91,9 @@ fn whisker_lines(positions: &[Vec3], mut ids: &[u32], origin: Vec3) -> Option<Ve
     (i as usize == positions.len() && !lines.is_empty()).then_some(lines)
 }
 
+mod paws;
+pub use paws::PawWeight;
+
 pub const ARM_JOINTS: [&str; 6] = [
     "upperarm_l", "forearm_l", "paw_l", "upperarm_r", "forearm_r", "paw_r",
 ];
@@ -131,6 +136,7 @@ pub struct Motion {
     pub focus: Vec3,
     pub arms: Option<[Quat; 6]>,
     pub muzzle: Muzzle,
+    pub paws: Option<[PawWeight; 2]>,
 }
 
 pub struct Character {
@@ -140,6 +146,7 @@ pub struct Character {
     colors: Vec<Vec<Vec4>>,
     vertex_count: usize,
     pub muzzle_ready: bool,
+    paws: Option<paws::Rig>,
 }
 
 impl Character {
@@ -182,7 +189,11 @@ impl Character {
         );
         let muzzle_ready = config.version == 4 && Muzzle::default()
             .shapes().iter().all(|(name, _)| asset.has_morph(name));
+        let paws = config.paw_rest.as_ref()
+            .filter(|_| config.version == 4 && asset.has_morph("paw_curl_l") && asset.has_morph("paw_curl_r"))
+            .and_then(|rest_pose| paws::Rig::new(rest_pose, &rest.sockets, config.meters_per_head_unit));
         Ok(Self {
+            paws,
             muzzle_ready,
             asset,
             config,
@@ -252,6 +263,11 @@ impl Character {
                 pose.bones.insert(joint.into(), Mat4::from_quat(q));
             }
             if let Some(arms) = m.arms {
+                if let Some(weights) = m.paws.filter(|_| self.paws.is_some()) {
+                    for (key, w) in ["paw_curl_l", "paw_curl_r"].into_iter().zip(weights) {
+                        pose.weights.insert(key.into(), w.curl.clamp(0., 1.));
+                    }
+                }
                 for (bone, q) in ARM_JOINTS.into_iter().zip(arms) {
                     pose.bones.insert(bone.into(), Mat4::from_quat(q));
                 }

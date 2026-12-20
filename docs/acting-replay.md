@@ -19,6 +19,8 @@ Use the trailing 30 ms of mono PCM normalized to ±1. Sum Hann-windowed real FFT
 
 `muzzle_follow` adds overlapping nose, pad, upper-lip, chin and whisker motion during active playback on the v4 eye-contact shot. It requires idle and acting enabled. The renderer applies the extra motion only if all four morphs (`pad_push`, `nose_bob`, `upper_lip_lift`, `chin_drop`) exist. Optional `ease_nose` starts half the rise on the attack and carries the crest and release one frame behind the jaw, except on M/B seals or a frame interval of 50 ms or more. With `muzzle_follow` on, `muzzle.jsonl` records the requested offsets, total proposed `whisker_fan` and `whisker_sweep`, and `muzzle_ready` per frame. When `muzzle_ready` is false these are preview values only: even the extra fan is suppressed.
 
+`paw_weight` plants empty paws during idle acting in the eye-contact shot. It needs the existing gesture tracks, both `paw_curl_l` and `paw_curl_r` morphs and a v4 `character.json` with `paw_rest`. Its `rotations` map holds the six arm joints’ local XYZW deltas after bind; `pad_l` and `pad_r` are points in each paw node’s local metres. The solver holds those points through body motion and releases the gesturing side for the authored beat. Held props bypass both sides. `paws.jsonl` records left then right contact positions in model millimetres, release and curl weights, the six arm rotations and spine transform. Null weights mean the solver did not apply.
+
 The output is concatenated JPEGs (`frames.mjpg`) and one status row per frame (`trace.jsonl`). For example, mux a matching audio track with:
 
 ```sh

@@ -576,6 +576,8 @@ pub struct LiveSetParams {
     pub muzzle_follow: Option<bool>,
     /// Spread muzzle nose attacks over two frames, without delaying the jaw.
     pub ease_nose: Option<bool>,
+    /// Plant empty paws and flex fingers on compatible eye-contact packs.
+    pub paw_weight: Option<bool>,
     /// Compare the live acting layer with legacy idle on the same camera.
     pub acting: Option<bool>,
     /// Reduce idle drift and let the ears and wrists settle after the head and arms.
@@ -1031,6 +1033,7 @@ fn build() -> Vec<Command> {
             if let Some(x) = p.soft_window { l.soft_window = x }
             if let Some(x) = p.muzzle_follow { l.muzzle_follow = x }
             if let Some(x) = p.ease_nose { l.ease_nose = x }
+            if let Some(x) = p.paw_weight { l.paw_weight = x }
             if let Some(x) = p.idle { l.idle = x }
             if let Some(x) = p.acting { l.acting = x }
             if let Some(x) = p.quiet_holds { l.quiet_holds = x }

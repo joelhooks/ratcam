@@ -82,6 +82,9 @@ pub struct LiveCtl {
     /// Spread muzzle nose attacks over two frames, without delaying the jaw.
     #[serde(default)]
     pub ease_nose: bool,
+    /// Plant empty paws and flex fingers on compatible eye-contact packs.
+    #[serde(default)]
+    pub paw_weight: bool,
     #[serde(skip)]
     #[schemars(skip)]
     pub bands: Option<[f32; 6]>,
@@ -132,6 +135,7 @@ impl Default for LiveCtl {
             soft_window: false,
             muzzle_follow: false,
             ease_nose: false,
+            paw_weight: false,
             bands: None,
             shaped: None,
             playback: None,
@@ -212,6 +216,7 @@ impl Rng {
 
 mod acting;
 mod muzzle;
+mod paws;
 pub(crate) mod spectrum;
 pub(crate) mod gestures;
 
@@ -219,6 +224,7 @@ struct Idle {
     actor: acting::Actor,
     spectrum: spectrum::Driver,
     muzzle: muzzle::Driver,
+    paws: paws::Driver,
     rng: Rng,
     next_blink: f64,
     blink_at: f64,
@@ -238,6 +244,7 @@ impl Idle {
             actor: Default::default(),
             spectrum: Default::default(),
             muzzle: Default::default(),
+            paws: Default::default(),
             rng: Rng(seed | 1),
             next_blink: 1.0,
             blink_at: -10.0,
@@ -303,6 +310,8 @@ impl Idle {
         s.motion = None;
         let caller = ctl.caller.filter(|(at,_)|now.duration_since(*at)<Duration::from_millis(400)).map_or(0.,|(_,level)|level);
         let level = if ctl.idle && ctl.talking_gestures { self.mouth } else { 0. };
+        let plant = ctl.paw_weight && ctl.idle && empty && s.avatar.as_ref().is_some_and(|a| a.has_paw_rest());
+        if !plant { self.paws = Default::default(); }
         let (arms, nod) = s.gestures.sample(t as f32, dt as f32, level, empty, quiet);
         if !ctl.idle {
             s.motion = arms.map(|arms| ratcam_avatar::character::Motion { arms:Some(arms), ..Default::default() });
@@ -322,7 +331,13 @@ impl Idle {
                 }
                 self.actor.shift_weight(motion, t as f32, dt as f32, ctl.weight_shift);
                 motion.arms = arms;
-                if s.gestures.at_rest() {
+                if plant {
+                    if let Some(avatar) = &s.avatar {
+                        let weights = self.paws.step(s.gestures.phase(), motion.spine, nod, dt as f32);
+                        avatar.plant_paws(motion, weights);
+                    }
+                }
+                if motion.paws.is_none() && s.gestures.at_rest() {
                     self.actor.relax_wrist(motion, t as f32);
                 }
             }

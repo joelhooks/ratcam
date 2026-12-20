@@ -3591,6 +3591,13 @@
               "null"
             ]
           },
+          "paw_weight": {
+            "description": "Plant empty paws and flex fingers on compatible eye-contact packs.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "quiet_holds": {
             "description": "Reduce idle drift and let the ears and wrists settle after the head and arms.",
             "type": [
@@ -3825,6 +3832,11 @@
           "muzzle_follow": {
             "default": false,
             "description": "Follow live playback with the v4 muzzle shapes and whisker fan.",
+            "type": "boolean"
+          },
+          "paw_weight": {
+            "default": false,
+            "description": "Plant empty paws and flex fingers on compatible eye-contact packs.",
             "type": "boolean"
           },
           "quiet_holds": {
@@ -4076,6 +4088,11 @@
           "muzzle_follow": {
             "default": false,
             "description": "Follow live playback with the v4 muzzle shapes and whisker fan.",
+            "type": "boolean"
+          },
+          "paw_weight": {
+            "default": false,
+            "description": "Plant empty paws and flex fingers on compatible eye-contact packs.",
             "type": "boolean"
           },
           "quiet_holds": {
