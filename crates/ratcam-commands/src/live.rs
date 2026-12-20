@@ -61,6 +61,9 @@ pub struct LiveCtl {
     /// Blink during a confirmed break in speech rather than on the next accent.
     #[serde(default)]
     pub gap_blink: bool,
+    /// Let the ears trail the dip of a spoken paw beat.
+    #[serde(default)]
+    pub ear_overlap: bool,
     #[serde(skip)]
     #[schemars(skip)]
     pub playback: Option<(Instant, f32)>,
@@ -98,6 +101,7 @@ impl Default for LiveCtl {
             articulate: false,
             weight_shift: false,
             gap_blink: false,
+            ear_overlap: false,
             playback: None,
             voice: 0.0,
             stats: LiveStats::default(),
@@ -263,6 +267,7 @@ impl Idle {
         }
         if ctl.acting && s.avatar.is_some() && s.model.preset.as_deref() == Some("eye-contact") {
             self.actor.cue_gap(t as f32, input, caller, quiet && ctl.gap_blink);
+            self.actor.trail_dip(nod, dt as f32, quiet && ctl.ear_overlap);
             s.motion = Some(self.actor.pose(
                 r, &mut self.rng, t as f32, dt as f32, self.mouth,
                 ctl.look_aways, s.model.wardrobe.is_worn("audio.headphones"), caller, nod, quiet, ctl.refocus && quiet,

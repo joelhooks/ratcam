@@ -86,6 +86,7 @@ pub(super) struct Actor {
     attention: f32,
     settle: f32,
     ears: Spring,
+    ear_dip: f32,
     whiskers: Spring,
 }
 impl Default for Actor {
@@ -112,6 +113,7 @@ impl Default for Actor {
             attention: 0.,
             settle: 0.,
             ears: Spring::default(),
+            ear_dip: 0.,
             whiskers: Spring::default(),
         }
     }
@@ -140,6 +142,20 @@ impl Actor {
             self.gap_blink
         } else {
             self.blink
+        }
+    }
+
+    // A single pole can trail the downstroke and catch up on release,
+    // but cannot ring. Ignore the positive anticipation and caller nods.
+    pub fn trail_dip(&mut self, beat: f32, dt: f32, enabled: bool) {
+        if !enabled {
+            self.ear_dip = 0.;
+            return;
+        }
+        let dip = beat.min(0.);
+        self.ear_dip += (dip - self.ear_dip) * (1. - (-dt / 0.075).exp());
+        if dip == 0. && self.ear_dip.abs() < 0.02 {
+            self.ear_dip = 0.;
         }
     }
 
@@ -322,6 +338,11 @@ impl Actor {
         let whisk = self.whiskers.follow(yaw - pitch, dt, 3.4);
         let flick = pulse(t - self.blink - 0.07, 0.09, 0.36);
         let ear = if headphones { 0.25 } else { 1. };
+        let overlap = if self.ear_dip == 0. {
+            0.
+        } else {
+            (1.8 * (beat.min(0.) - self.ear_dip)).clamp(-3., 3.)
+        };
         rig.whisker_fan += (0.06 * breath + 0.05 * whisk).clamp(-0.18, 0.18);
         rig.whisker_sweep += (0.05 + 0.045 * whisk.abs() + 0.07 * flick).min(0.26);
         Motion {
@@ -332,7 +353,8 @@ impl Actor {
             ears: [1., -1.].map(|side| {
                 turn(
                     0.,
-                    ear * (0.68 * lag + side * 1.9 * flick - 2.5 * self.attention).clamp(-3., 3.),
+                    ear * (0.68 * lag + side * 1.9 * flick - 2.5 * self.attention + overlap)
+                        .clamp(-3., 3.),
                     ear * side
                         * if quiet {
                             (0.8 * lag).clamp(-4., 4.)
@@ -359,6 +381,31 @@ fn turn(yaw: f32, pitch: f32, roll: f32) -> Quat {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ears_trail_only_the_dip_and_settle_without_ringing() {
+        let mut actor = Actor::default();
+        let mut last = 0.;
+        let mut signs = Vec::new();
+        for frame in 0..30 {
+            let age = frame as f32 / 30.;
+            let beat = 0.72 * (1.2 * pulse(age, 0.075, 0.15)
+                - 3.8 * pulse(age - 0.08, 0.13, 0.41));
+            actor.trail_dip(beat, 1. / 30., true);
+            let delta = beat.min(0.) - actor.ear_dip;
+            if delta != 0. && signs.last() != Some(&delta.signum()) {
+                signs.push(delta.signum());
+            }
+            if delta.abs() > 0.1 {
+                last = age;
+            }
+        }
+        assert_eq!(signs, [-1., 1.]);
+        assert!(last <= 0.49 + 4. / 30.);
+        assert_eq!(actor.ear_dip, 0.);
+        actor.trail_dip(-2., 1. / 30., false);
+        assert_eq!(actor.ear_dip, 0.);
+    }
+
     #[test]
     fn gap_requires_continuous_quiet_and_replaces_the_nearby_blink() {
         let mut actor = Actor { speaking: true, ..Actor::default() };

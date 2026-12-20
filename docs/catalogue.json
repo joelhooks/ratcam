@@ -3507,6 +3507,13 @@
               "null"
             ]
           },
+          "ear_overlap": {
+            "description": "Let the ears trail the dip of a spoken paw beat.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "gap_blink": {
             "description": "Move the talking blink into a sustained gap in speech.",
             "type": [
@@ -3717,6 +3724,11 @@
             "maxItems": 3,
             "minItems": 3,
             "type": "array"
+          },
+          "ear_overlap": {
+            "default": false,
+            "description": "Let the ears trail the dip of a spoken paw beat.",
+            "type": "boolean"
           },
           "gap_blink": {
             "default": false,
@@ -3933,6 +3945,11 @@
             "maxItems": 3,
             "minItems": 3,
             "type": "array"
+          },
+          "ear_overlap": {
+            "default": false,
+            "description": "Let the ears trail the dip of a spoken paw beat.",
+            "type": "boolean"
           },
           "gap_blink": {
             "default": false,
