@@ -229,7 +229,7 @@ fn light(n: vec3f, v: vec3f, l: vec3f, base: vec3f, rough: f32) -> vec3f {
         let open = 1.0-smoothstep(0.02,0.67,s.mask);
         lit *= (1.0-0.46*saturate(s.mask)) * (1.0+0.24*open) * vec3f(0.97,1.04,1.075);
     }
-    if s.kind <= -9.0 {
+    if s.kind <= -9.0 && s.kind >= -12.0 {
         // Pinna, Foot, Nose and Lip: wrap diffuse past the terminator, keep
         // the surface reflection and transmit warm light through thin areas.
         let l = select(normalize(vec3f(-0.55,0.85,0.65)),window,daylight);
@@ -247,6 +247,37 @@ fn light(n: vec3f, v: vec3f, l: vec3f, base: vec3f, rough: f32) -> vec3f {
         }
         lit = lit*0.81 + base*vec3f(1.05,0.66,0.49)*wrap
             + vec3f(0.94,0.42,0.31)*transmitted;
+    }
+    if s.kind <= -13.0 {
+        // Moving lip contact and depth are baked into base, not a screen
+        // decal. Do not light the backing's centre fold like exposed skin.
+        let l = select(normalize(vec3f(-0.55,0.85,0.65)),window,daylight);
+        let matte = saturate(s.color.w);
+        let facing = saturate(dot(n,l));
+        if s.kind == -13.0 {
+            lit = base * (0.86+0.22*facing);
+        } else if s.kind == -14.0 {
+            let soft = light(n,v,l,base,0.68);
+            lit = base*(0.64+0.26*facing) + soft*(1.2-0.64*matte);
+        } else if s.kind == -15.0 {
+            // The narrow median cleft is a tube. Ignore its radial normals:
+            // the surrounding pad faces the viewer, not the sides of the tube.
+            let pad = vec3f(0.116,0.097,0.085) * (0.74+0.50*saturate(dot(l,v)));
+            lit = mix(base*0.62, pad, matte);
+        } else {
+            // Foot, nose, lip. Broaden the reflected window and let the
+            // authored matte mask attenuate specular, not diffuse pigment.
+            let wrap = saturate((dot(n,l)+0.52)/1.52);
+            let rough = mix(0.36,0.68,matte);
+            let surface = light(n,v,l,base,rough);
+            let diffuse = base*(vec3f(0.33,0.34,0.38)+wrap*vec3f(1.37,1.25,1.17));
+            let back = saturate(-dot(n,l)) + 0.45*pow(1.0-saturate(dot(n,v)),2.0);
+            let through = vec3f(0.24,0.095,0.074)*saturate(s.mask)*back;
+            let softness = select(0.54*matte,matte,s.kind == -18.0);
+            let reflected = light(n,v,normalize(vec3f(0.6,0.7,-0.8)),base,rough);
+            lit = mix(0.41*base + 5.2*surface,diffuse,softness) + through
+                + reflected * (1.0-matte) * 1.3;
+        }
     }
     if s.kind == -4.0 {
         // The wet surface reflects the window rather than a point lamp.

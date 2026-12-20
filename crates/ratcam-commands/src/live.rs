@@ -91,6 +91,9 @@ pub struct LiveCtl {
     /// Use the complete coat and skin material set when available.
     #[serde(default)]
     pub fibre_light: bool,
+    /// Soften lip borders and skin highlights on complete fibre packs.
+    #[serde(default)]
+    pub soft_mouth: bool,
     #[serde(skip)]
     #[schemars(skip)]
     pub bands: Option<[f32; 6]>,
@@ -144,6 +147,7 @@ impl Default for LiveCtl {
             paw_weight: false,
             paw_cushion: false,
             fibre_light: false,
+            soft_mouth: false,
             bands: None,
             shaped: None,
             playback: None,

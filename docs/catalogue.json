@@ -3626,6 +3626,13 @@
               "null"
             ]
           },
+          "soft_mouth": {
+            "description": "Use moving lip shadows, mouth depth and matte skin with fibre_light.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "soft_window": {
             "description": "Reflect one soft window in wet eyes on the Metal renderer.",
             "type": [
@@ -3869,6 +3876,11 @@
           },
           "refocus": {
             "description": "Relax one wrist and refocus on a returning caller during a hold.",
+            "type": "boolean"
+          },
+          "soft_mouth": {
+            "default": false,
+            "description": "Soften lip borders and skin highlights on complete fibre packs.",
             "type": "boolean"
           },
           "soft_window": {
@@ -4135,6 +4147,11 @@
           },
           "refocus": {
             "description": "Relax one wrist and refocus on a returning caller during a hold.",
+            "type": "boolean"
+          },
+          "soft_mouth": {
+            "default": false,
+            "description": "Soften lip borders and skin highlights on complete fibre packs.",
             "type": "boolean"
           },
           "soft_window": {

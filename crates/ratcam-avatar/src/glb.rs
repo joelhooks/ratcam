@@ -29,6 +29,8 @@ struct Part {
     skin: Option<Skin>,
     color: Vec<Vec4>,
     detail: Option<Vec<Vec4>>,
+    finish: Option<Vec<Vec4>>,
+    mesh_name: Option<String>,
     uv: Vec<Vec2>,
     material: Material,
 }
@@ -70,6 +72,8 @@ pub struct Mesh<'a> {
     pub indices: &'a [u32],
     pub colors: &'a [Vec4],
     pub detail: Option<&'a [Vec4]>,
+    pub finish: Option<&'a [Vec4]>,
+    pub mesh_name: Option<&'a str>,
     pub uv: &'a [Vec2],
     pub material: &'a Material,
     pub texture: Option<&'a RgbaImage>,
@@ -309,9 +313,9 @@ impl Asset {
                     .unwrap_or_else(|| vec![Vec4::ONE; len]);
                 ensure!(color.len() == len, "color count mismatch");
                 // Only the normalized RGBA8 variant carries our material masks.
-                let detail = match reader.read_colors(1) {
+                let material_layer = |set| match reader.read_colors(set) {
                     Some(gltf::mesh::util::ReadColors::RgbaU8(values))
-                        if values.len() == len && primitive.get(&gltf::Semantic::Colors(1)).is_some_and(|a| a.normalized()) =>
+                        if values.len() == len && primitive.get(&gltf::Semantic::Colors(set)).is_some_and(|a| a.normalized()) =>
                     {
                         Some(values.map(|v| Vec4::from(v.map(|b| b as f32 / 255.))).collect())
                     }
@@ -355,7 +359,9 @@ impl Asset {
                     morphs,
                     skin,
                     color,
-                    detail,
+                    detail: material_layer(1),
+                    finish: material_layer(2),
+                    mesh_name: mesh.name().map(str::to_owned),
                     uv,
                     material,
                 });
@@ -441,6 +447,8 @@ impl Asset {
                     indices: &part.indices,
                     colors: &part.color,
                     detail: part.detail.as_deref(),
+                    finish: part.finish.as_deref(),
+                    mesh_name: part.mesh_name.as_deref(),
                     uv: &part.uv,
                     material: &part.material,
                     texture: part.material.texture.map(|i| &self.images[i]),

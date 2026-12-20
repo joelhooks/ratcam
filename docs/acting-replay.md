@@ -25,6 +25,8 @@ Use the trailing 30 ms of mono PCM normalized to ±1. Sum Hann-windowed real FFT
 
 `fibre_light` is an optional Metal material comparison, independent of the acting controls. It requires a v4 pack with normalized RGBA8 `COLOR_1` on every Groom (2), Coat (1), Pinna (2), Foot (6), Nose (1) and Lip (1) primitive. RGB multiplies linear albedo by the sample times 1.25 (byte 204 is neutral). Alpha means baked occlusion on hair and undercoat, transmission on skin. It never changes coverage. Missing or partial sets use the original materials. The CPU preview shows the tint, not the two hair highlights or transmitted light. For a matched comparison, hold the pack and lighting constant and compare the acting, speech, muzzle and paw traces as well as the pictures.
 
+`soft_mouth` requires `fibre_light` and a complete normalized RGBA8 `COLOR_2` set on Jaw down Groom, Coat, Foot (6), Nose, Lip, Rose, Throat and Tongue. The same RGB gain carries local tint and contact shadow with the moving surfaces. Alpha varies skin matte strength without changing coverage. On Rose, alpha ≥ 0.5 identifies the 35 cleft vertices, zero the 58 backing vertices. No triangle may mix them. Missing sets fall back to the fibre materials. Compare the first opening to each side’s closed frame: a fixed count of dark pixels also measures the chin shadow.
+
 The output is concatenated JPEGs (`frames.mjpg`) and one status row per frame (`trace.jsonl`). For example, mux a matching audio track with:
 
 ```sh

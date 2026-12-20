@@ -146,6 +146,7 @@ pub struct Character {
     origin: Vec3,
     colors: Vec<Vec<Vec4>>,
     fibre: Option<fibre::Layers>,
+    finish: Option<fibre::Layers>,
     vertex_count: usize,
     pub muzzle_ready: bool,
     paws: Option<paws::Rig>,
@@ -184,6 +185,7 @@ impl Character {
             })
             .collect();
         let fibre = fibre::prepare(config.version, &rest.meshes, &colors);
+        let finish = fibre.as_ref().and_then(|layers| fibre::finish(&rest.meshes, &colors, layers));
         let vertex_count = rest.meshes.iter().map(|m| m.indices.len()).sum();
         ensure!(vertex_count > 0, "no character triangles");
         eprintln!(
@@ -207,6 +209,7 @@ impl Character {
             origin,
             colors,
             fibre,
+            finish,
             vertex_count,
         })
     }
@@ -258,7 +261,7 @@ impl Character {
         motion: Option<&Motion>,
         scene: &mut Scene,
     ) -> Sockets {
-        self.pose_lit(preset, p, mouth, lens, motion, false, scene)
+        self.pose_lit(preset, p, mouth, lens, motion, false, false, scene)
     }
 
     pub fn pose_lit(
@@ -269,6 +272,7 @@ impl Character {
         lens: Option<Vec3>,
         motion: Option<&Motion>,
         fibre_light: bool,
+        soft_mouth: bool,
         scene: &mut Scene,
     ) -> Sockets {
         let name = match preset.unwrap_or("neutral") {
@@ -419,8 +423,10 @@ impl Character {
         let mut surface = Surface::default();
         surface.vertices.reserve(self.vertex_count);
         let layers = self.fibre.as_ref().filter(|_| fibre_light);
+        let finish = self.finish.as_ref().filter(|_| fibre_light && soft_mouth);
         for (index, (mesh, colors)) in frame.meshes.iter().zip(&self.colors).enumerate() {
-            let layer = layers.and_then(|all| all[index].as_ref());
+            let overlay = finish.and_then(|all| all[index].as_ref());
+            let layer = overlay.or_else(|| layers.and_then(|all| all[index].as_ref()));
             if let Some(cutoff) = mesh
                 .material
                 .cutoff
@@ -521,7 +527,11 @@ impl Character {
                 surface.vertices.push([
                     (mesh.positions[i] - self.origin).extend(colors[i].w).to_array(),
                     normals[i].extend(kind).to_array(),
-                    color.with_w(roughness).to_array(),
+                    // Finished skin sends matte strength in place of fixed roughness.
+                    color.with_w(match mesh.finish {
+                        Some(rows) if kind <= -13. => rows[i].w,
+                        _ => roughness,
+                    }).to_array(),
                 ]);
             }
         }
