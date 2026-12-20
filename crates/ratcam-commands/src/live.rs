@@ -401,6 +401,7 @@ fn live_session(w: usize, h: usize) -> Session {
     s
 }
 
+mod pipeline;
 #[cfg(test)]
 mod tests;
 
@@ -424,13 +425,13 @@ fn run(args: &[String]) -> Result<(), String> {
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(7);
     let mut idle = Idle::new(seed);
     let mut canvas = raster::Canvas::new(w, h);
-    let mut jpeg = Vec::with_capacity(256 * 1024);
+    pipeline::interactive();
     let period = Duration::from_secs_f64(1.0 / fps);
     let trace = args.iter().any(|a| a == "--trace-frames");
     let t0 = Instant::now();
     let mut last = t0;
     let mut next = t0;
-    let (mut win_start, mut win_frames, mut win_render, mut win_enc, mut win_bytes) = (t0, 0u32, 0f64, 0f64, 0usize);
+    let encoder = pipeline::Pipeline::new(frames.clone(), s.live.stats.clone(), quality, t0);
 
     loop {
         // Commands first, so a call lands in the very next frame.
@@ -451,50 +452,22 @@ fn run(args: &[String]) -> Result<(), String> {
         let r0 = Instant::now();
         render_frame(&s, &mut canvas);
         s.model.rig = saved;
-        let r1 = Instant::now();
-        jpeg.clear();
-        jpeg_encoder::Encoder::new(&mut jpeg, quality)
-            .encode(&canvas.rgba, w as u16, h as u16, jpeg_encoder::ColorType::Rgba)
-            .map_err(|e| format!("jpeg: {e}"))?;
-        let r2 = Instant::now();
-        {
-            let mut g = frames.latest.lock().unwrap();
-            g.0 += 1;
-            g.1 = Arc::new(jpeg.clone());
-        }
-        frames.cv.notify_all();
-
-        win_frames += 1;
-        win_render += (r1 - r0).as_secs_f64();
-        win_enc += (r2 - r1).as_secs_f64();
-        win_bytes += jpeg.len();
-        s.live.stats.frames += 1;
-        let span = (r2 - win_start).as_secs_f64();
-        if span >= 1.0 {
-            let n = win_frames as f64;
-            let st = &mut s.live.stats;
-            st.fps = (n / span) as f32;
-            st.render_ms = (win_render / n * 1000.0) as f32;
-            st.encode_ms = (win_enc / n * 1000.0) as f32;
-            st.jpeg_kb = (win_bytes as f64 / n / 1024.0) as f32;
-            st.clients = frames.clients.load(Ordering::Relaxed);
-            *frames.status.lock().unwrap() = serde_json::to_string(&s.live).unwrap_or_default();
-            (win_start, win_frames, win_render, win_enc, win_bytes) = (r2, 0, 0.0, 0.0, 0);
-        }
-
         next += period;
+        let (pixels, mut stats) = encoder.submit(pipeline::Frame {
+            pixels: std::mem::take(&mut canvas.rgba),
+            start: last,
+            deadline: next,
+            render: r0.elapsed(),
+            cue: trace.then(|| s.mouth_weights()),
+        })?;
+        canvas.rgba = pixels;
+        stats.mouth = idle.mouth;
+        s.live.stats = stats;
+        *frames.status.lock().unwrap() = serde_json::to_string(&s.live).unwrap_or_default();
+
         let now = Instant::now();
-        if trace {
-            let cue = s.mouth_weights();
-            eprintln!("{}", serde_json::json!({
-                "frame": s.live.stats.frames, "t": t,
-                "ms": (now - last).as_secs_f64() * 1000.,
-                "late": now > next,
-                "jaw": cue.jaw, "aa": cue.weights[0], "oh": cue.weights[2]
-            }));
-        }
         if next > now {
-            std::thread::sleep(next - now);
+            pipeline::wait_until(next);
         } else if now - next > period * 3 {
             next = now; // fell behind: don't try to catch up in a burst
         }

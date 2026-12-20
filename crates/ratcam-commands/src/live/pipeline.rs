@@ -1,0 +1,138 @@
+//! Two pixel buffers, one in the renderer and one in the encoder. Never
+//! queue stale video behind a slow encoder. Measure deadlines at publication.
+use super::*;
+use ratcam_avatar::speech::Mouth;
+
+pub(super) struct Frame {
+    pub pixels: Vec<u8>,
+    pub start: Instant,
+    pub deadline: Instant,
+    pub render: Duration,
+    pub cue: Option<Mouth>,
+}
+
+pub(super) struct Pipeline {
+    jobs: mpsc::SyncSender<Frame>,
+    buffers: mpsc::Receiver<Result<(Vec<u8>, LiveStats), String>>,
+}
+
+impl Pipeline {
+    pub fn new(frames: Arc<Frames>, stats: LiveStats, quality: u8, epoch: Instant) -> Self {
+        let (jobs, rx) = mpsc::sync_channel::<Frame>(1);
+        let (tx, buffers) = mpsc::sync_channel(1);
+        let (w, h) = (stats.width, stats.height);
+        tx.send(Ok((vec![0; w * h * 4], stats.clone()))).unwrap();
+        std::thread::spawn(move || {
+            interactive();
+            let mut stats = stats;
+            let mut window = epoch;
+            let mut totals = [0.; 4];
+            let mut jpeg = Vec::with_capacity(256 * 1024);
+            for job in rx {
+                let start = Instant::now();
+                jpeg.clear();
+                if let Err(e) = jpeg_encoder::Encoder::new(&mut jpeg, quality).encode(
+                    &job.pixels,
+                    w as u16,
+                    h as u16,
+                    jpeg_encoder::ColorType::Rgba,
+                ) {
+                    let _ = tx.send(Err(format!("jpeg: {e}")));
+                    return;
+                }
+                let encode = start.elapsed();
+                stats.frames += 1;
+                *frames.latest.lock().unwrap() = (stats.frames, Arc::new(jpeg.clone()));
+                frames.cv.notify_all();
+                let now = Instant::now();
+                if let Some(cue) = job.cue {
+                    eprintln!(
+                        "{}",
+                        serde_json::json!({
+                            "frame":stats.frames, "t":(job.start-epoch).as_secs_f64(),
+                            "ms":(now-job.start).as_secs_f64()*1000., "late":now>job.deadline,
+                            "render_ms":job.render.as_secs_f64()*1000., "encode_ms":encode.as_secs_f64()*1000.,
+                            "jaw":cue.jaw,"aa":cue.weights[0],"oh":cue.weights[2]
+                        })
+                    );
+                }
+                totals[0] += 1.;
+                totals[1] += job.render.as_secs_f64();
+                totals[2] += encode.as_secs_f64();
+                totals[3] += jpeg.len() as f64;
+                let span = (now - window).as_secs_f64();
+                if span >= 1. {
+                    let [n, render, encode, bytes] = totals;
+                    stats.fps = (n / span) as f32;
+                    stats.render_ms = (render / n * 1000.) as f32;
+                    stats.encode_ms = (encode / n * 1000.) as f32;
+                    stats.jpeg_kb = (bytes / n / 1024.) as f32;
+                    stats.clients = frames.clients.load(Ordering::Relaxed);
+                    totals = [0.; 4];
+                    window = now;
+                }
+                if tx.send(Ok((job.pixels, stats.clone()))).is_err() {
+                    break;
+                }
+            }
+        });
+        Self { jobs, buffers }
+    }
+
+    pub fn submit(&self, frame: Frame) -> Result<(Vec<u8>, LiveStats), String> {
+        // The initial spare is ready immediately; thereafter this waits only
+        // if encoding the previous frame took longer than rendering this one.
+        let spare = self.buffers.recv().map_err(|_| "encoder stopped")??;
+        self.jobs.send(frame).map_err(|_| "encoder stopped")?;
+        Ok(spare)
+    }
+}
+
+pub(super) fn interactive() {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn pthread_set_qos_class_self_np(class: u32, priority: i32) -> i32;
+        }
+        // Darwin <sys/qos.h>: QOS_CLASS_USER_INTERACTIVE, no relative offset.
+        if unsafe { pthread_set_qos_class_self_np(0x21, 0) } != 0 {
+            eprintln!("interactive scheduling unavailable; keeping default priority");
+        }
+    }
+}
+
+pub(super) fn wait_until(deadline: Instant) {
+    #[cfg(target_os = "macos")]
+    {
+        #[repr(C)]
+        #[derive(Default)]
+        struct Timebase {
+            numer: u32,
+            denom: u32,
+        }
+        unsafe extern "C" {
+            fn mach_timebase_info(info: *mut Timebase) -> i32;
+            fn mach_absolute_time() -> u64;
+            fn mach_wait_until(deadline: u64) -> i32;
+        }
+        static BASE: std::sync::OnceLock<Timebase> = std::sync::OnceLock::new();
+        let base = BASE.get_or_init(|| {
+            let mut info = Timebase::default();
+            // The kernel writes two u32s into this local mach_timebase_info_data_t.
+            unsafe { mach_timebase_info(&mut info) };
+            info
+        });
+        if base.numer != 0 && base.denom != 0 {
+            // Instant has an opaque epoch. Convert only the remaining interval.
+            let ticks = unsafe { mach_absolute_time() };
+            let ns = deadline
+                .saturating_duration_since(Instant::now())
+                .as_nanos();
+            let delta = ns * base.denom as u128 / base.numer as u128;
+            if unsafe { mach_wait_until(ticks.saturating_add(delta as u64)) } == 0 {
+                return;
+            }
+        }
+    }
+    std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+}
