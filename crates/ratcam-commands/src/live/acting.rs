@@ -78,6 +78,7 @@ pub(super) struct Actor {
     last_caller: f32,
     pub(super) listening: bool,
     phrase_start: f32,
+    first_pause: Option<f32>,
     thought_due: f32,
     nod_at: f32,
     hold_at: Option<f32>,
@@ -105,6 +106,7 @@ impl Default for Actor {
             last_caller: -10.,
             listening: false,
             phrase_start: -10.,
+            first_pause: None,
             thought_due: f32::INFINITY,
             nod_at: -10.,
             hold_at: None,
@@ -156,6 +158,26 @@ impl Actor {
         self.ear_dip += (dip - self.ear_dip) * (1. - (-dt / 0.075).exp());
         if dip == 0. && self.ear_dip.abs() < 0.02 {
             self.ear_dip = 0.;
+        }
+    }
+
+    // Redirect the existing fixation, not the gesture or idle clocks.
+    // Eyes emerge from the gap blink looking aside, then lead the head
+    // back to camera. Let the first listening nod carry the downward look.
+    pub fn break_gaze(&self, motion: &mut Motion, rig: &mut RigParams, t: f32) {
+        let age = t - self.gap_blink;
+        if (0.0..0.42).contains(&age) && self.last_caller < self.gap_blink {
+            let aside = ease(age / 0.08) * (1. - ease((age - 0.18) / 0.11));
+            let replace = ease(age / 0.08) * (1. - ease((age - 0.30) / 0.12));
+            motion.focus = motion.focus * (1. - replace) + Vec3::new(2.35, 0.65, 0.) * aside;
+            motion.head = turn(4.5 * pulse(age - 0.08, 0.13, 0.33), 0., 0.) * motion.head;
+        }
+        if let Some(start) = self.first_pause {
+            let age = t - start;
+            let down = ease(age / 0.08) * (1. - ease((age - 0.19) / 0.14));
+            motion.focus.y -= 1.85 * down;
+            // The upper lid follows the downcast eye without closing it.
+            rig.lids = rig.lids.max(0.26 * down);
         }
     }
 
@@ -212,6 +234,7 @@ impl Actor {
             if quiet && t - self.last_sound > 0.9 {
                 self.thought_due = t + rng.range(1.65, 2.45) as f32;
             }
+            self.first_pause = None;
             self.last_sound = t;
         }
         let speaking = t - self.last_sound < 0.29;
@@ -231,6 +254,9 @@ impl Actor {
                 self.blink_on_pause = listening_blink;
             }
             if !self.listening {
+                if t - self.last_caller > 2.5 {
+                    self.first_pause = None;
+                }
                 self.phrase_start = t;
             }
             self.last_caller = t;
@@ -240,6 +266,7 @@ impl Actor {
         // without bobbing back to neutral between syllables.
         let phrase = self.last_caller - self.phrase_start;
         if !speaking && self.listening && !listening && (!quiet || phrase >= 0.22) {
+            self.first_pause.get_or_insert(t);
             if refocus && t - self.nod_at <= 1.7 {
                 // A second nearby pause gets a hold, not another identical nod.
                 self.hold_at = Some(t);
@@ -383,6 +410,47 @@ fn turn(yaw: f32, pitch: f32, roll: f32) -> Quat {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn eyes_lead_and_return_without_changing_the_nod_or_paws() {
+        let actor = Actor { gap_blink: 1., ..Actor::default() };
+        let sample = |t| {
+            let mut motion = Motion::default();
+            actor.break_gaze(&mut motion, &mut RigParams::default(), t);
+            motion
+        };
+        assert!(sample(1.06).focus.x > 1.);
+        assert_eq!(sample(1.06).head, Quat::IDENTITY);
+        assert_ne!(sample(1.20).head, Quat::IDENTITY);
+        assert_eq!(sample(1.30).focus, Vec3::ZERO);
+        assert_eq!(sample(1.44).head, Quat::IDENTITY);
+        let mut actor = Actor::default();
+        let mut rng = Rng(41);
+        let mut looks = Vec::new();
+        for frame in 0..130 {
+            let t = frame as f32 / 30.;
+            let caller = if (1..24).contains(&frame) || (44..74).contains(&frame) {
+                0.8
+            } else {
+                0.
+            };
+            let mut motion = actor.pose(
+                &mut RigParams::default(), &mut rng, t, 1. / 30., 0., true,
+                false, caller, 0., true, true, true,
+            );
+            let (head, focus) = (motion.head, motion.focus);
+            let mut rig = RigParams::default();
+            actor.break_gaze(&mut motion, &mut rig, t);
+            assert!(rig.lids <= 0.26);
+            assert_eq!(motion.head, head);
+            assert!(motion.arms.is_none());
+            if motion.focus.y < focus.y - 0.1 {
+                assert!(rig.lids > 0.);
+                looks.push(frame);
+            }
+        }
+        assert!(!looks.is_empty() && looks.iter().all(|f| (30..41).contains(f)));
+    }
+
     #[test]
     fn ears_trail_only_the_dip_and_settle_without_ringing() {
         let mut actor = Actor::default();

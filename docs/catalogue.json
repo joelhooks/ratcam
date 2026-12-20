@@ -3521,6 +3521,13 @@
               "null"
             ]
           },
+          "gaze_breaks": {
+            "description": "Look aside on a gap blink and down on the first caller pause.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "idle": {
             "description": "Idle life: random blinks, eye contact with the lens, look-aways, head sway.",
             "type": [
@@ -3733,6 +3740,11 @@
           "gap_blink": {
             "default": false,
             "description": "Blink during a confirmed break in speech rather than on the next accent.",
+            "type": "boolean"
+          },
+          "gaze_breaks": {
+            "default": false,
+            "description": "Look aside on a gap blink and down on the first caller pause.",
             "type": "boolean"
           },
           "idle": {
@@ -3954,6 +3966,11 @@
           "gap_blink": {
             "default": false,
             "description": "Blink during a confirmed break in speech rather than on the next accent.",
+            "type": "boolean"
+          },
+          "gaze_breaks": {
+            "default": false,
+            "description": "Look aside on a gap blink and down on the first caller pause.",
             "type": "boolean"
           },
           "idle": {

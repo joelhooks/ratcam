@@ -562,6 +562,8 @@ pub struct LiveSetParams {
     pub gap_blink: Option<bool>,
     /// Let the ears trail the dip of a spoken paw beat.
     pub ear_overlap: Option<bool>,
+    /// Look aside on a gap blink and down on the first caller pause.
+    pub gaze_breaks: Option<bool>,
     /// Compare the live acting layer with legacy idle on the same camera.
     pub acting: Option<bool>,
     /// Reduce idle drift and let the ears and wrists settle after the head and arms.
@@ -1002,6 +1004,7 @@ fn build() -> Vec<Command> {
             if let Some(x) = p.weight_shift { l.weight_shift = x }
             if let Some(x) = p.gap_blink { l.gap_blink = x }
             if let Some(x) = p.ear_overlap { l.ear_overlap = x }
+            if let Some(x) = p.gaze_breaks { l.gaze_breaks = x }
             if let Some(x) = p.idle { l.idle = x }
             if let Some(x) = p.acting { l.acting = x }
             if let Some(x) = p.quiet_holds { l.quiet_holds = x }

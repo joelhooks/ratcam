@@ -64,6 +64,9 @@ pub struct LiveCtl {
     /// Let the ears trail the dip of a spoken paw beat.
     #[serde(default)]
     pub ear_overlap: bool,
+    /// Look aside on a gap blink and down on the first caller pause.
+    #[serde(default)]
+    pub gaze_breaks: bool,
     #[serde(skip)]
     #[schemars(skip)]
     pub playback: Option<(Instant, f32)>,
@@ -102,6 +105,7 @@ impl Default for LiveCtl {
             weight_shift: false,
             gap_blink: false,
             ear_overlap: false,
+            gaze_breaks: false,
             playback: None,
             voice: 0.0,
             stats: LiveStats::default(),
@@ -274,6 +278,9 @@ impl Idle {
                 ctl.listening_blink,
             ));
             if let Some(motion) = &mut s.motion {
+                if quiet && ctl.look_aways && ctl.gaze_breaks {
+                    self.actor.break_gaze(motion, r, t as f32);
+                }
                 self.actor.shift_weight(motion, t as f32, dt as f32, ctl.weight_shift);
                 motion.arms = arms;
                 if s.gestures.at_rest() {
