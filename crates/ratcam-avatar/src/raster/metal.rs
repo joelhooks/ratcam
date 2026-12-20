@@ -225,6 +225,8 @@ impl Engine {
         let vp = cam.view_proj(size.x / size.y);
         let ortho = matches!(cam.proj, Projection::Ortho { .. });
         let photo = s.photo_frame.filter(|_| s.daylight && !ortho);
+        let room = photo.is_some() && scene.body.as_ref().is_some_and(|b| b.room_light);
+        let ledge = scene.body.as_ref().and_then(|b| b.ledge.as_ref()).filter(|_| room);
         let globals = [
             vp.x_axis,
             vp.y_axis,
@@ -233,16 +235,19 @@ impl Engine {
             cam.eye.extend(ortho as u8 as f32),
             (cam.eye - cam.target).normalize().extend(s.px_scale),
             size.extend(s.grid as u8 as f32).extend(s.shade as u8 as f32),
-            Vec3::from(s.bg_top).extend(if photo.is_some() { 2. } else { s.daylight as u8 as f32 }),
+            Vec3::from(s.bg_top).extend(if room { 3. } else if photo.is_some() { 2. } else { s.daylight as u8 as f32 }),
             Vec3::from(s.bg_bottom).extend(s.soft_window as u8 as f32),
             Vec3::from(s.wire_color).extend(s.wire),
             contact(scene, cam, size),
         ];
         let globals = globals.map(|v| v.to_array());
-        let mut uniforms = [[0.; 4]; 27];
+        let mut uniforms = [[0.; 4]; 29];
         uniforms[..11].copy_from_slice(&globals);
         if let Some(body) = &scene.body {
-            uniforms[11..].copy_from_slice(&body.groom);
+            uniforms[11..27].copy_from_slice(&body.groom);
+        }
+        if let Some(desk) = ledge {
+            uniforms[27..].copy_from_slice(&desk.pads.map(|p| p.extend(0.).to_array()));
         }
         let ub = self.device.create_buffer_init(&w::util::BufferInitDescriptor {
             label: None,
@@ -266,6 +271,14 @@ impl Engine {
             (buffer, body.vertices.len() as u32)
         });
         let mut verts = vertices(scene, cam, size, s.px_scale);
+        // Receiver is outside the scene/framing pass. Its rear edge intersects
+        // the sleeves, so use the same depth test as the opaque geometry.
+        if let Some(desk) = ledge {
+            for (x, z) in [(-180., 50.), (180., 50.), (180., 75.), (-180., 50.), (180., 75.), (-180., 75.)] {
+                let p = Vec3::new(x, 96.8, z) / desk.mm_per_unit - desk.origin;
+                verts.push([p.extend(1.).to_array(), [0., 1., 0., -19.], [x, z, 0., 1.]]);
+            }
+        }
         let opaque = verts.len() as u32;
         if s.daylight { whiskers(&mut verts, scene, cam, size); }
         let vb = self.device.create_buffer_init(&w::util::BufferInitDescriptor {

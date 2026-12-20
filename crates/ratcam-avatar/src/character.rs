@@ -93,6 +93,7 @@ fn whisker_lines(positions: &[Vec3], mut ids: &[u32], origin: Vec3) -> Option<Ve
 
 mod paws;
 mod fibre;
+mod room;
 pub use paws::PawWeight;
 
 pub const ARM_JOINTS: [&str; 6] = [
@@ -147,6 +148,7 @@ pub struct Character {
     colors: Vec<Vec<Vec4>>,
     fibre: Option<fibre::Layers>,
     finish: Option<fibre::Layers>,
+    room: Option<fibre::Layers>,
     vertex_count: usize,
     pub muzzle_ready: bool,
     paws: Option<paws::Rig>,
@@ -186,6 +188,7 @@ impl Character {
             .collect();
         let fibre = fibre::prepare(config.version, &rest.meshes, &colors);
         let finish = fibre.as_ref().and_then(|layers| fibre::finish(&rest.meshes, &colors, layers));
+        let room = fibre.as_ref().zip(finish.as_ref()).and_then(|(a,b)| room::prepare(&rest.meshes, &colors, a, b));
         let vertex_count = rest.meshes.iter().map(|m| m.indices.len()).sum();
         ensure!(vertex_count > 0, "no character triangles");
         eprintln!(
@@ -210,6 +213,7 @@ impl Character {
             colors,
             fibre,
             finish,
+            room,
             vertex_count,
         })
     }
@@ -261,7 +265,7 @@ impl Character {
         motion: Option<&Motion>,
         scene: &mut Scene,
     ) -> Sockets {
-        self.pose_lit(preset, p, mouth, lens, motion, false, false, scene)
+        self.pose_lit(preset, p, mouth, lens, motion, false, false, false, scene)
     }
 
     pub fn pose_lit(
@@ -273,6 +277,7 @@ impl Character {
         motion: Option<&Motion>,
         fibre_light: bool,
         soft_mouth: bool,
+        room_light: bool,
         scene: &mut Scene,
     ) -> Sockets {
         let name = match preset.unwrap_or("neutral") {
@@ -424,7 +429,15 @@ impl Character {
         surface.vertices.reserve(self.vertex_count);
         let layers = self.fibre.as_ref().filter(|_| fibre_light);
         let finish = self.finish.as_ref().filter(|_| fibre_light && soft_mouth);
+        let transport = self.room.as_ref().filter(|_| room_light && finish.is_some());
+        surface.room_light = transport.is_some();
+        #[cfg(target_os = "macos")]
+        if surface.room_light && name == "eye_contact" {
+            surface.ledge = motion.filter(|m| m.paws.is_some()).and_then(|m| self.paw_contacts_mm(m))
+                .map(|pads| crate::mesh::Ledge { pads, origin: self.origin, mm_per_unit: unit * 1000. });
+        }
         for (index, (mesh, colors)) in frame.meshes.iter().zip(&self.colors).enumerate() {
+            let baked = transport.and_then(|all| all[index].as_ref());
             let overlay = finish.and_then(|all| all[index].as_ref());
             let layer = overlay.or_else(|| layers.and_then(|all| all[index].as_ref()));
             if let Some(cutoff) = mesh
@@ -444,12 +457,13 @@ impl Character {
                         Some(row) => (row[i], row[i].w),
                         None => (mesh.colors[i] * mesh.material.factor, -2.),
                     };
+                    let sample = baked.map_or(tint.with_w(colors[i].w), |row| row[i]);
                     surface.vertices.push([
                         (mesh.positions[i] - self.origin)
-                            .extend(colors[i].w)
+                            .extend(sample.w)
                             .to_array(),
                         mesh.vertex_normals[i].extend(kind).to_array(),
-                        tint.with_w(mesh.uv[i].y).to_array(),
+                        sample.with_w(mesh.uv[i].y).to_array(),
                     ]);
                 }
                 continue;
@@ -524,8 +538,9 @@ impl Character {
                     Some(row) => (row[i], row[i].w),
                     None => (colors[i], kind),
                 };
+                let color = baked.map_or(color.with_w(colors[i].w), |row| row[i]);
                 surface.vertices.push([
-                    (mesh.positions[i] - self.origin).extend(colors[i].w).to_array(),
+                    (mesh.positions[i] - self.origin).extend(color.w).to_array(),
                     normals[i].extend(kind).to_array(),
                     // Finished skin sends matte strength in place of fixed roughness.
                     color.with_w(match mesh.finish {

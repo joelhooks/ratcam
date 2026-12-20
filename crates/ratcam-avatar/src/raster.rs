@@ -222,7 +222,8 @@ pub fn render(scene: &Scene, cam: &Camera, style: &Style, canvas: &mut Canvas) {
                 base *= Vec4::from(body.groom[8]).truncate();
             }
             let color = (base.powf(0.5) * light).to_array();
-            raster_tri(canvas, a, b, c, color, [tri[0][0][3],tri[1][0][3],tri[2][0][3]]);
+            let coverage = |w: f32| if w < 0. { (((-w - 1.) as u32) >> 16) as f32 / 255. } else { w };
+            raster_tri(canvas, a, b, c, color, std::array::from_fn(|i| coverage(tri[i][0][3])));
         }
     }
     for t in &scene.tris {

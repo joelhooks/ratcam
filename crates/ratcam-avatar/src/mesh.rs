@@ -45,10 +45,22 @@ pub struct Surface {
     /// Shared longitudinal texture on masked ribbons (kinds -2 and -7). The last
     /// colour channel on those vertices is V instead of roughness.
     pub groom: [[f32; 4]; 16],
+    /// Complete baked transport; optional receiver follows the posed paw pads.
+    pub(crate) room_light: bool,
+    #[cfg(target_os = "macos")]
+    pub(crate) ledge: Option<Ledge>,
     /// Posed tube centrelines and authored dark/light group for the program view.
     pub(crate) whiskers: Vec<(Vec<Vec3>, bool)>,
     #[cfg(target_os = "macos")]
     pub(crate) upload: std::sync::OnceLock<wgpu::Buffer>,
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Debug)]
+pub(crate) struct Ledge {
+    pub origin: Vec3,
+    pub mm_per_unit: f32,
+    pub pads: [Vec3; 2],
 }
 
 #[derive(Clone, Debug, Default)]

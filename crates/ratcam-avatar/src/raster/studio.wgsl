@@ -8,6 +8,7 @@ struct View {
     wire: vec4f,
     contact: vec4f,
     groom: array<vec4f, 16>,
+    pads: array<vec4f, 2>,
 }
 @group(0) @binding(0) var<uniform> view: View;
 
@@ -45,6 +46,7 @@ struct Surface {
     @location(4) @interpolate(linear) bary: vec3f,
     @location(5) coverage: f32,
     @location(6) @interpolate(perspective, centroid) mask: f32,
+    @location(7) @interpolate(perspective, centroid) transfer: vec2f,
 }
 
 @vertex fn vertex(@location(0) p: vec4f, @location(1) n: vec4f, @location(2) color: vec4f,
@@ -55,7 +57,12 @@ struct Surface {
     let clip = select(view.vp * vec4f(p.xyz,1), p, n.w > 0.0);
     let hidden = n.w == -5.0 || (n.w == -6.0 && view.top.w > 0.0);
     let kind = ceil(n.w);
-    return Surface(select(clip, vec4f(2,2,2,1), hidden), p.xyz, n.xyz, color, kind, bary, p.w, 2.0*(kind-n.w));
+    // Packed coverage, key visibility and diffuse return are exact in 24 bits.
+    let bits = u32(max(0.0,-p.w-1.0));
+    let transfer = vec2f(vec2u(bits >> 8u,bits) & vec2u(255u))/255.0;
+    let coverage = select(p.w, f32(bits >> 16u)/255.0, p.w < 0.0);
+    return Surface(select(clip, vec4f(2,2,2,1), hidden), p.xyz, n.xyz, color, kind, bary,
+        coverage, 2.0*(kind-n.w), select(vec2f(-1),transfer,p.w < 0.0));
 }
 
 // Out-of-focus room behind the subject. Analytic contours, not a captured
@@ -79,7 +86,11 @@ fn room(uv: vec2f) -> vec3f {
     c *= 1.0 - 0.24 * soft_box(uv,vec2f(0.89,0.38),vec2f(0.02,0.8),0.052);
     // Expose plaster separately from the window before compositing fur.
     let photo = view.top.w > 1.5;
-    if photo { c *= vec3f(0.61,0.62,0.61); }
+    if photo {
+        let plaster = vec3f(0.61,0.62,0.61);
+        let bounce = select(0.0,1.0-smoothstep(0.20,0.68,x),view.top.w > 2.5);
+        c *= mix(plaster,vec3f(1.0,0.985,0.95),bounce);
+    }
     c = mix(c,vec3f(1.0,1.0,1.0),smoothstep(0.91,0.95,x));
     c -= vec3f(0.13,0.11,0.08)*soft_box(uv,vec2f(0.976,0.45),vec2f(0.008,0.6),0.024);
     let sill = vec2f(x,y-0.55*x);
@@ -150,6 +161,26 @@ fn light(n: vec3f, v: vec3f, l: vec3f, base: vec3f, rough: f32) -> vec3f {
     return nl * (base * (1.0 - f) / 3.14159 + f * d * vis);
 }
 
+// Millimetres in the model plane. The occluder follows the posed heel,
+// not the projected hand centre. Raised hands cast a broader, fainter shadow.
+fn sill(p: vec2f) -> vec3f {
+    let window = smoothstep(-70.0,75.0,p.x);
+    var wood = mix(vec3f(0.56,0.48,0.40),vec3f(0.76,0.67,0.56),window);
+    wood *= 0.87+0.13*smoothstep(50.0,66.0,p.y);
+    for (var i=0; i<2; i++) {
+        let pad = view.pads[i].xyz;
+        let h = max(0.0,pad.y-96.8);
+        // Project a low pad occluder away from the window, with a tighter
+        // heel contact at zero clearance. The penumbra widens on release.
+        let delta = p-pad.xz;
+        let shadow = (delta+vec2f(0.94,-0.36)*(5.5+1.35*h))/(vec2f(12.0,8.0)+0.8*h);
+        let heel = delta/vec2f(8.5,5.8);
+        wood *= 1.0-0.56*exp(-dot(shadow,shadow)-0.21*h)
+                   -0.46*exp(-dot(heel,heel)-0.58*h);
+    }
+    return wood;
+}
+
 @fragment fn pixel(s: Surface) -> @location(0) vec4f {
     let edges = s.bary / max(fwidth(s.bary), vec3f(0.00001));
     // World-space direction of increasing texture V in the triangle plane.
@@ -158,10 +189,16 @@ fn light(n: vec3f, v: vec3f, l: vec3f, base: vec3f, rough: f32) -> vec3f {
     let strand = cross(cross(dx, dy), dy * dpdx(s.color.w) - dx * dpdy(s.color.w));
     if s.kind == 1.0 { return vec4f(backdrop(s.clip.xy), 1); }
     if s.kind == 2.0 { return vec4f(s.color.rgb, 1); }
+    if s.kind == -19.0 { return vec4f(sill(s.color.xy), 1); }
     let v = select(normalize(view.eye.xyz - s.world), view.direction.xyz, view.eye.w > 0.0);
     let n = normalize(select(-s.normal, s.normal, dot(v,s.normal) >= 0.0));
     let daylight = view.top.w > 0.0;
-    let window = normalize(vec3f(0.94,0.39,0.26));
+    let relit = view.top.w > 2.5 && s.transfer.x >= 0.0;
+    let window = select(normalize(vec3f(0.94,0.39,0.26)),normalize(vec3f(0.94,0.45,-0.36)),relit);
+    let warm = normalize(vec3f(-0.80,0.25,0.45));
+    let room = vec3f(1.0,0.90,0.80)*(0.055+s.transfer.y*(0.85+0.24*saturate(dot(n,warm))));
+    let broad = saturate((dot(n,window)+0.45)/1.45);
+    let direct = vec3f(1.0,0.98,0.95)*s.transfer.x*broad;
     if s.kind == -2.0 || s.kind == -7.0 {
         let t = clamp(s.color.w * 16.0 - 0.5, 0.0, 15.0);
         let band = mix(view.groom[u32(t)], view.groom[min(u32(t)+1u, 15u)], fract(t));
@@ -205,6 +242,10 @@ fn light(n: vec3f, v: vec3f, l: vec3f, base: vec3f, rough: f32) -> vec3f {
             let open = 1.0-smoothstep(0.02,0.63,root_cover);
             let sky_fill = vec3f(0.97,1.04,1.075) * (1.0 + open*(0.21+0.37*exposure));
             lit = cover * (diffuse * sky_fill + sheen * (0.32+0.68*depth-0.43*tip) * (exposure+0.35*rim));
+            if relit {
+                // The bake already contains occlusion. Do not multiply by cover again.
+                lit = fibre*(room+2.85*direct) + sheen*(0.32+0.68*depth-0.43*tip)*direct;
+            }
         }
         let rgb = pow(lit / (1.0 + 0.5 * lit), vec3f(1.0/2.2));
         let wire = 1.0 - smoothstep(0.25, 1.15 * view.direction.w, min(edges.x, min(edges.y, edges.z)));
@@ -281,6 +322,19 @@ fn light(n: vec3f, v: vec3f, l: vec3f, base: vec3f, rough: f32) -> vec3f {
             let reflected = light(n,v,normalize(vec3f(0.6,0.7,-0.8)),base,rough);
             lit = mix(0.41*base + 5.2*surface,diffuse,softness) + through
                 + reflected * (1.0-matte) * 1.3;
+        }
+    }
+    if relit {
+        let matte = select(0.72,s.color.w,s.kind <= -16.0);
+        let spec = light(n,v,window,base,mix(0.38,0.70,matte));
+        let bounce = select(room,room*0.82,s.kind == -16.0);
+        lit = base*(bounce+1.52*direct) + spec*(1.4-0.65*matte)*s.transfer.x;
+        if s.kind == -9.0 {
+            let edge = 1.0-saturate(dot(n,v));
+            lit += vec3f(0.94,0.39,0.24)*s.mask*s.transfer.x*
+                (0.16+0.78*saturate(-dot(n,window))+0.45*edge*edge);
+        } else if s.kind <= -10.0 {
+            lit += vec3f(0.24,0.095,0.074)*s.mask*s.transfer.x*saturate(-dot(n,window));
         }
     }
     if s.kind == -4.0 {

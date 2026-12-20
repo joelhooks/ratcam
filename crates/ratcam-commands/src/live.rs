@@ -95,7 +95,11 @@ pub struct LiveCtl {
     #[serde(default)]
     pub soft_mouth: bool,
     /// Daylight camera response in the Metal program feed.
+    #[serde(default)]
     pub photo_camera: bool,
+    /// Relight compatible materials from the room's window and indirect return.
+    #[serde(default)]
+    pub room_light: bool,
     #[serde(skip)]
     #[schemars(skip)]
     pub bands: Option<[f32; 6]>,
@@ -151,6 +155,7 @@ impl Default for LiveCtl {
             fibre_light: false,
             soft_mouth: false,
             photo_camera: false,
+            room_light: false,
             bands: None,
             shaped: None,
             playback: None,

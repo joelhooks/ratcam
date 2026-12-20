@@ -30,6 +30,7 @@ struct Part {
     color: Vec<Vec4>,
     detail: Option<Vec<Vec4>>,
     finish: Option<Vec<Vec4>>,
+    transfer: Option<Vec<u8>>,
     mesh_name: Option<String>,
     uv: Vec<Vec2>,
     material: Material,
@@ -73,6 +74,7 @@ pub struct Mesh<'a> {
     pub colors: &'a [Vec4],
     pub detail: Option<&'a [Vec4]>,
     pub finish: Option<&'a [Vec4]>,
+    pub transfer: Option<&'a [u8]>,
     pub mesh_name: Option<&'a str>,
     pub uv: &'a [Vec2],
     pub material: &'a Material,
@@ -218,7 +220,10 @@ impl Asset {
                 .weights()
                 .or_else(|| mesh.weights())
                 .unwrap_or_default();
-            for primitive in mesh.primitives() {
+            let transfers = extras.as_ref()
+                .and_then(|v| v.get("roomTransfer")?.as_array())
+                .filter(|rows| rows.len() == mesh.primitives().len());
+            for (slot, primitive) in mesh.primitives().enumerate() {
                 ensure!(
                     primitive.mode() == gltf::mesh::Mode::Triangles,
                     "expected TRIANGLES"
@@ -351,7 +356,23 @@ impl Asset {
                     reader.read_normals().map(|n| n.map(Vec3::from).collect::<Vec<_>>()).unwrap_or_default()
                 } else { Vec::new() };
                 ensure!(vertex_normals.is_empty() || vertex_normals.len() == len, "normal count mismatch");
+                let transfer = transfers.and_then(|rows| {
+                    let id = usize::try_from(rows.get(slot)?.as_u64()?).ok()?;
+                    let a = gltf.accessors().nth(id)?;
+                    let view = a.view()?;
+                    let expected = if mat.name() == Some("Groom") { len } else { len.checked_mul(3)? };
+                    if a.data_type() != gltf::accessor::DataType::U8
+                        || a.dimensions() != gltf::accessor::Dimensions::Scalar
+                        || a.normalized() || a.sparse().is_some() || a.count() != expected
+                        || view.stride().is_some() || view.target().is_some()
+                        || a.offset().checked_add(expected)? > view.length() {
+                        return None;
+                    }
+                    let start = view.offset().checked_add(a.offset())?;
+                    Some(blob.get(start..start.checked_add(expected)?)?.to_vec())
+                });
                 parts.push(Part {
+                    transfer,
                     node: index,
                     vertex_normals,
                     positions,
@@ -448,6 +469,7 @@ impl Asset {
                     colors: &part.color,
                     detail: part.detail.as_deref(),
                     finish: part.finish.as_deref(),
+                    transfer: part.transfer.as_deref(),
                     mesh_name: part.mesh_name.as_deref(),
                     uv: &part.uv,
                     material: &part.material,
