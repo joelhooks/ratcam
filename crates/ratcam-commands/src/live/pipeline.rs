@@ -101,38 +101,54 @@ pub(super) fn interactive() {
     }
 }
 
-pub(super) fn wait_until(deadline: Instant) {
+pub(super) struct Timer {
     #[cfg(target_os = "macos")]
-    {
-        #[repr(C)]
-        #[derive(Default)]
-        struct Timebase {
-            numer: u32,
-            denom: u32,
+    queue: Option<std::os::fd::OwnedFd>,
+}
+
+impl Timer {
+    pub fn new() -> Self {
+        #[cfg(target_os = "macos")]
+        let queue = {
+            use std::os::fd::FromRawFd;
+            // SAFETY: kqueue creates a fresh descriptor on success.
+            let fd = unsafe { libc::kqueue() };
+            (fd >= 0).then(|| unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) })
+        };
+        Self {
+            #[cfg(target_os = "macos")]
+            queue,
         }
-        unsafe extern "C" {
-            fn mach_timebase_info(info: *mut Timebase) -> i32;
-            fn mach_absolute_time() -> u64;
-            fn mach_wait_until(deadline: u64) -> i32;
-        }
-        static BASE: std::sync::OnceLock<Timebase> = std::sync::OnceLock::new();
-        let base = BASE.get_or_init(|| {
-            let mut info = Timebase::default();
-            // The kernel writes two u32s into this local mach_timebase_info_data_t.
-            unsafe { mach_timebase_info(&mut info) };
-            info
-        });
-        if base.numer != 0 && base.denom != 0 {
-            // Instant has an opaque epoch. Convert only the remaining interval.
-            let ticks = unsafe { mach_absolute_time() };
-            let ns = deadline
-                .saturating_duration_since(Instant::now())
-                .as_nanos();
-            let delta = ns * base.denom as u128 / base.numer as u128;
-            if unsafe { mach_wait_until(ticks.saturating_add(delta as u64)) } == 0 {
+    }
+
+    pub fn wait_until(&self, deadline: Instant) {
+        #[cfg(target_os = "macos")]
+        if let Some(queue) = &self.queue {
+            use std::os::fd::AsRawFd;
+            // Darwin can coalesce ordinary waits by over 100 ms in a
+            // background session. Restrict critical wakeups to camera ticks.
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return;
+            }
+            let arm = libc::kevent {
+                ident: 1,
+                filter: libc::EVFILT_TIMER,
+                flags: libc::EV_ADD | libc::EV_ONESHOT,
+                fflags: libc::NOTE_NSECONDS | libc::NOTE_CRITICAL,
+                data: remaining.as_nanos() as isize,
+                udata: std::ptr::null_mut(),
+            };
+            let mut event = arm;
+            // SAFETY: one valid change, one writable result, owned queue;
+            // the one-shot event stores no borrowed user data.
+            let count = unsafe {
+                libc::kevent(queue.as_raw_fd(), &arm, 1, &mut event, 1, std::ptr::null())
+            };
+            if count == 1 && event.flags & libc::EV_ERROR == 0 {
                 return;
             }
         }
+        std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
     }
-    std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
 }

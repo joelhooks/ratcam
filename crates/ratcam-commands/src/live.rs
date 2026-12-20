@@ -443,6 +443,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let mut idle = Idle::new(seed);
     let mut canvas = raster::Canvas::new(w, h);
     pipeline::interactive();
+    let timer = pipeline::Timer::new();
     let period = Duration::from_secs_f64(1.0 / fps);
     let trace = args.iter().any(|a| a == "--trace-frames");
     let t0 = Instant::now();
@@ -484,7 +485,7 @@ fn run(args: &[String]) -> Result<(), String> {
 
         let now = Instant::now();
         if next > now {
-            pipeline::wait_until(next);
+            timer.wait_until(next);
         } else if now - next > period * 3 {
             next = now; // fell behind: don't try to catch up in a burst
         }
