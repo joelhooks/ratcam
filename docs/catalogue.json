@@ -3483,6 +3483,13 @@
               "null"
             ]
           },
+          "listening_blink": {
+            "description": "Blink before the nod that follows a refocused caller phrase.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "look_aways": {
             "description": "Occasional glances away from the lens (needs idle).",
             "type": [
@@ -3641,6 +3648,10 @@
             "description": "Idle life on top of the rig: random blinks, eye contact with the lens (micro-saccades,\noccasional look-aways) and a slow head sway. Off: the rig's gaze and blink are used as is.",
             "type": "boolean"
           },
+          "listening_blink": {
+            "description": "Blink before acknowledging a resumed caller phrase.",
+            "type": "boolean"
+          },
           "look_aways": {
             "description": "Glance away from the lens now and then (needs `idle`).",
             "type": "boolean"
@@ -3683,7 +3694,8 @@
           "talking_gestures",
           "acting",
           "quiet_holds",
-          "refocus"
+          "refocus",
+          "listening_blink"
         ],
         "title": "LiveCtl",
         "type": "object"
@@ -3819,6 +3831,10 @@
             "description": "Idle life on top of the rig: random blinks, eye contact with the lens (micro-saccades,\noccasional look-aways) and a slow head sway. Off: the rig's gaze and blink are used as is.",
             "type": "boolean"
           },
+          "listening_blink": {
+            "description": "Blink before acknowledging a resumed caller phrase.",
+            "type": "boolean"
+          },
           "look_aways": {
             "description": "Glance away from the lens now and then (needs `idle`).",
             "type": "boolean"
@@ -3861,7 +3877,8 @@
           "talking_gestures",
           "acting",
           "quiet_holds",
-          "refocus"
+          "refocus",
+          "listening_blink"
         ],
         "title": "LiveCtl",
         "type": "object"

@@ -548,6 +548,8 @@ pub struct LiveSetParams {
     pub quiet_holds: Option<bool>,
     /// Relax one wrist and refocus when the caller resumes during a quiet hold.
     pub refocus: Option<bool>,
+    /// Blink before the nod that follows a refocused caller phrase.
+    pub listening_blink: Option<bool>,
     /// Accent stressed syllables with alternating paw beats.
     pub talking_gestures: Option<bool>,
     /// Idle life: random blinks, eye contact with the lens, look-aways, head sway.
@@ -973,6 +975,7 @@ fn build() -> Vec<Command> {
             if let Some(x) = p.acting { l.acting = x }
             if let Some(x) = p.quiet_holds { l.quiet_holds = x }
             if let Some(x) = p.refocus { l.refocus = x }
+            if let Some(x) = p.listening_blink { l.listening_blink = x }
             if let Some(x) = p.talking_gestures { l.talking_gestures = x }
             if let Some(x) = p.look_aways { l.look_aways = x }
             if let Some(x) = p.mouth_gain { l.mouth_gain = x.clamp(0.0, 4.0) }

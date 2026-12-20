@@ -58,6 +58,8 @@ pub struct LiveCtl {
     pub quiet_holds: bool,
     /// Relax one wrist and refocus on a returning caller during a hold.
     pub refocus: bool,
+    /// Blink before acknowledging a resumed caller phrase.
+    pub listening_blink: bool,
 }
 
 impl Default for LiveCtl {
@@ -75,7 +77,8 @@ impl Default for LiveCtl {
             talking_gestures: true,
             acting: true,
             quiet_holds: true,
-            refocus: false,
+            refocus: true,
+            listening_blink: false,
         }
     }
 }
@@ -207,6 +210,7 @@ impl Idle {
             s.motion = Some(self.actor.pose(
                 r, &mut self.rng, t as f32, dt as f32, self.mouth,
                 ctl.look_aways, s.model.wardrobe.is_worn("audio.headphones"), caller, nod, quiet, ctl.refocus && quiet,
+                ctl.listening_blink,
             ));
             if let Some(motion) = &mut s.motion {
                 motion.arms = arms;

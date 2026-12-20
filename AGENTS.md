@@ -85,7 +85,8 @@ ratcam run gesture.play --params '{"name":"wave"}'                   # wave or b
 ratcam run gesture.release                                          # ease back to rest
 ratcam run live.set --params '{"talking_gestures":false}'             # manual gestures only
 ratcam run live.set --params '{"quiet_holds":false}'                 # return to the original acting layer
-ratcam run live.set --params '{"refocus":true}'                      # shift attention when the caller resumes
+ratcam run live.set --params '{"refocus":false}'                     # disable the returning caller's attention shift
+ratcam run live.set --params '{"listening_blink":true}'              # blink before the post-refocus nod
 ratcam run live.set --params '{"acting":false}'                       # legacy idle for comparison
 ```
 

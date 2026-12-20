@@ -80,6 +80,7 @@ pub(super) struct Actor {
     nod_at: f32,
     hold_at: Option<f32>,
     resume_at: Option<f32>,
+    blink_on_pause: bool,
     attention: f32,
     ears: Spring,
     whiskers: Spring,
@@ -102,6 +103,7 @@ impl Default for Actor {
             nod_at: -10.,
             hold_at: None,
             resume_at: None,
+            blink_on_pause: false,
             attention: 0.,
             ears: Spring::default(),
             whiskers: Spring::default(),
@@ -142,6 +144,7 @@ impl Actor {
         beat: f32,
         quiet: bool,
         refocus: bool,
+        listening_blink: bool,
     ) -> Motion {
         if voice > 0.13 {
             if quiet && t - self.last_sound > 0.9 {
@@ -152,6 +155,9 @@ impl Actor {
         let speaking = t - self.last_sound < 0.29;
         let change = speaking != self.speaking;
         self.speaking = speaking;
+        if !refocus || !listening_blink || speaking {
+            self.blink_on_pause = false;
+        }
         if !refocus || speaking || self.hold_at.is_some_and(|start| t - start > 1.6) {
             self.hold_at = None;
             self.resume_at = None;
@@ -159,6 +165,8 @@ impl Actor {
         if caller > 0.14 && !speaking {
             if !self.listening && self.hold_at.is_some() && self.resume_at.is_none() {
                 self.resume_at = Some(t);
+                // The phrase can outlast the wrist and gaze animation.
+                self.blink_on_pause = listening_blink;
             }
             if !self.listening {
                 self.phrase_start = t;
@@ -176,7 +184,17 @@ impl Actor {
                 self.resume_at = None;
             } else if t - self.nod_at > 1.4 {
                 self.nod_at = t;
+                if self.blink_on_pause && t - self.blink > 0.85 {
+                    // Wait for the confirmed pause, then let the lids lead the
+                    // head by three frames. Never predict an end mid-word.
+                    self.blink = t;
+                    self.next_blink = t + rng.range(4.7, 7.1) as f32;
+                    self.nod_at += 0.10;
+                }
             }
+        }
+        if !listening {
+            self.blink_on_pause = false;
         }
         self.listening = listening;
         let attending = quiet && !speaking && t - self.last_caller < 1.15;
@@ -211,7 +229,12 @@ impl Actor {
                 quiet,
             );
         }
-        if t - self.blink > 1.45 && (change || leaving || returning || t >= self.next_blink) {
+        if t - self.blink > 1.45
+            && (change
+                || leaving
+                || returning
+                || (t >= self.next_blink && (!self.blink_on_pause || t - self.phrase_start > 2.5)))
+        {
             // Do not hide the saccade behind the lid.
             self.blink = t + if quiet && (leaving || returning) {
                 0.21
@@ -325,6 +348,7 @@ mod tests {
                 0.,
                 true,
                 false,
+                false,
             );
             if actor.nod_at != before {
                 starts.push(frame);
@@ -361,6 +385,7 @@ mod tests {
                 0.,
                 true,
                 true,
+                false,
             );
             if actor.nod_at != before {
                 nods.push(frame);
@@ -382,6 +407,55 @@ mod tests {
             }
         }
         assert_eq!(nods, [30, 123]);
+    }
+
+    #[test]
+    fn blink_only_leads_the_nod_after_refocus_even_when_the_phrase_outlasts_the_hold() {
+        for enabled in [false, true] {
+            let mut actor = Actor {
+                next_blink: 20.,
+                ..Default::default()
+            };
+            let mut rng = Rng(37);
+            let mut shut = Vec::new();
+            let mut nods = Vec::new();
+            for frame in 0..222 {
+                let t = frame as f32 / 30.;
+                let speaking = frame < 24
+                    || (44..67).contains(&frame)
+                    || (88..151).contains(&frame)
+                    || (178..208).contains(&frame);
+                let mut rig = RigParams::default();
+                let before = actor.nod_at;
+                actor.pose(
+                    &mut rig,
+                    &mut rng,
+                    t,
+                    1. / 30.,
+                    0.,
+                    true,
+                    false,
+                    if speaking { 0.8 } else { 0. },
+                    0.,
+                    true,
+                    true,
+                    enabled,
+                );
+                if actor.nod_at != before {
+                    nods.push((actor.nod_at * 30.).round() as i32);
+                }
+                if rig.lids > 0.9 {
+                    assert_eq!(actor.nod(t), 0.);
+                    shut.push(frame);
+                }
+            }
+            assert_eq!(nods, [30, if enabled { 160 } else { 157 }, 214]);
+            if enabled {
+                assert_eq!(shut, [159]);
+            } else {
+                assert!(shut.is_empty());
+            }
+        }
     }
 
     #[test]
