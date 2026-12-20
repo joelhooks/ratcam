@@ -93,6 +93,34 @@ pub const ARM_JOINTS: [&str; 6] = [
     "upperarm_l", "forearm_l", "paw_l", "upperarm_r", "forearm_r", "paw_r",
 ];
 
+/// Additive soft-tissue offsets, independent of the jaw/viseme budget.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize)]
+pub struct Muzzle {
+    pub pad_push: f32,
+    pub nose_bob: f32,
+    pub upper_lip_lift: f32,
+    pub chin_drop: f32,
+    pub extra_fan: f32,
+}
+
+impl Muzzle {
+    fn shapes(self) -> [(&'static str, f32); 4] {
+        [
+            ("pad_push", self.pad_push),
+            ("nose_bob", self.nose_bob),
+            ("upper_lip_lift", self.upper_lip_lift),
+            ("chin_drop", self.chin_drop),
+        ]
+    }
+
+    pub fn whiskers(self, p: &Pose, cue: crate::speech::Mouth) -> [f32; 2] {
+        [
+            (p.whisker_fan + 0.25 * cue.jaw + self.extra_fan).clamp(0., 1.),
+            (p.whisker_sweep + 0.22 * cue.jaw).clamp(0., 1.),
+        ]
+    }
+}
+
 /// Frame-local offsets on the live eye-contact sculpt. Rotations follow
 /// the authored bone transforms; gaze offsets move the fixation target.
 #[derive(Clone, Copy, Debug, Default)]
@@ -102,6 +130,7 @@ pub struct Motion {
     pub ears: [Quat; 2],
     pub focus: Vec3,
     pub arms: Option<[Quat; 6]>,
+    pub muzzle: Muzzle,
 }
 
 pub struct Character {
@@ -110,6 +139,7 @@ pub struct Character {
     origin: Vec3,
     colors: Vec<Vec<Vec4>>,
     vertex_count: usize,
+    pub muzzle_ready: bool,
 }
 
 impl Character {
@@ -150,7 +180,10 @@ impl Character {
             vertex_count / 3,
             Socket::ALL.len()
         );
+        let muzzle_ready = config.version == 4 && Muzzle::default()
+            .shapes().iter().all(|(name, _)| asset.has_morph(name));
         Ok(Self {
+            muzzle_ready,
             asset,
             config,
             origin,
@@ -227,13 +260,22 @@ impl Character {
         }
         pose.weights.insert(name.clone(), 1.);
         let speech = self.speech_weights(p, mouth);
+        // A partial pack must not fan whiskers independently of the pads.
+        let muzzle = motion.filter(|_| self.muzzle_ready && name == "eye_contact")
+            .map_or_else(Muzzle::default, |m| m.muzzle);
+        for (key, weight) in muzzle.shapes() {
+            if weight > 0. {
+                pose.weights.insert(key.into(), weight.clamp(0., 1.));
+            }
+        }
+        let [fan, sweep] = muzzle.whiskers(p, mouth);
         for (key, weight) in [
             ("blink", p.lid_close),
             ("jaw_open", speech.jaw),
             ("ear_back", p.ear_flatten),
             ("ear_perk", p.ear_rotate / 35.),
-            ("whisker_sweep", p.whisker_sweep + 0.22 * mouth.jaw),
-            ("whisker_fan", p.whisker_fan + 0.25 * mouth.jaw),
+            ("whisker_sweep", sweep),
+            ("whisker_fan", fan),
         ] {
             pose.weights.insert(key.to_owned(), weight.clamp(0., 1.));
         }

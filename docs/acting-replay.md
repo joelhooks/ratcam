@@ -17,6 +17,8 @@ For sound-driven lips, set `voice_src` to `play` and compare `sound_shapes` off/
 
 Use the trailing 30 ms of mono PCM normalized to ±1. Sum Hann-windowed real FFT power in five half-open bands bounded by 80, 390, 950, 1450, 3200 and 7600 Hz. Divide by their combined power (floor 1e-6). The sixth number is the last third's mean square relative to the first third in dB (add 1e-10 to both before dividing). These are acoustic hints, not phoneme labels. With bands present, `mouth.jsonl` records the rendered jaw and weights in AA, EE, OH, M, TH, B order. The ordinary trace still reports the shared loudness envelope.
 
+`muzzle_follow` adds overlapping nose, pad, upper-lip, chin and whisker motion during active playback on the v4 eye-contact shot. It requires idle and acting enabled. The renderer applies the extra motion only if all four morphs (`pad_push`, `nose_bob`, `upper_lip_lift`, `chin_drop`) exist. With the flag on, `muzzle.jsonl` records the requested offsets, total proposed `whisker_fan` and `whisker_sweep`, and `muzzle_ready` per frame. When `muzzle_ready` is false these are preview values only: even the extra fan is suppressed.
+
 The output is concatenated JPEGs (`frames.mjpg`) and one status row per frame (`trace.jsonl`). For example, mux a matching audio track with:
 
 ```sh

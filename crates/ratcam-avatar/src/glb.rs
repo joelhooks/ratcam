@@ -114,6 +114,10 @@ impl Mesh<'_> {
 }
 
 impl Asset {
+    pub(crate) fn has_morph(&self, name: &str) -> bool {
+        self.parts.iter().any(|part| part.morphs.iter().any(|(key, _, _)| key == name))
+    }
+
     /// Load a character directory. The model is a sibling of its manifest.
     pub fn load(dir: &Path) -> Result<Self> {
         #[derive(serde::Deserialize)]

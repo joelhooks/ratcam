@@ -376,6 +376,7 @@ impl Actor {
         rig.whisker_sweep += (0.05 + 0.045 * whisk.abs() + 0.07 * flick).min(0.26);
         Motion {
             arms: None,
+            muzzle: Default::default(),
             spine: Mat4::from_translation(Vec3::Y * (0.00055 * breath))
                 * Mat4::from_quat(turn(1.3 * body, -0.53 * breath, drift * 0.52 * shift)),
             head: turn(yaw, -pitch, roll),

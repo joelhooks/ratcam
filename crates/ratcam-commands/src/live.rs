@@ -76,6 +76,9 @@ pub struct LiveCtl {
     /// Reflect one soft window in wet eyes on the Metal renderer.
     #[serde(default)]
     pub soft_window: bool,
+    /// Follow live playback with the v4 muzzle shapes and whisker fan.
+    #[serde(default)]
+    pub muzzle_follow: bool,
     #[serde(skip)]
     #[schemars(skip)]
     pub bands: Option<[f32; 6]>,
@@ -124,6 +127,7 @@ impl Default for LiveCtl {
             sound_shapes: false,
             close_frame: false,
             soft_window: false,
+            muzzle_follow: false,
             bands: None,
             shaped: None,
             playback: None,
@@ -203,12 +207,14 @@ impl Rng {
 }
 
 mod acting;
+mod muzzle;
 pub(crate) mod spectrum;
 pub(crate) mod gestures;
 
 struct Idle {
     actor: acting::Actor,
     spectrum: spectrum::Driver,
+    muzzle: muzzle::Driver,
     rng: Rng,
     next_blink: f64,
     blink_at: f64,
@@ -227,6 +233,7 @@ impl Idle {
         Idle {
             actor: Default::default(),
             spectrum: Default::default(),
+            muzzle: Default::default(),
             rng: Rng(seed | 1),
             next_blink: 1.0,
             blink_at: -10.0,
@@ -286,6 +293,9 @@ impl Idle {
         let bands = ctl.bands.filter(|_| ctl.sound_shapes && source == VoiceSource::Play);
         s.live.shaped = self.spectrum.cue(t, dt, input, mouth, bands);
 
+        let follow = ctl.muzzle_follow && ctl.idle && ctl.acting && source == VoiceSource::Play
+            && s.avatar.is_some() && s.model.preset.as_deref() == Some("eye-contact");
+        if !follow { self.muzzle = Default::default(); }
         s.motion = None;
         let caller = ctl.caller.filter(|(at,_)|now.duration_since(*at)<Duration::from_millis(400)).map_or(0.,|(_,level)|level);
         let level = if ctl.idle && ctl.talking_gestures { self.mouth } else { 0. };
@@ -311,6 +321,10 @@ impl Idle {
                 if s.gestures.at_rest() {
                     self.actor.relax_wrist(motion, t as f32);
                 }
+            }
+            if follow {
+                let muscles = self.muzzle.step(s.mouth_weights(), dt as f32);
+                if let Some(motion) = &mut s.motion { motion.muzzle = muscles; }
             }
             return;
         }

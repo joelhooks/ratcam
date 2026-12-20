@@ -3577,6 +3577,13 @@
               "null"
             ]
           },
+          "muzzle_follow": {
+            "description": "Follow live playback with the v4 muzzle shapes and whisker fan.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "quiet_holds": {
             "description": "Reduce idle drift and let the ears and wrists settle after the head and arms.",
             "type": [
@@ -3802,6 +3809,11 @@
             "description": "Voice level to jaw gain (1 = level 1.0 opens the jaw fully).",
             "format": "float",
             "type": "number"
+          },
+          "muzzle_follow": {
+            "default": false,
+            "description": "Follow live playback with the v4 muzzle shapes and whisker fan.",
+            "type": "boolean"
           },
           "quiet_holds": {
             "description": "Reduce drift and delay secondary motion on the live acting layer.",
@@ -4043,6 +4055,11 @@
             "description": "Voice level to jaw gain (1 = level 1.0 opens the jaw fully).",
             "format": "float",
             "type": "number"
+          },
+          "muzzle_follow": {
+            "default": false,
+            "description": "Follow live playback with the v4 muzzle shapes and whisker fan.",
+            "type": "boolean"
           },
           "quiet_holds": {
             "description": "Reduce drift and delay secondary motion on the live acting layer.",
