@@ -206,21 +206,21 @@ fn light(n: vec3f, v: vec3f, l: vec3f, base: vec3f, rough: f32) -> vec3f {
         let pane = ray.xy - vec2f(0.42,0.43);
         let sky = smoothstep(-0.07,0.74,ray.y);
         let iris = base * (0.67 + 1.35*saturate(-n.y));
+        let fresnel = 0.04 + 0.96 * pow(1.0-saturate(dot(n,v)),5.0);
+        let bounce = vec3f(0.60,0.72,0.88) * (0.009*sky + fresnel*(0.032+0.10*sky));
         if view.bottom.w > 0.0 {
-            // One window with a diffuse skirt, not a second light source.
-            let glass = soft_box(pane, vec2f(0), vec2f(0.15,0.18), 0.145);
-            let spill = exp(-8.0 * dot(pane,pane));
-            let glint = (0.76*glass + 0.045*spill) * smoothstep(0.0,0.35,ray.z);
-            let room = mix(vec3f(0.82,0.70,0.58), vec3f(0.63,0.76,0.88), sky);
-            let limbus = 0.85 + 0.15*smoothstep(0.30,0.65,saturate(dot(n,v)));
-            lit = (iris + room*(0.002 + 0.009*sky))*limbus
-                + vec3f(0.98,0.92,0.81)*glint;
+            // Round the pane before feathering it. With no dark bars to average
+            // into the highlight, use a lower gain to keep the same call-size peak.
+            let radius = 0.16;
+            let q = abs(pane) - (vec2f(0.19,0.22) - vec2f(radius));
+            let distance = length(max(q,vec2f(0))) + min(max(q.x,q.y),0.0) - radius;
+            let glass = (1.0 - smoothstep(-0.13,0.13,distance))
+                        * smoothstep(-0.18,0.23,ray.z);
+            lit = iris + bounce + vec3f(1.0,0.98,0.91) * glass * 1.32;
         } else {
             let glass = soft_box(pane,vec2f(0),vec2f(0.245,0.285),0.115)
                         * smoothstep(-0.18,0.23,ray.z);
             let bars = 0.12 + 0.88*smoothstep(0.0,0.08,min(abs(pane.x),abs(pane.y+0.08)));
-            let fresnel = 0.04 + 0.96 * pow(1.0-saturate(dot(n,v)),5.0);
-            let bounce = vec3f(0.60,0.72,0.88) * (0.009*sky + fresnel*(0.032+0.10*sky));
             let softbox = exp(-46.0 * dot(ray.xy+vec2f(0.52,-0.19),ray.xy+vec2f(0.52,-0.19))) * saturate(ray.z);
             lit = iris + bounce + 0.17*softbox + vec3f(1.0,0.98,0.91) * glass * bars * 1.60;
         }
