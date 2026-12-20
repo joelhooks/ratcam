@@ -11,6 +11,31 @@ struct View {
 }
 @group(0) @binding(0) var<uniform> view: View;
 
+struct Strand {
+    @builtin(position) clip: vec4f,
+    @location(0) @interpolate(linear) data: vec4f,
+}
+
+@vertex fn strand_vertex(@location(0) clip: vec4f, @location(1) data: vec4f) -> Strand {
+    return Strand(clip, data);
+}
+
+@fragment fn strand_pixel(s: Strand) -> @location(0) vec4f {
+    let d = abs(s.data.x);
+    let t = s.data.y;
+    let radius = (0.35 - 0.19*t) * s.data.z;
+    let core = saturate(radius + 0.5 - d) - saturate(0.5 - radius - d);
+    let outer = saturate(radius + 0.70 - d) - saturate(0.30 - radius - d);
+    let edge = 0.34 * (outer - core);
+    let alpha = core + edge;
+    let glint = exp(-36.0*(t-0.36)*(t-0.36));
+    let pale = mix(vec3f(0.94,0.88,0.79), vec3f(0.66,0.59,0.53), smoothstep(0.30,0.74,t));
+    let hair = mix(pale, vec3f(0.31,0.23,0.18), s.data.w) + 0.08*glint;
+    let color = (hair * core + vec3f(0.12,0.08,0.06) * edge) / max(alpha, 1e-5);
+    let fade = (0.46 + 0.54*smoothstep(0.0,0.23,t)) * (1.0 - smoothstep(0.75,1.0,t));
+    return vec4f(color, alpha * fade * mix(0.98,0.76,s.data.w));
+}
+
 struct Surface {
     @builtin(position) clip: vec4f,
     @location(0) world: vec3f,
@@ -27,7 +52,8 @@ struct Surface {
     bary[i % 3u] = 1.0;
     // Clip baked glint triangles out of this path; CPU still draws them.
     let clip = select(view.vp * vec4f(p.xyz,1), p, n.w > 0.0);
-    return Surface(select(clip, vec4f(2,2,2,1), n.w == -5.0), p.xyz, n.xyz, color, n.w, bary, p.w);
+    let hidden = n.w == -5.0 || (n.w == -6.0 && view.top.w > 0.0);
+    return Surface(select(clip, vec4f(2,2,2,1), hidden), p.xyz, n.xyz, color, n.w, bary, p.w);
 }
 
 // Out-of-focus room behind the subject. Analytic contours, not a captured

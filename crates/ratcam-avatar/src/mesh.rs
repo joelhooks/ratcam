@@ -35,6 +35,8 @@ pub struct Surface {
     /// Shared longitudinal texture on masked ribbons (kind -2). The last
     /// colour channel on those vertices is V instead of roughness.
     pub groom: [[f32; 4]; 16],
+    /// Posed tube centrelines and authored dark/light group for the program view.
+    pub(crate) whiskers: Vec<(Vec<Vec3>, bool)>,
     #[cfg(target_os = "macos")]
     pub(crate) upload: std::sync::OnceLock<wgpu::Buffer>,
 }

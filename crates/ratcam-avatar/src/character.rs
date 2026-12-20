@@ -45,6 +45,50 @@ fn contact(center: Vec3, forward: Vec3, lens: Vec3, blink: f32) -> Mat4 {
     Mat4::from_translation(center - inset) * Mat4::from_quat(turn) * Mat4::from_translation(-center)
 }
 
+// Each tube has indexed quads between four-vertex rings, then two caps.
+// Accept only that topology. Unknown exports keep their original triangles.
+fn whisker_lines(positions: &[Vec3], mut ids: &[u32], origin: Vec3) -> Option<Vec<Vec<Vec3>>> {
+    let mut lines = Vec::new();
+    let mut i = 0u32;
+    while !ids.is_empty() {
+        let root = i;
+        while ids.starts_with(&[i + 3, i, i + 4]) {
+            for j in [3, 0, 1, 2] {
+                let a = i + j;
+                let b = i + (j + 1) % 4;
+                ids = ids.strip_prefix(&[a, b, b + 4, a, b + 4, a + 4])?;
+            }
+            i += 4;
+        }
+        if i == root {
+            return None;
+        }
+        ids = ids.strip_prefix(&[
+            root + 3,
+            root + 2,
+            root + 1,
+            root + 3,
+            root + 1,
+            root,
+            i,
+            i + 1,
+            i + 2,
+            i,
+            i + 2,
+            i + 3,
+        ])?;
+        i += 4;
+        let rings = positions.get(root as usize..i as usize)?;
+        lines.push(
+            rings
+                .chunks_exact(4)
+                .map(|r| r.iter().copied().sum::<Vec3>() * 0.25 - origin)
+                .collect(),
+        );
+    }
+    (i as usize == positions.len() && !lines.is_empty()).then_some(lines)
+}
+
 pub struct Character {
     asset: glb::Asset,
     config: Config,
@@ -290,6 +334,16 @@ impl Character {
             // Opt into wet shading only for rigs with both corneal domes.
             let wet = eyes.iter().all(Option::is_some);
             let kind = match mesh.material.name.as_deref() {
+                Some(group @ ("Vibrissa" | "Dark hair")) => {
+                    if let Some(lines) = whisker_lines(&mesh.positions, mesh.indices, self.origin) {
+                        surface
+                            .whiskers
+                            .extend(lines.into_iter().map(|line| (line, group == "Dark hair")));
+                        -6.
+                    } else {
+                        -1.
+                    }
+                }
                 Some("Pinna") => -3.,
                 Some("Cornea" | "Iris" | "Pupil") if wet => -4.,
                 Some("Glint") if wet => -5., // baked dots remain for CPU fallback
@@ -344,6 +398,21 @@ impl Character {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whisker_rings_follow_the_pose_and_reject_broken_tubes() {
+        let mut points = vec![Vec3::X; 4];
+        points.extend([Vec3::Y; 4]);
+        let mut ids = vec![
+            3, 0, 4, 3, 4, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 2, 1, 3, 1,
+            0, 4, 5, 6, 4, 6, 7,
+        ];
+        let lines = whisker_lines(&points, &ids, Vec3::X).unwrap();
+        assert_eq!(lines, vec![vec![Vec3::ZERO, Vec3::Y - Vec3::X]]);
+        assert!(whisker_lines(&points[..7], &ids, Vec3::ZERO).is_none());
+        ids[14] = 7;
+        assert!(whisker_lines(&points, &ids, Vec3::ZERO).is_none());
+    }
 
     #[test]
     fn contact_converges_below_the_lens_and_releases_for_a_blink() {

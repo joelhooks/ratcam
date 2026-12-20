@@ -1,4 +1,4 @@
-//! One pipeline shared across concurrent camera jobs. Resolve each view to packed RGBA
+//! One engine shared across concurrent camera jobs. Resolve each view to packed RGBA
 //! for both Rune Pixels and the PNG exporter.
 use super::{Camera, Canvas, Projection, Scene, Style, Vec3, Vec4};
 use crate::mesh::{TAG_RAT, Tri};
@@ -127,10 +127,43 @@ fn contact(scene: &Scene, cam: &Camera, size: Vec2) -> Vec4 {
         .extend((cam.eye - cam.target).normalize().y.abs().max(0.12))
 }
 
+// Expand each connected strip once per camera. Adjacent segments share
+// both endpoints of the join; coverage is a continuous pixel distance.
+fn whiskers(out: &mut Vec<Vertex>, scene: &Scene, cam: &Camera, size: Vec2) {
+    let Some(body) = &scene.body else { return };
+    let vp = cam.view_proj(size.x / size.y);
+    let scale = (size.y / 288.).max(0.7);
+    let extent = 0.55 * scale + 1.05;
+    for (line, dark) in &body.whiskers {
+        let projected: Vec<_> = line.iter().map(|p| vp * p.extend(1.)).collect();
+        if projected.iter().any(|p| p.w <= 1e-4) { continue; }
+        let last = projected.len() - 1;
+        let screen = |p: Vec4| xy(p) / p.w * size;
+        let pair = |i: usize| {
+            let p = projected[i];
+            let dir = screen(projected[(i+1).min(last)]) - screen(projected[i.saturating_sub(1)]);
+            let normal = dir.normalize_or_zero().perp();
+            let along = i as f32 / last as f32;
+            [-extent, extent].map(|offset| {
+                let delta = normal * offset * 2. * p.w / size;
+                let clip = p + Vec4::new(delta.x, delta.y, 0., 0.);
+                [clip.to_array(), [offset, along, scale, *dark as u8 as f32], [0.;4]]
+            })
+        };
+        let mut prev = pair(0);
+        for i in 1..=last {
+            let next = pair(i);
+            out.extend([prev[0],prev[1],next[0],next[0],prev[1],next[1]]);
+            prev = next;
+        }
+    }
+}
+
 struct Engine {
     device: w::Device,
     queue: w::Queue,
     pipeline: w::RenderPipeline,
+    whisker_pipeline: w::RenderPipeline,
 }
 impl Engine {
     fn new() -> anyhow::Result<Self> {
@@ -141,12 +174,12 @@ impl Engine {
         let adapter = block_on(instance.request_adapter(&Default::default()))?;
         let (device, queue) = block_on(adapter.request_device(&Default::default()))?;
         let module = device.create_shader_module(w::include_wgsl!("studio.wgsl"));
-        let pipeline = device.create_render_pipeline(&w::RenderPipelineDescriptor {
-            label: Some("Studio"),
+        let make_pipeline = |hair: bool| device.create_render_pipeline(&w::RenderPipelineDescriptor {
+            label: Some(if hair { "Whisker coverage" } else { "Studio" }),
             layout: None,
             vertex: w::VertexState {
                 module: &module,
-                entry_point: Some("vertex"),
+                entry_point: Some(if hair { "strand_vertex" } else { "vertex" }),
                 compilation_options: Default::default(),
                 buffers: &[Some(w::VertexBufferLayout {
                     array_stride: size_of::<Vertex>() as u64,
@@ -157,27 +190,33 @@ impl Engine {
             primitive: Default::default(),
             depth_stencil: Some(w::DepthStencilState {
                 format: DEPTH,
-                depth_write_enabled: Some(true),
+                depth_write_enabled: Some(!hair),
                 depth_compare: Some(w::CompareFunction::LessEqual),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
             multisample: w::MultisampleState {
                 count: SAMPLES,
-                alpha_to_coverage_enabled: true,
+                alpha_to_coverage_enabled: !hair,
                 ..Default::default()
             },
             fragment: Some(w::FragmentState {
                 module: &module,
-                entry_point: Some("pixel"),
+                entry_point: Some(if hair { "strand_pixel" } else { "pixel" }),
                 compilation_options: Default::default(),
-                targets: &[Some(COLOR.into())],
+                targets: &[Some(w::ColorTargetState {
+                    format: COLOR,
+                    blend: hair.then_some(w::BlendState::ALPHA_BLENDING),
+                    write_mask: w::ColorWrites::ALL,
+                })],
             }),
             multiview_mask: None,
             cache: None,
         });
+        let pipeline = make_pipeline(false);
+        let whisker_pipeline = make_pipeline(true);
         eprintln!("ratcam viewport: wgpu Metal, {}", adapter.get_info().name);
-        Ok(Self { device, queue, pipeline })
+        Ok(Self { device, queue, pipeline, whisker_pipeline })
     }
     fn render(&self, scene: &Scene, cam: &Camera, s: &Style, cv: &mut Canvas) -> anyhow::Result<()> {
         let size = Vec2::new(cv.w as f32, cv.h as f32);
@@ -223,7 +262,9 @@ impl Engine {
             }));
             (buffer, body.vertices.len() as u32)
         });
-        let verts = vertices(scene, cam, size, s.px_scale);
+        let mut verts = vertices(scene, cam, size, s.px_scale);
+        let opaque = verts.len() as u32;
+        if s.daylight { whiskers(&mut verts, scene, cam, size); }
         let vb = self.device.create_buffer_init(&w::util::BufferInitDescriptor {
             label: None,
             contents: bytemuck::cast_slice(&verts),
@@ -284,10 +325,15 @@ impl Engine {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &group, &[]);
             pass.set_vertex_buffer(0, vb.slice(..));
-            pass.draw(0..verts.len() as u32, 0..1);
+            pass.draw(0..opaque, 0..1);
             if let Some((buffer, count)) = body {
                 pass.set_vertex_buffer(0, buffer.slice(..));
                 pass.draw(0..count, 0..1);
+            }
+            if opaque < verts.len() as u32 {
+                pass.set_pipeline(&self.whisker_pipeline);
+                pass.set_vertex_buffer(0, vb.slice(..));
+                pass.draw(opaque..verts.len() as u32, 0..1);
             }
         }
         enc.copy_texture_to_buffer(
@@ -322,6 +368,32 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::mesh::Seg;
+
+    #[test]
+    fn subpixel_whisker_crosses_every_column_and_fades_at_the_tip() {
+        let gpu = Engine::new().expect("Metal adapter");
+        let mut cv = Canvas::new(129, 129);
+        let mut scene = Scene::default();
+        let cam = Camera::ortho(Vec3::Z, Vec3::Y, Vec3::ZERO, 1.);
+        let style = Style { daylight: true, ..Default::default() };
+        gpu.render(&scene, &cam, &style, &mut cv).unwrap();
+        let before = cv.rgba.clone();
+        let mut body = crate::mesh::Surface::default();
+        body.vertices = vec![[[0.; 4]; 3]; 3];
+        // Cross blank plaster above the dark plant, centred in row 24.
+        let p = Vec3::Y * (80. / 129.);
+        body.whiskers.push((vec![p - Vec3::X, p, p + Vec3::X], true));
+        scene.body = Some(body.into());
+        gpu.render(&scene, &cam, &style, &mut cv).unwrap();
+        let contrast = |x: usize| {
+            let i = (24 * 129 + x) * 4;
+            before[i].saturating_sub(cv.rgba[i])
+        };
+        for x in 8..110 {
+            assert!(contrast(x) > 5, "gap at {x}: {}", contrast(x));
+        }
+        assert!(contrast(120) < contrast(64));
+    }
 
     #[test]
     fn window_lights_only_the_daylight_view() {
