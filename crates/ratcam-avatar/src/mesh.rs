@@ -37,11 +37,12 @@ pub const TAG_RAT: u16 = 0;
 pub const TAG_FIT: u16 = 1;
 
 /// One immutable deformed body, shared by all cameras for this tick.
-/// Position/coverage, normal/kind, linear base color/roughness.
+/// Position/coverage, normal/kind, linear base color/roughness. On the
+/// optional fibre path the kind's fractional part carries the material mask.
 #[derive(Debug, Default)]
 pub struct Surface {
     pub vertices: Vec<[[f32; 4]; 3]>,
-    /// Shared longitudinal texture on masked ribbons (kind -2). The last
+    /// Shared longitudinal texture on masked ribbons (kinds -2 and -7). The last
     /// colour channel on those vertices is V instead of roughness.
     pub groom: [[f32; 4]; 16],
     /// Posed tube centrelines and authored dark/light group for the program view.

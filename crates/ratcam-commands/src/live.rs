@@ -88,6 +88,9 @@ pub struct LiveCtl {
     /// Carry both wrists through the return and spread the pads under load.
     #[serde(default)]
     pub paw_cushion: bool,
+    /// Use the complete coat and skin material set when available.
+    #[serde(default)]
+    pub fibre_light: bool,
     #[serde(skip)]
     #[schemars(skip)]
     pub bands: Option<[f32; 6]>,
@@ -140,6 +143,7 @@ impl Default for LiveCtl {
             ease_nose: false,
             paw_weight: false,
             paw_cushion: false,
+            fibre_light: false,
             bands: None,
             shaped: None,
             playback: None,

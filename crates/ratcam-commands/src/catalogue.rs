@@ -580,6 +580,8 @@ pub struct LiveSetParams {
     pub paw_weight: Option<bool>,
     /// Carry both wrists through the return and spread the pads under load.
     pub paw_cushion: Option<bool>,
+    /// Light groom fibres and thin skin on compatible packs (Metal).
+    pub fibre_light: Option<bool>,
     /// Compare the live acting layer with legacy idle on the same camera.
     pub acting: Option<bool>,
     /// Reduce idle drift and let the ears and wrists settle after the head and arms.
@@ -1037,6 +1039,7 @@ fn build() -> Vec<Command> {
             if let Some(x) = p.ease_nose { l.ease_nose = x }
             if let Some(x) = p.paw_weight { l.paw_weight = x }
             if let Some(x) = p.paw_cushion { l.paw_cushion = x }
+            if let Some(x) = p.fibre_light { l.fibre_light = x }
             if let Some(x) = p.idle { l.idle = x }
             if let Some(x) = p.acting { l.acting = x }
             if let Some(x) = p.quiet_holds { l.quiet_holds = x }

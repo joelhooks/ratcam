@@ -207,7 +207,7 @@ pub fn render(scene: &Scene, cam: &Camera, style: &Style, canvas: &mut Canvas) {
             let normal = Vec4::from(tri[0][1]).truncate();
             let light = 0.33 + 0.72 * normal.dot(key).abs();
             let mut base = Vec4::from(tri[0][2]).truncate();
-            if tri[0][1][3] == -2. {
+            if tri[0][1][3] == -2. || tri[0][1][3].ceil() == -7. {
                 // Flat CPU preview samples the middle of the guard hair.
                 base *= Vec4::from(body.groom[8]).truncate();
             }

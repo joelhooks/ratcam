@@ -44,6 +44,7 @@ struct Surface {
     @location(3) @interpolate(flat) kind: f32,
     @location(4) @interpolate(linear) bary: vec3f,
     @location(5) coverage: f32,
+    @location(6) @interpolate(perspective, centroid) mask: f32,
 }
 
 @vertex fn vertex(@location(0) p: vec4f, @location(1) n: vec4f, @location(2) color: vec4f,
@@ -53,7 +54,8 @@ struct Surface {
     // Clip baked glint triangles out of this path; CPU still draws them.
     let clip = select(view.vp * vec4f(p.xyz,1), p, n.w > 0.0);
     let hidden = n.w == -5.0 || (n.w == -6.0 && view.top.w > 0.0);
-    return Surface(select(clip, vec4f(2,2,2,1), hidden), p.xyz, n.xyz, color, n.w, bary, p.w);
+    let kind = ceil(n.w);
+    return Surface(select(clip, vec4f(2,2,2,1), hidden), p.xyz, n.xyz, color, kind, bary, p.w, 2.0*(kind-n.w));
 }
 
 // Out-of-focus room behind the subject. Analytic contours, not a captured
@@ -156,7 +158,7 @@ fn light(n: vec3f, v: vec3f, l: vec3f, base: vec3f, rough: f32) -> vec3f {
     let n = normalize(select(-s.normal, s.normal, dot(v,s.normal) >= 0.0));
     let daylight = view.top.w > 0.0;
     let window = normalize(vec3f(0.94,0.39,0.26));
-    if s.kind == -2.0 {
+    if s.kind == -2.0 || s.kind == -7.0 {
         let t = clamp(s.color.w * 16.0 - 0.5, 0.0, 15.0);
         let band = mix(view.groom[u32(t)], view.groom[min(u32(t)+1u, 15u)], fract(t));
         // Compress the ramp at subpixel widths so its dark tip doesn't
@@ -177,6 +179,28 @@ fn light(n: vec3f, v: vec3f, l: vec3f, base: vec3f, rough: f32) -> vec3f {
             let bounce = vec3f(0.31,0.31,0.32) + 0.075 * n.y;
             lit = albedo * (bounce + sun * vec3f(2.65,2.55,2.46))
                 + (1.9 * glint * sun + 0.26 * edge * rim) * vec3f(1.0,0.95,0.84);
+        }
+        if s.kind == -7.0 {
+            // -grad(V) points from the root pair toward the tip. Offset two
+            // longitudinal highlights in opposite directions along the shaft.
+            let slope = dot(tangent,h);
+            let surface = exp2(-54.0 * (slope-0.085) * (slope-0.085));
+            let scatter = exp2(-13.0 * (slope+0.19) * (slope+0.19));
+            let shaft = saturate(1.0-s.color.w);
+            let depth = smoothstep(0.06,0.62,shaft);
+            let cover = 1.0-0.66*saturate(s.mask);
+            let tip = smoothstep(0.67,0.99,shaft);
+            let fibre = albedo * mix(0.81,1.09,depth) * (1.0-0.22*tip);
+            let exposure = select(wrap, pow(wrap,1.6), daylight);
+            let key_scale = select(1.21,2.95,daylight);
+            let diffuse = fibre * (vec3f(0.32,0.34,0.38) + vec3f(1.0,0.96,0.91)*exposure*key_scale + 0.52*rim);
+            let sheen = 0.103*surface*vec3f(1.0,0.97,0.91) + 0.32*scatter*sqrt(max(fibre,vec3f(0.0)));
+            // Exposed clumps collect soft skylight. The baked cover fades
+            // toward the tip, so compensate before identifying open roots.
+            let root_cover = s.mask / max(0.30,1.0-0.70*shaft);
+            let open = 1.0-smoothstep(0.02,0.63,root_cover);
+            let sky_fill = vec3f(0.97,1.04,1.075) * (1.0 + open*(0.21+0.37*exposure));
+            lit = cover * (diffuse * sky_fill + sheen * (0.32+0.68*depth-0.43*tip) * (exposure+0.35*rim));
         }
         let rgb = pow(lit / (1.0 + 0.5 * lit), vec3f(1.0/2.2));
         let wire = 1.0 - smoothstep(0.25, 1.15 * view.direction.w, min(edges.x, min(edges.y, edges.z)));
@@ -199,6 +223,30 @@ fn light(n: vec3f, v: vec3f, l: vec3f, base: vec3f, rough: f32) -> vec3f {
             let through = saturate(-dot(n,window));
             lit += vec3f(0.81,0.22,0.15) * (0.07 + 0.45*through + 0.90*thin);
         }
+    }
+    if s.kind == -8.0 {
+        // Undercoat shares clump occlusion, but not the guard hair glint.
+        let open = 1.0-smoothstep(0.02,0.67,s.mask);
+        lit *= (1.0-0.46*saturate(s.mask)) * (1.0+0.24*open) * vec3f(0.97,1.04,1.075);
+    }
+    if s.kind <= -9.0 {
+        // Pinna, Foot, Nose and Lip: wrap diffuse past the terminator, keep
+        // the surface reflection and transmit warm light through thin areas.
+        let l = select(normalize(vec3f(-0.55,0.85,0.65)),window,daylight);
+        let nl = dot(n,l);
+        let edge = 1.0-saturate(dot(n,v));
+        let wrap = saturate((nl+0.55)/1.55) - saturate(nl);
+        let back = saturate(-nl) + 0.45*saturate(dot(n,normalize(vec3f(0.6,0.7,-0.8))));
+        let thin = saturate(s.mask);
+        let strength = select(0.28,0.87,s.kind == -9.0);
+        let transmitted = strength*(thin*(0.14+0.86*back+edge*edge) + 0.13*sqrt(thin));
+        if s.kind == -11.0 {
+            // Broaden the nose highlight without making the whole pad oily.
+            let soft = light(n,v,l,base,max(0.52,s.color.w));
+            lit = mix(lit, 0.6*base+soft*vec3f(5.8,5.5,5.1), 0.58);
+        }
+        lit = lit*0.81 + base*vec3f(1.05,0.66,0.49)*wrap
+            + vec3f(0.94,0.42,0.31)*transmitted;
     }
     if s.kind == -4.0 {
         // The wet surface reflects the window rather than a point lamp.

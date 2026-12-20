@@ -23,6 +23,8 @@ Use the trailing 30 ms of mono PCM normalized to ±1. Sum Hann-windowed real FFT
 
 `paw_cushion` requires `paw_weight` and both `paw_press_l` and `paw_press_r` shapes. It carries the left wrist earlier on return and adds a separate `press` weight to each paw row. Pressure follows landing and the supporting shoulder, not voice volume. With either shape missing, the original return and curl remain unchanged.
 
+`fibre_light` is an optional Metal material comparison, independent of the acting controls. It requires a v4 pack with normalized RGBA8 `COLOR_1` on every Groom (2), Coat (1), Pinna (2), Foot (6), Nose (1) and Lip (1) primitive. RGB multiplies linear albedo by the sample times 1.25 (byte 204 is neutral). Alpha means baked occlusion on hair and undercoat, transmission on skin. It never changes coverage. Missing or partial sets use the original materials. The CPU preview shows the tint, not the two hair highlights or transmitted light. For a matched comparison, hold the pack and lighting constant and compare the acting, speech, muzzle and paw traces as well as the pictures.
+
 The output is concatenated JPEGs (`frames.mjpg`) and one status row per frame (`trace.jsonl`). For example, mux a matching audio track with:
 
 ```sh

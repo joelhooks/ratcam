@@ -28,6 +28,7 @@ struct Part {
     morphs: Vec<(String, f32, Vec<Vec3>)>,
     skin: Option<Skin>,
     color: Vec<Vec4>,
+    detail: Option<Vec<Vec4>>,
     uv: Vec<Vec2>,
     material: Material,
 }
@@ -68,6 +69,7 @@ pub struct Mesh<'a> {
     pub vertex_normals: Vec<Vec3>,
     pub indices: &'a [u32],
     pub colors: &'a [Vec4],
+    pub detail: Option<&'a [Vec4]>,
     pub uv: &'a [Vec2],
     pub material: &'a Material,
     pub texture: Option<&'a RgbaImage>,
@@ -306,6 +308,15 @@ impl Asset {
                     .map(|c| c.into_rgba_f32().map(Vec4::from).collect::<Vec<_>>())
                     .unwrap_or_else(|| vec![Vec4::ONE; len]);
                 ensure!(color.len() == len, "color count mismatch");
+                // Only the normalized RGBA8 variant carries our material masks.
+                let detail = match reader.read_colors(1) {
+                    Some(gltf::mesh::util::ReadColors::RgbaU8(values))
+                        if values.len() == len && primitive.get(&gltf::Semantic::Colors(1)).is_some_and(|a| a.normalized()) =>
+                    {
+                        Some(values.map(|v| Vec4::from(v.map(|b| b as f32 / 255.))).collect())
+                    }
+                    _ => None,
+                };
                 let mut material = Material {
                     name: mat.name().map(str::to_owned),
                     factor: pbr.base_color_factor().into(),
@@ -344,6 +355,7 @@ impl Asset {
                     morphs,
                     skin,
                     color,
+                    detail,
                     uv,
                     material,
                 });
@@ -428,6 +440,7 @@ impl Asset {
                     vertex_normals,
                     indices: &part.indices,
                     colors: &part.color,
+                    detail: part.detail.as_deref(),
                     uv: &part.uv,
                     material: &part.material,
                     texture: part.material.texture.map(|i| &self.images[i]),

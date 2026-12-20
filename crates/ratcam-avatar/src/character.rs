@@ -92,6 +92,7 @@ fn whisker_lines(positions: &[Vec3], mut ids: &[u32], origin: Vec3) -> Option<Ve
 }
 
 mod paws;
+mod fibre;
 pub use paws::PawWeight;
 
 pub const ARM_JOINTS: [&str; 6] = [
@@ -144,6 +145,7 @@ pub struct Character {
     config: Config,
     origin: Vec3,
     colors: Vec<Vec<Vec4>>,
+    fibre: Option<fibre::Layers>,
     vertex_count: usize,
     pub muzzle_ready: bool,
     paws: Option<paws::Rig>,
@@ -165,7 +167,7 @@ impl Character {
         // Anchor the original camera controls at the centre of the skull, not the feet.
         let ears = (rest.sockets["ear_l"].w_axis + rest.sockets["ear_r"].w_axis).truncate() * 0.5;
         let origin = ears + Vec3::new(0., -0.13, 0.21);
-        let colors = rest
+        let colors: Vec<Vec<Vec4>> = rest
             .meshes
             .iter()
             .map(|mesh| {
@@ -181,6 +183,7 @@ impl Character {
                     .collect()
             })
             .collect();
+        let fibre = fibre::prepare(config.version, &rest.meshes, &colors);
         let vertex_count = rest.meshes.iter().map(|m| m.indices.len()).sum();
         ensure!(vertex_count > 0, "no character triangles");
         eprintln!(
@@ -203,6 +206,7 @@ impl Character {
             config,
             origin,
             colors,
+            fibre,
             vertex_count,
         })
     }
@@ -252,6 +256,19 @@ impl Character {
         mouth: crate::speech::Mouth,
         lens: Option<Vec3>,
         motion: Option<&Motion>,
+        scene: &mut Scene,
+    ) -> Sockets {
+        self.pose_lit(preset, p, mouth, lens, motion, false, scene)
+    }
+
+    pub fn pose_lit(
+        &self,
+        preset: Option<&str>,
+        p: &Pose,
+        mouth: crate::speech::Mouth,
+        lens: Option<Vec3>,
+        motion: Option<&Motion>,
+        fibre_light: bool,
         scene: &mut Scene,
     ) -> Sockets {
         let name = match preset.unwrap_or("neutral") {
@@ -401,7 +418,9 @@ impl Character {
         }
         let mut surface = Surface::default();
         surface.vertices.reserve(self.vertex_count);
-        for (mesh, colors) in frame.meshes.iter().zip(&self.colors) {
+        let layers = self.fibre.as_ref().filter(|_| fibre_light);
+        for (index, (mesh, colors)) in frame.meshes.iter().zip(&self.colors).enumerate() {
+            let layer = layers.and_then(|all| all[index].as_ref());
             if let Some(cutoff) = mesh
                 .material
                 .cutoff
@@ -415,12 +434,15 @@ impl Character {
                 });
                 for &i in mesh.indices {
                     let i = i as usize;
-                    let tint = mesh.colors[i] * mesh.material.factor;
+                    let (tint, kind) = match layer {
+                        Some(row) => (row[i], row[i].w),
+                        None => (mesh.colors[i] * mesh.material.factor, -2.),
+                    };
                     surface.vertices.push([
                         (mesh.positions[i] - self.origin)
                             .extend(colors[i].w)
                             .to_array(),
-                        mesh.vertex_normals[i].extend(-2.).to_array(),
+                        mesh.vertex_normals[i].extend(kind).to_array(),
                         tint.with_w(mesh.uv[i].y).to_array(),
                     ]);
                 }
@@ -492,9 +514,12 @@ impl Character {
             }
             for &i in mesh.indices {
                 let i = i as usize;
-                let color = colors[i];
+                let (color, kind) = match layer {
+                    Some(row) => (row[i], row[i].w),
+                    None => (colors[i], kind),
+                };
                 surface.vertices.push([
-                    (mesh.positions[i] - self.origin).extend(color.w).to_array(),
+                    (mesh.positions[i] - self.origin).extend(colors[i].w).to_array(),
                     normals[i].extend(kind).to_array(),
                     color.with_w(roughness).to_array(),
                 ]);

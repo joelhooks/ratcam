@@ -3541,6 +3541,13 @@
               "null"
             ]
           },
+          "fibre_light": {
+            "description": "Light groom fibres and thin skin on compatible packs (Metal).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "gap_blink": {
             "description": "Move the talking blink into a sustained gap in speech.",
             "type": [
@@ -3809,6 +3816,11 @@
             "description": "Spread muzzle nose attacks over two frames, without delaying the jaw.",
             "type": "boolean"
           },
+          "fibre_light": {
+            "default": false,
+            "description": "Use the complete coat and skin material set when available.",
+            "type": "boolean"
+          },
           "gap_blink": {
             "default": false,
             "description": "Blink during a confirmed break in speech rather than on the next accent.",
@@ -4068,6 +4080,11 @@
           "ease_nose": {
             "default": false,
             "description": "Spread muzzle nose attacks over two frames, without delaying the jaw.",
+            "type": "boolean"
+          },
+          "fibre_light": {
+            "default": false,
+            "description": "Use the complete coat and skin material set when available.",
             "type": "boolean"
           },
           "gap_blink": {
