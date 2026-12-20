@@ -295,7 +295,7 @@ impl Character {
             if let Some(cutoff) = mesh
                 .material
                 .cutoff
-                .filter(|_| !mesh.groom_normals.is_empty() && mesh.texture.is_some())
+                .filter(|_| !mesh.vertex_normals.is_empty() && mesh.texture.is_some())
             {
                 // The groom image varies only along V. Preserve the bright
                 // guard-hair band between root and tip, absent at the vertices.
@@ -310,7 +310,7 @@ impl Character {
                         (mesh.positions[i] - self.origin)
                             .extend(colors[i].w)
                             .to_array(),
-                        mesh.groom_normals[i].extend(-2.).to_array(),
+                        mesh.vertex_normals[i].extend(-2.).to_array(),
                         tint.with_w(mesh.uv[i].y).to_array(),
                     ]);
                 }

@@ -81,7 +81,7 @@ fn morph_then_skin_and_attach_in_world_space() {
     assert!(mesh.material.double_sided);
     assert_eq!(mesh.material.cutoff, Some(0.3));
     assert_eq!(mesh.material.name.as_deref(), Some("Groom"));
-    assert_eq!(mesh.groom_normals[0], Vec3::X);
+    assert_eq!(mesh.vertex_normals[0], Vec3::X);
     let color = mesh.base_color(0);
     assert!((color.x - 0.053965).abs() < 1e-5 && color.y == 1. && color.z == 0.);
     pose.weights.insert("blink".into(), 0.5);
@@ -93,7 +93,7 @@ fn morph_then_skin_and_attach_in_world_space() {
     let near = |a: Vec3, b| assert!(a.abs_diff_eq(b, 1e-5), "{a:?} vs {b:?}");
     near(frame.meshes[0].positions[0], Vec3::new(2., -1., 0.));
     near(frame.meshes[1].positions[0], 2. * Vec3::X);
-    near(frame.meshes[0].groom_normals[0], Vec3::Y);
+    near(frame.meshes[0].vertex_normals[0], Vec3::Y);
     near(
         frame.sockets["prop_r"].transform_point3(Vec3::ZERO),
         Vec3::ZERO,

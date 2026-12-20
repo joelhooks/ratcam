@@ -2,7 +2,7 @@ use super::*;
 use serde_json::json;
 use std::fs;
 
-fn triangle() -> Vec<u8> {
+fn triangle(normals: bool) -> Vec<u8> {
     let mut bin: Vec<u8> = [-0.4f32, -0.5, 0., 0.4, -0.5, 0., 0., 0.3, 0.]
         .into_iter()
         .flat_map(f32::to_le_bytes)
@@ -13,7 +13,7 @@ fn triangle() -> Vec<u8> {
         .map(|s| json!({"name":s.name()}))
         .collect();
     nodes.push(json!({"mesh":0}));
-    let mut doc = serde_json::to_vec(&json!({
+    let mut model = json!({
         "asset":{"version":"2.0"}, "scene":0,
         "scenes":[{"nodes":(0..nodes.len()).collect::<Vec<_>>()}], "nodes":nodes,
         "buffers":[{"byteLength":40}],
@@ -22,7 +22,25 @@ fn triangle() -> Vec<u8> {
                      {"bufferView":1,"componentType":5121,"count":3,"type":"SCALAR"}],
         "materials":[{"pbrMetallicRoughness":{"baseColorFactor":[1,0,0,1]}}],
         "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}]
-    })).unwrap();
+    });
+    if normals {
+        bin.extend(
+            [1f32, 0., 0., 0., 1., 0., 0., 0., 1.]
+                .into_iter()
+                .flat_map(f32::to_le_bytes),
+        );
+        model["buffers"][0]["byteLength"] = json!(bin.len());
+        model["bufferViews"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"buffer":0,"byteOffset":40,"byteLength":36}));
+        model["accessors"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"bufferView":2,"componentType":5126,"count":3,"type":"VEC3"}));
+        model["meshes"][0]["primitives"][0]["attributes"]["NORMAL"] = json!(2);
+    }
+    let mut doc = serde_json::to_vec(&model).unwrap();
     while doc.len() % 4 != 0 {
         doc.push(b' ');
     }
@@ -34,6 +52,46 @@ fn triangle() -> Vec<u8> {
         bytes.extend(data);
     }
     bytes
+}
+
+#[test]
+fn generated_fit_preserves_corner_normals_tint_and_face_fallback() {
+    use ratcam_avatar::{Mat4, fits, mesh};
+    let dir = std::env::temp_dir().join(format!("fit-normals-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    fs::create_dir(dir.join("items")).unwrap();
+    let mut crown = fits::Library::builtin().items["crown.circuit"].clone();
+    crown.mesh = fits::MeshSource::File {
+        path: "fit.glb".into(),
+        fallback: vec![],
+    };
+    fs::write(dir.join("items/test.ron"), ron::to_string(&crown).unwrap()).unwrap();
+    let mut sockets = rat::Sockets::default();
+    sockets.0.push((
+        crown.socket,
+        Mat4::from_rotation_z(std::f32::consts::FRAC_PI_2),
+    ));
+    for authored in [true, false] {
+        fs::write(dir.join("fit.glb"), triangle(authored)).unwrap();
+        let lib = fits::Library::load_with_meshes(Some(&dir), true);
+        assert!(lib.errors.is_empty(), "{:?}", lib.errors);
+        let mut wardrobe = fits::Wardrobe::default();
+        wardrobe.equip(&lib, &crown.id, 0).unwrap();
+        let mut scene = mesh::Scene::default();
+        fits::build_fits(&lib, &wardrobe, &sockets, &mut scene);
+        assert_eq!(scene.tris.len(), 1);
+        let t = &scene.tris[0];
+        assert_eq!(t.c, [1., 0., 0.]);
+        let expected = if authored {
+            [Vec3::Y, -Vec3::X, Vec3::Z]
+        } else {
+            [Vec3::Z; 3]
+        };
+        for (n, want) in t.shading_normals().into_iter().zip(expected) {
+            assert!(n.abs_diff_eq(want, 1e-5), "{n:?} != {want:?}");
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -68,7 +126,7 @@ fn live_pack_frame() {
     )
     .unwrap();
     assert!(live_session(160, 90).avatar.is_none());
-    fs::write(dir.join("triangle.glb"), triangle()).unwrap();
+    fs::write(dir.join("triangle.glb"), triangle(false)).unwrap();
     let mut s = live_session(160, 90);
     assert!(s.avatar.is_some());
     let mut cv = raster::Canvas::new(160, 90);

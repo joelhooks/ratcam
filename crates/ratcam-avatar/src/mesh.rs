@@ -8,9 +8,18 @@ pub type Rgb = [f32; 3];
 #[derive(Clone, Copy, Debug)]
 pub struct Tri {
     pub p: [Vec3; 3],
+    /// Split normals in corner order. Zero means use the geometric normal.
+    pub normals: [Vec3; 3],
     pub c: Rgb,
     /// Which part of the scene this belongs to (for wire colouring and picking).
     pub tag: u16,
+}
+
+impl Tri {
+    pub fn shading_normals(&self) -> [Vec3; 3] {
+        let face = (self.p[1] - self.p[0]).cross(self.p[2] - self.p[0]).normalize_or_zero();
+        self.normals.map(|n| if n == Vec3::ZERO { face } else { n })
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -56,6 +65,7 @@ impl Scene {
     pub fn tri(&mut self, xf: &Mat4, a: Vec3, b: Vec3, c: Vec3, col: Rgb, tag: u16) {
         self.tris.push(Tri {
             p: [xf.transform_point3(a), xf.transform_point3(b), xf.transform_point3(c)],
+            normals: [Vec3::ZERO; 3],
             c: col,
             tag,
         });

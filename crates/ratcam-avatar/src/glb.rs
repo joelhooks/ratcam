@@ -23,7 +23,7 @@ struct Node {
 struct Part {
     node: usize,
     positions: Vec<Vec3>,
-    groom_normals: Vec<Vec3>,
+    vertex_normals: Vec<Vec3>,
     indices: Vec<u32>,
     morphs: Vec<(String, f32, Vec<Vec3>)>,
     skin: Option<Skin>,
@@ -65,7 +65,7 @@ pub struct Frame<'a> {
 
 pub struct Mesh<'a> {
     pub positions: Vec<Vec3>,
-    pub groom_normals: Vec<Vec3>,
+    pub vertex_normals: Vec<Vec3>,
     pub indices: &'a [u32],
     pub colors: &'a [Vec4],
     pub uv: &'a [Vec2],
@@ -133,6 +133,14 @@ impl Asset {
     }
 
     pub fn decode(bytes: &[u8], meters_per_unit: f32) -> Result<Self> {
+        Self::decode_meshes(bytes, meters_per_unit, false)
+    }
+
+    pub(crate) fn decode_fit(bytes: &[u8]) -> Result<Self> {
+        Self::decode_meshes(bytes, 0.06, true)
+    }
+
+    fn decode_meshes(bytes: &[u8], meters_per_unit: f32, fit: bool) -> Result<Self> {
         ensure!(
             meters_per_unit > 0. && meters_per_unit.recip().is_finite(),
             "invalid model scale"
@@ -319,14 +327,14 @@ impl Asset {
                     ensure!(uv.len() == len, "UV count mismatch");
                 }
                 // The groom's authored normals follow the pelt, not each
-                // ribbon's flat face. Other materials use posed topology.
-                let groom_normals = if mat.name() == Some("Groom") && material.cutoff.is_some() {
+                // ribbon's flat face. Rigid fits also preserve authored seams.
+                let vertex_normals = if fit || (mat.name() == Some("Groom") && material.cutoff.is_some()) {
                     reader.read_normals().map(|n| n.map(Vec3::from).collect::<Vec<_>>()).unwrap_or_default()
                 } else { Vec::new() };
-                ensure!(groom_normals.is_empty() || groom_normals.len() == len, "normal count mismatch");
+                ensure!(vertex_normals.is_empty() || vertex_normals.len() == len, "normal count mismatch");
                 parts.push(Part {
                     node: index,
-                    groom_normals,
+                    vertex_normals,
                     positions,
                     indices,
                     morphs,
@@ -365,7 +373,7 @@ impl Asset {
             .iter()
             .map(|part| {
                 let mut positions = part.positions.clone();
-                let mut groom_normals = part.groom_normals.clone();
+                let mut vertex_normals = part.vertex_normals.clone();
                 for (name, default, delta) in &part.morphs {
                     let w = pose.weights.get(name).unwrap_or(default).clamp(0., 1.);
                     if w != 0. {
@@ -381,9 +389,9 @@ impl Asset {
                         .iter()
                         .map(|&(i, bind)| world[i] * bind)
                         .collect();
-                    if !groom_normals.is_empty() {
+                    if !vertex_normals.is_empty() {
                         let normals: Vec<_> = palette.iter().map(|m| m.inverse().transpose()).collect();
-                        for (n, (ids, weights)) in groom_normals.iter_mut().zip(&skin.influences) {
+                        for (n, (ids, weights)) in vertex_normals.iter_mut().zip(&skin.influences) {
                             let mut sum = Vec3::ZERO;
                             for j in 0..4 {
                                 if weights[j] > 0. {
@@ -403,9 +411,9 @@ impl Asset {
                         *p = pos;
                     }
                 } else {
-                    if !groom_normals.is_empty() {
+                    if !vertex_normals.is_empty() {
                         let normal = world[part.node].inverse().transpose();
-                        for n in &mut groom_normals { *n = normal.transform_vector3(*n).normalize_or_zero(); }
+                        for n in &mut vertex_normals { *n = normal.transform_vector3(*n).normalize_or_zero(); }
                     }
                     for p in &mut positions {
                         *p = world[part.node].transform_point3(*p);
@@ -413,7 +421,7 @@ impl Asset {
                 }
                 Mesh {
                     positions,
-                    groom_normals,
+                    vertex_normals,
                     indices: &part.indices,
                     colors: &part.color,
                     uv: &part.uv,

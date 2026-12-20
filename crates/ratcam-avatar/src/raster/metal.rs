@@ -59,7 +59,6 @@ fn vertices(scene: &Scene, cam: &Camera, size: Vec2, scale: f32) -> Vec<Vertex> 
         }
     }
     for t in &scene.tris {
-        let n = face(t);
         let color = Vec3::from(t.c);
         let roughness = if color.max_element() < 0.12 {
             0.23
@@ -68,11 +67,10 @@ fn vertices(scene: &Scene, cam: &Camera, size: Vec2, scale: f32) -> Vec<Vertex> 
         } else {
             0.4
         };
-        for p in t.p {
-            let mut normal = n;
+        for (p, mut normal) in t.p.into_iter().zip(t.shading_normals()) {
             if t.tag == TAG_RAT {
                 let smooth = normals[&key(p)].normalize_or_zero();
-                if smooth.dot(n) > 0.65 {
+                if smooth.dot(normal) > 0.65 {
                     normal = smooth;
                 }
             }
@@ -420,6 +418,7 @@ mod tests {
             scene.tris.push(Tri {
                 p: [Vec3::new(-1., -1., z), Vec3::new(1., -1., z), Vec3::new(0., 1., z)],
                 c,
+                normals: [Vec3::ZERO; 3],
                 tag: TAG_RAT,
             });
         }
