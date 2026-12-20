@@ -92,6 +92,9 @@ pub struct Canvas {
     pub h: usize,
     pub rgba: Vec<u8>,
     depth: Vec<f32>,
+    // Canvas-local: simultaneous camera jobs cannot overwrite one another.
+    #[cfg(target_os = "macos")]
+    photo_depth: Option<wgpu::Texture>,
 }
 
 #[inline]
@@ -102,7 +105,11 @@ fn to8(v: f32) -> u8 {
 
 impl Canvas {
     pub fn new(w: usize, h: usize) -> Canvas {
-        Canvas { w, h, rgba: vec![0; w * h * 4], depth: vec![f32::INFINITY; w * h] }
+        Canvas {
+            w, h, rgba: vec![0; w * h * 4], depth: vec![f32::INFINITY; w * h],
+            #[cfg(target_os = "macos")]
+            photo_depth: None,
+        }
     }
     fn clear(&mut self, s: &Style) {
         for y in 0..self.h {

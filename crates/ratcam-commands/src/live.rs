@@ -643,6 +643,15 @@ fn run(args: &[String]) -> Result<(), String> {
         return replay::run(args, w, h, fps, quality);
     }
     let mut s = live_session(w, h);
+    let mut canvas = raster::Canvas::new(w, h);
+    // Prime the real Metal path through readback before accepting commands or
+    // starting the frame clock. No publication, animation tick or RNG advance.
+    #[cfg(target_os = "macos")]
+    if s.avatar.is_some() && std::env::var_os("RATCAM_CPU").is_none() {
+        let photo = std::mem::replace(&mut s.live.photo_camera, true);
+        render_frame(&s, &mut canvas, 0);
+        s.live.photo_camera = photo;
+    }
 
     let (tx, rx) = mpsc::channel::<control::Request>();
     let sock = control::serve(tx, || {})?;
@@ -653,7 +662,6 @@ fn run(args: &[String]) -> Result<(), String> {
 
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(7);
     let mut idle = Idle::new(seed);
-    let mut canvas = raster::Canvas::new(w, h);
     pipeline::interactive();
     let timer = pipeline::Timer::new();
     let period = Duration::from_secs_f64(1.0 / fps);

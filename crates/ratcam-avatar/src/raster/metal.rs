@@ -292,7 +292,14 @@ impl Engine {
         };
         let color = tex(COLOR, SAMPLES, w::TextureUsages::empty()).create_view(&Default::default());
         let sampled = if photo.is_some() { w::TextureUsages::TEXTURE_BINDING } else { w::TextureUsages::empty() };
-        let depth = tex(DEPTH, SAMPLES, sampled).create_view(&Default::default());
+        let depth = if photo.is_some() {
+            if cv.photo_depth.as_ref().is_none_or(|t| t.size() != extent) {
+                cv.photo_depth = Some(tex(DEPTH, SAMPLES, sampled));
+            }
+            cv.photo_depth.as_ref().unwrap().create_view(&Default::default())
+        } else {
+            tex(DEPTH, SAMPLES, sampled).create_view(&Default::default())
+        };
         let result = tex(COLOR, 1, w::TextureUsages::COPY_SRC | sampled);
         let stride = (extent.width * 4).next_multiple_of(w::COPY_BYTES_PER_ROW_ALIGNMENT);
         let staging = self.device.create_buffer(&w::BufferDescriptor {
@@ -383,9 +390,15 @@ mod tests {
         let gpu = Engine::new().expect("Metal adapter");
         let cam = Camera::orbit(Vec3::ZERO, 0., 2., 5.6, 16.);
         let mut cv = Canvas::new(257, 145);
+        let mut cached = None;
         let mut render = |photo_frame, daylight| {
             let style = Style { daylight, photo_frame, ..Default::default() };
             gpu.render(&Scene::default(), &cam, &style, &mut cv).unwrap();
+            if let Some(texture) = &cached {
+                assert_eq!(cv.photo_depth.as_ref(), Some(texture));
+            } else if photo_frame.is_some() && daylight {
+                cached = Some(cv.photo_depth.clone().unwrap());
+            }
             cv.rgba.clone()
         };
         let base = render(None, true);
