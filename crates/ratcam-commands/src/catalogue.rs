@@ -544,6 +544,8 @@ struct GestureParams {
 pub struct LiveSetParams {
     /// Compare the live acting layer with legacy idle on the same camera.
     pub acting: Option<bool>,
+    /// Reduce idle drift and let the ears and wrists settle after the head and arms.
+    pub quiet_holds: Option<bool>,
     /// Accent stressed syllables with alternating paw beats.
     pub talking_gestures: Option<bool>,
     /// Idle life: random blinks, eye contact with the lens, look-aways, head sway.
@@ -967,6 +969,7 @@ fn build() -> Vec<Command> {
             let l = &mut s.live;
             if let Some(x) = p.idle { l.idle = x }
             if let Some(x) = p.acting { l.acting = x }
+            if let Some(x) = p.quiet_holds { l.quiet_holds = x }
             if let Some(x) = p.talking_gestures { l.talking_gestures = x }
             if let Some(x) = p.look_aways { l.look_aways = x }
             if let Some(x) = p.mouth_gain { l.mouth_gain = x.clamp(0.0, 4.0) }

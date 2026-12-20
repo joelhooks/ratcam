@@ -84,6 +84,7 @@ ratcam run live.listen --params '{"db": -20}'                        # caller, n
 ratcam run gesture.play --params '{"name":"wave"}'                   # wave or beat
 ratcam run gesture.release                                          # ease back to rest
 ratcam run live.set --params '{"talking_gestures":false}'             # manual gestures only
+ratcam run live.set --params '{"quiet_holds":true}'                  # shorter release, quieter listening
 ratcam run live.set --params '{"acting":false}'                       # legacy idle for comparison
 ```
 

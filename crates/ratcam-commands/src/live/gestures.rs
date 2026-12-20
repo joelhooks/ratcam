@@ -19,6 +19,13 @@ struct Key {
     bones: BTreeMap<String, [f32; 4]>,
 }
 struct Track(Vec<(f32, Arms)>);
+impl Track {
+    fn at(&self, age: f32) -> Option<Arms> {
+        let pair = self.0.windows(2).find(|p| p[1].0 > age)?;
+        let [(a, from), (b, to)] = [pair[0], pair[1]];
+        Some(mix(from, to, ease((age - a) / (b - a))))
+    }
+}
 struct Set {
     rest: Arms,
     left: Track,
@@ -142,7 +149,14 @@ impl Player {
         Ok(())
     }
 
-    pub fn sample(&mut self, t: f32, dt: f32, voice: f32, allowed: bool) -> (Option<Arms>, f32) {
+    pub fn sample(
+        &mut self,
+        t: f32,
+        dt: f32,
+        voice: f32,
+        allowed: bool,
+        quiet: bool,
+    ) -> (Option<Arms>, f32) {
         self.clock = t;
         let Some(set) = &self.set else {
             return (None, 0.);
@@ -170,9 +184,21 @@ impl Player {
                 Gesture::Beat if self.left => &set.left,
                 Gesture::Beat => &set.right,
             };
-            if let Some(pair) = track.0.windows(2).find(|p| p[1].0 > age) {
-                let [(a, from), (b, to)] = [pair[0], pair[1]];
-                arms = mix(set.rest, mix(from, to, ease((age - a) / (b - a))), weight);
+            // Keep the accent on its authored key. From the apex, let the
+            // wrists trail the sleeves by up to three frames on the return.
+            let wrist_age = if quiet && matches!(gesture, Gesture::Beat) {
+                age - 0.10 * ease((age - 0.205) / 0.28)
+            } else {
+                age
+            };
+            if let Some(wrists) = track.at(wrist_age) {
+                let mut pose = track.at(age).unwrap_or(set.rest);
+                for (i, bone) in ARM_JOINTS.iter().enumerate() {
+                    if bone.starts_with("paw_") {
+                        pose[i] = wrists[i];
+                    }
+                }
+                arms = mix(set.rest, pose, weight);
                 if matches!(gesture, Gesture::Beat) {
                     nod = weight
                         * (1.2 * super::acting::pulse(age, 0.075, 0.15)
@@ -217,7 +243,7 @@ mod tests {
             set: Some(Set::parse(&serde_json::to_vec(&fixture()).unwrap()).unwrap()),
             ..Default::default()
         };
-        let at = |p: &mut Player, t, voice| p.sample(t, 0.05, voice, true).0.unwrap()[0].x;
+        let at = |p: &mut Player, t, voice| p.sample(t, 0.05, voice, true, false).0.unwrap()[0].x;
         assert_eq!(at(&mut player, 0., 0.03), 0.);
         at(&mut player, 0.1, 0.9);
         assert!(at(&mut player, 0.3, 0.7) > 0.);
@@ -231,8 +257,24 @@ mod tests {
         player.play(None).unwrap();
         assert!(at(&mut player, 2.1, 0.) > 0.);
         assert_eq!(at(&mut player, 2.3, 0.), 0.);
-        assert!(player.sample(2.5, 0.05, 1., false).0.is_none());
+        assert!(player.sample(2.5, 0.05, 1., false, false).0.is_none());
     }
+    #[test]
+    fn wrist_finishes_after_the_sleeve_without_moving_the_accent() {
+        let mut player = Player {
+            set: Some(Set::parse(&serde_json::to_vec(&fixture()).unwrap()).unwrap()),
+            ..Default::default()
+        };
+        player.play(Some(Gesture::Beat)).unwrap();
+        let mut at = |t| player.sample(t, 1. / 30., 0., true, true).0.unwrap();
+        let apex = at(0.2);
+        assert_eq!(apex[0], apex[2]);
+        let release = at(0.51);
+        assert_eq!(release[0], Quat::IDENTITY);
+        assert!(release[2].x > 0.);
+        assert_eq!(at(0.61)[2], Quat::IDENTITY);
+    }
+
     #[test]
     fn invalid_keys_do_not_reach_the_pose() {
         for bad in [json!([0., 0., 0., 0.]), json!([1., 2., 3., 4.])] {

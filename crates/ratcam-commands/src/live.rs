@@ -54,6 +54,8 @@ pub struct LiveCtl {
     pub talking_gestures: bool,
     /// Live eye-contact acting layer. Disable to compare the same feed with legacy idle.
     pub acting: bool,
+    /// Reduce drift and delay secondary motion on the live acting layer.
+    pub quiet_holds: bool,
 }
 
 impl Default for LiveCtl {
@@ -70,6 +72,7 @@ impl Default for LiveCtl {
             caller: None,
             talking_gestures: true,
             acting: true,
+            quiet_holds: false,
         }
     }
 }
@@ -93,6 +96,10 @@ pub struct LiveStats {
     pub frames: u64,
     /// Current jaw drive from voice, 0..1.
     pub mouth: f32,
+    /// Caller activity after the pause gate (no audio retained).
+    pub listening: bool,
+    /// Current pause response, 0..1.
+    pub nod: f32,
 }
 
 /// Map a `live.voice` call to a 0..1 level: `level` as is, or `db` (dBFS) from -44..-12.
@@ -174,7 +181,9 @@ impl Idle {
         // Mouth: fast attack, slower release; silence after 0.4 s without a level.
         let fresh = ctl.voice_at.is_some_and(|a| a.elapsed() < Duration::from_millis(400));
         let target = if fresh { (ctl.voice * ctl.mouth_gain).clamp(0.0, 1.0) } else { 0.0 };
-        let rate = if target > self.mouth { 40.0 } else { 14.0 };
+        let quiet = ctl.acting && ctl.quiet_holds && s.avatar.is_some()
+            && s.model.preset.as_deref() == Some("eye-contact");
+        let rate = if target > self.mouth { 40.0 } else if quiet && target < 0.04 { 29.0 } else { 14.0 };
         self.mouth += (target - self.mouth) * (1.0 - (-dt * rate).exp()) as f32;
         // A complete sculpt already opens the jaw. Let Character::speech_weights
         // share the budget rather than also forcing the procedural jaw.
@@ -186,7 +195,7 @@ impl Idle {
         s.motion = None;
         let caller = ctl.caller.filter(|(at,_)|at.elapsed()<Duration::from_millis(400)).map_or(0.,|(_,level)|level);
         let level = if ctl.idle && ctl.talking_gestures { self.mouth } else { 0. };
-        let (arms, nod) = s.gestures.sample(t as f32, dt as f32, level, empty);
+        let (arms, nod) = s.gestures.sample(t as f32, dt as f32, level, empty, quiet);
         if !ctl.idle {
             s.motion = arms.map(|arms| ratcam_avatar::character::Motion { arms:Some(arms), ..Default::default() });
             return;
@@ -194,7 +203,7 @@ impl Idle {
         if ctl.acting && s.avatar.is_some() && s.model.preset.as_deref() == Some("eye-contact") {
             s.motion = Some(self.actor.pose(
                 r, &mut self.rng, t as f32, dt as f32, self.mouth,
-                ctl.look_aways, s.model.wardrobe.is_worn("audio.headphones"), caller, nod,
+                ctl.look_aways, s.model.wardrobe.is_worn("audio.headphones"), caller, nod, quiet,
             ));
             if let Some(motion) = &mut s.motion { motion.arms = arms; }
             return;
@@ -510,6 +519,10 @@ fn run(args: &[String]) -> Result<(), String> {
         })?;
         canvas.rgba = pixels;
         stats.mouth = idle.mouth;
+        if s.motion.is_some() && s.live.idle {
+            stats.listening = idle.actor.listening;
+            stats.nod = idle.actor.nod(t as f32);
+        }
         s.live.stats = stats;
         *frames.status.lock().unwrap() = serde_json::to_string(&s.live).unwrap_or_default();
 

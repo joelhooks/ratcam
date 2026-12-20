@@ -3498,6 +3498,13 @@
               "null"
             ]
           },
+          "quiet_holds": {
+            "description": "Reduce idle drift and let the ears and wrists settle after the head and arms.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "talking_gestures": {
             "description": "Accent stressed syllables with alternating paw beats.",
             "type": [
@@ -3546,8 +3553,17 @@
                 "format": "float",
                 "type": "number"
               },
+              "listening": {
+                "description": "Caller activity after the pause gate (no audio retained).",
+                "type": "boolean"
+              },
               "mouth": {
                 "description": "Current jaw drive from voice, 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "nod": {
+                "description": "Current pause response, 0..1.",
                 "format": "float",
                 "type": "number"
               },
@@ -3581,7 +3597,9 @@
               "jpeg_kb",
               "clients",
               "frames",
-              "mouth"
+              "mouth",
+              "listening",
+              "nod"
             ],
             "type": "object"
           }
@@ -3625,6 +3643,10 @@
             "format": "float",
             "type": "number"
           },
+          "quiet_holds": {
+            "description": "Reduce drift and delay secondary motion on the live acting layer.",
+            "type": "boolean"
+          },
           "stats": {
             "$ref": "#/$defs/LiveStats",
             "description": "Filled in by the running `ratcam live` loop."
@@ -3648,7 +3670,8 @@
           "voice",
           "stats",
           "talking_gestures",
-          "acting"
+          "acting",
+          "quiet_holds"
         ],
         "title": "LiveCtl",
         "type": "object"
@@ -3703,8 +3726,17 @@
                 "format": "float",
                 "type": "number"
               },
+              "listening": {
+                "description": "Caller activity after the pause gate (no audio retained).",
+                "type": "boolean"
+              },
               "mouth": {
                 "description": "Current jaw drive from voice, 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "nod": {
+                "description": "Current pause response, 0..1.",
                 "format": "float",
                 "type": "number"
               },
@@ -3738,7 +3770,9 @@
               "jpeg_kb",
               "clients",
               "frames",
-              "mouth"
+              "mouth",
+              "listening",
+              "nod"
             ],
             "type": "object"
           }
@@ -3782,6 +3816,10 @@
             "format": "float",
             "type": "number"
           },
+          "quiet_holds": {
+            "description": "Reduce drift and delay secondary motion on the live acting layer.",
+            "type": "boolean"
+          },
           "stats": {
             "$ref": "#/$defs/LiveStats",
             "description": "Filled in by the running `ratcam live` loop."
@@ -3805,7 +3843,8 @@
           "voice",
           "stats",
           "talking_gestures",
-          "acting"
+          "acting",
+          "quiet_holds"
         ],
         "title": "LiveCtl",
         "type": "object"
