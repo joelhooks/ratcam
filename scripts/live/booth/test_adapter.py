@@ -111,13 +111,19 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
 
     def test_no_box_during_camera_return_even_after_deferral(self):
         self.assertTrue(self.offer(0, 'camera_cut', name='medium'))
-        for f in (240, 251, 269):
+        for f in (360, 371, 389):
             self.assertFalse(self.offer(f, 'graphic_show', id='bargain_bin'))
-        self.assertTrue(self.offer(270, 'graphic_show', id='bargain_bin'))
-        self.assertTrue(self.offer(480, 'camera_cut', name='medium'))
-        self.assertTrue(self.offer(700, 'graphic_show', id='bargain_bin'))
-        self.assertFalse(self.offer(939, 'graphic_show', id='bargain_bin'))
+        self.assertTrue(self.offer(390, 'graphic_show', id='bargain_bin'))
+        self.assertTrue(self.offer(600, 'camera_cut', name='medium'))
         self.assertTrue(self.offer(940, 'graphic_show', id='bargain_bin'))
+        self.assertFalse(self.offer(1179, 'graphic_show', id='bargain_bin'))
+        self.assertTrue(self.offer(1180, 'graphic_show', id='bargain_bin'))
+
+    def test_medium_waits_for_a_late_punchline_and_the_push_still_leaves(self):
+        self.assertTrue(self.offer(108, 'camera_cut', name='medium'))
+        self.assertTrue(self.offer(427, 'camera_push_in'))
+        self.assertFalse(self.offer(667, 'graphic_show', id='bargain_bin'))
+        self.assertTrue(self.offer(697, 'graphic_show', id='bargain_bin'))
 
     async def test_slow_sink_never_queues_a_second_or_late_beat(self):
         self.assertTrue(self.b.submit(self.call, 'camera_cut', {'name': 'medium'})['accepted'])

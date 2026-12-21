@@ -1,4 +1,4 @@
-"""Compare the in-process guard against a built free-hide-v1 recorder."""
+"""Compare the in-process guard against a built free-hide-v2 recorder."""
 import json
 from pathlib import Path
 import random
@@ -13,10 +13,12 @@ def sessions():
     # m/w/c are cuts, s/h are graphic show/hide, p is a push.
     yield [(14, 's'), (58, 'h'), (59, 'h'), (59, 'p'), (58, 'p'), (88, 'p'), (89, 'p')]
     yield [(i * 60, 'wm'[1 - i % 2]) for i in range(7)] + [(420, 's'), (465, 'h'), (495, 'p')]
-    for shot in 'mc':
+    for shot, due in ('m', 360), ('c', 240):
         for cue in 'ps':
-            yield [(0, shot), (240, cue), (269, cue), (270, cue)]
-    yield [(0, 'm'), (220, 's'), (265, 'h'), (295, 'p'), (324, 'p'), (325, 'p')]
+            yield [(0, shot), (due, cue), (due + 29, cue), (due + 30, cue)]
+    # The setup shot is still up for a late punchline, and a push still leaves at 240.
+    yield [(0, 'm'), (319, 'p'), (558, 'w'), (559, 'w')]
+    yield [(0, 'm'), (340, 's'), (385, 'h'), (415, 'p'), (444, 'p'), (445, 'p')]
     yield [(0, 's'), (180, 'h'), (209, 'm'), (210, 'm')]
     yield [(0, 'h'), (1, 'w')]
     rng = random.Random(19)
@@ -25,13 +27,13 @@ def sessions():
         frame = 0
         for _ in range(24):
             rows.append((frame, rng.choice('wmcshp')))
-            frame += rng.choice([1, 59, 60, 61, 90, 180, 210, 240])
+            frame += rng.choice([1, 59, 60, 61, 90, 180, 210, 240, 360])
         yield rows
 
 
 def check(exe, root):
     guards = json.loads(subprocess.check_output([exe, 'booth', 'tools']))['guards']
-    assert guards['version'] == 'free-hide-v1'
+    assert guards['version'] == 'free-hide-v2'
     cues = {k: {'tool': 'camera_cut', 'name': v} for k, v in zip('wmc', ['wide', 'medium', 'close'])}
     cues.update(s={'tool': 'graphic_show', 'id': 'bargain_bin'},
                 h={'tool': 'graphic_hide'}, p={'tool': 'camera_push_in'})

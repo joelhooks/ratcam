@@ -4,7 +4,7 @@
 //!
 //! The producer makes every decision. This module only checks and executes them. One
 //! `Recorder` holds every guard; the replay re-runs a journal through it, so a journal
-//! replays only if each beat would have been accepted live. Guard version: `free-hide-v1`.
+//! replays only if each beat would have been accepted live. Guard version: `free-hide-v2`.
 //!
 //! ```text
 //! ratcam booth tools                        JSON Schema of one adapter line, the guards and refusals
@@ -33,8 +33,10 @@ pub const GAP: u32 = 60;
 pub const MAX_BEATS: usize = 8;
 /// Zoom moves (push-ins) accepted per adapter session.
 pub const MAX_ZOOMS: usize = 1;
-/// A cut or push eases back to wide this long after the last camera beat (8 s).
+/// A close cut or a push eases back to wide this long after the last camera beat (8 s).
 pub const SHOT_TTL: u32 = 240;
+/// A medium cut sets up a punchline, so it waits longer for the push (12 s).
+pub const MEDIUM_TTL: u32 = 360;
 /// A graphic hides itself this long after it was shown (6 s).
 pub const GRAPHIC_TTL: u32 = 180;
 const PUSH_FRAMES: u32 = 36;
@@ -45,7 +47,7 @@ const PUSH_FACTOR: f32 = 0.82;
 /// A hide is legal once the box has been fully visible this long.
 const READ_FRAMES: u32 = 15;
 /// The guard rules' version, for producers and the MCP mirror.
-pub const GUARDS: &str = "free-hide-v1";
+pub const GUARDS: &str = "free-hide-v2";
 /// Longest take a journal may cover (10 minutes). Keeps every guard sum far from overflow.
 pub const MAX_FRAMES: u32 = 10 * 60 * FPS;
 
@@ -135,6 +137,14 @@ fn framing(s: Shot) -> Framing {
         // Wide enough, and low enough, that both ear tips stay in frame on head turns.
         Shot::Close => Framing { zoom: 0.66, at: [0.5, 0.47] },
     }
+}
+
+/// Where a push in from `s` settles. From medium it also lowers the face, as close does, so
+/// the ears stay in frame.
+fn pushed(s: Shot) -> Framing {
+    let Framing { zoom, at } = framing(s);
+    let at = if s == Shot::Medium { [at[0], 0.48] } else { at };
+    Framing { zoom: zoom * PUSH_FACTOR, at }
 }
 
 fn ease(x: f32) -> f32 {
@@ -239,7 +249,7 @@ impl State {
             }
             Cue::CameraPushIn {} => {
                 let from = self.cam.at(f);
-                let to = Framing { zoom: framing(self.shot).zoom * PUSH_FACTOR, at: framing(self.shot).at };
+                let to = pushed(self.shot);
                 self.cam = Move { from, to, start: f, len: PUSH_FRAMES };
                 self.pushed = true;
             }
@@ -254,7 +264,8 @@ impl State {
             }
         }
         if b.cue.is_camera() {
-            self.cam_due = Some(f.saturating_add(SHOT_TTL));
+            let ttl = if self.shot == Shot::Medium && !self.pushed { MEDIUM_TTL } else { SHOT_TTL };
+            self.cam_due = Some(f.saturating_add(ttl));
         }
     }
 
@@ -553,7 +564,7 @@ fn line_schema() -> serde_json::Value {
         "reply": {"accepted": "bool", "reason": "string, only when rejected"},
         "journal": schemars::schema_for!(Journal),
         "guards": {"version": GUARDS, "fps": FPS, "max_frames": MAX_FRAMES, "gap_frames": GAP,
-            "max_beats": MAX_BEATS, "max_push_in": MAX_ZOOMS, "shot_ttl_frames": SHOT_TTL,
+            "max_beats": MAX_BEATS, "max_push_in": MAX_ZOOMS, "shot_ttl_frames": SHOT_TTL, "medium_ttl_frames": MEDIUM_TTL,
             "shot_return_frames": RETURN_FRAMES, "push_frames": PUSH_FRAMES, "push_factor": PUSH_FACTOR,
             "graphic_ttl_frames": GRAPHIC_TTL, "graphic_reveal_frames": AIM_FRAMES + FADE_FRAMES,
             "graphic_hide_from_show_plus": AIM_FRAMES + FADE_FRAMES + READ_FRAMES,

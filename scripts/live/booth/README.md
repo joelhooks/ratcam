@@ -2,7 +2,7 @@
 
 Run `uv run scripts/live/booth/test_adapter.py`. The test uses the Python MCP SDK on both sides and a memory-only HTTP transport. It does not bind a port or send anything to a camera.
 
-Run `python3 scripts/live/booth/test_parity.py path/to/ratcam` with Python 3.11+ and a `free-hide-v1` recorder to compare decisions and saved journals. Cue times use 30 Hz frames from call start. A graphic takes 30 frames to reveal and must hold for 15 more before `graphic_hide`. Hiding is cleanup: it costs no beat and does not restart the 60-frame gap. Allow 30 frames to clear. A push or graphic needs a settled wide or medium shot, including after a shot expires. The recorder's take length is not a live call timeout.
+Run `python3 scripts/live/booth/test_parity.py path/to/ratcam` with Python 3.11+ and a `free-hide-v2` recorder to compare decisions and saved journals. Cue times use 30 Hz frames from call start. A graphic takes 30 frames to reveal and must hold for 15 more before `graphic_hide`. Hiding is cleanup: it costs no beat and does not restart the 60-frame gap. Allow 30 frames to clear. A push or graphic needs a settled wide or medium shot, including after a shot expires. Medium holds for 360 frames so a late punchline can push from it; close and a push leave after 240. The recorder's take length is not a live call timeout.
 
 `adapter.application` creates a stateless, POST-only Streamable HTTP app at `/mcp`. The factory requires an exact Host and an injected bearer. A trusted caller outside MCP has to start a call before a producer can initialize a session. The producer includes `X-Ratcam-Call` on every request. Reconnects do not renew the budget. Free text, lifecycle operations, external media and general renderer RPC are not tools.
 

@@ -139,7 +139,8 @@ class Booth:
             call.clear_at = call.graphic_until + 30
         else:
             call.shot = arguments.get('name', 'pushed')
-            call.shot_until = now + 240
+            # A medium cut waits longer for its punchline than close or a push.
+            call.shot_until = now + (360 if call.shot == 'medium' else 240)
         call.pushed |= push
         call.used += 1
         return {'accepted': True}

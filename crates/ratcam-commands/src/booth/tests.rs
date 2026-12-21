@@ -202,8 +202,8 @@ fn shot_ttl_waits_for_the_graphic_to_clear() {
         beat(200, json!({"tool": "graphic_show", "id": "bargain_bin"})),
     ] }, 1000).unwrap();
     let clear = 200 + GRAPHIC_TTL + FADE_FRAMES + AIM_FRAMES;
-    assert!(SHOT_TTL < clear);
-    for f in SHOT_TTL..=clear {
+    assert!(MEDIUM_TTL < clear);
+    for f in MEDIUM_TTL..=clear {
         assert_eq!(d.at(f).zoom, MED, "{f}");
     }
     assert_eq!(d.at(clear + RETURN_FRAMES), Program { zoom: 1.0, at: ANCHOR, graphic: 0.0, id: None });
@@ -257,15 +257,15 @@ fn composite_leaves_pixels_alone_at_zero_and_stays_in_its_box() {
 #[test]
 fn no_graphic_reveal_while_the_ttl_return_is_still_zooming() {
     let show = json!({"tool": "graphic_show", "id": "bargain_bin"});
-    // medium at 0 expires at SHOT_TTL and eases to wide over RETURN_FRAMES.
+    // medium at 0 expires at MEDIUM_TTL and eases to wide over RETURN_FRAMES.
     let mut r = Recorder::new(1000).unwrap();
     r.offer(cut(0, "medium")).unwrap();
-    for f in [SHOT_TTL, SHOT_TTL + 12, SHOT_TTL + RETURN_FRAMES - 1] {
+    for f in [MEDIUM_TTL, MEDIUM_TTL + 12, MEDIUM_TTL + RETURN_FRAMES - 1] {
         assert!(r.clone().offer(beat(f, show.clone())).unwrap_err().contains("still moving"), "{f}");
     }
-    r.offer(beat(SHOT_TTL + RETURN_FRAMES, show.clone())).unwrap();
+    r.offer(beat(MEDIUM_TTL + RETURN_FRAMES, show.clone())).unwrap();
     let d = Director::new(r.journal(), 1000).unwrap();
-    let shown = SHOT_TTL + RETURN_FRAMES;
+    let shown = MEDIUM_TTL + RETURN_FRAMES;
     for f in shown..shown + 150 {
         assert_eq!(d.at(f).zoom, 1.0, "no zoom under the box at {f}");
     }
@@ -326,13 +326,13 @@ fn a_hide_still_lands_after_the_eighth_beat() {
 #[test]
 fn a_push_waits_for_the_camera_and_always_ends_tighter() {
     let push = json!({"tool": "camera_push_in"});
-    // medium at 0 expires at SHOT_TTL and eases to wide: a push then would be a pull-out.
+    // medium at 0 expires at MEDIUM_TTL and eases to wide: a push then would be a pull-out.
     let mut r = Recorder::new(1000).unwrap();
     r.offer(cut(0, "medium")).unwrap();
-    for f in [SHOT_TTL, SHOT_TTL + RETURN_FRAMES - 1] {
+    for f in [MEDIUM_TTL, MEDIUM_TTL + RETURN_FRAMES - 1] {
         assert!(r.clone().offer(beat(f, push.clone())).unwrap_err().contains("still moving"), "{f}");
     }
-    r.clone().offer(beat(SHOT_TTL + RETURN_FRAMES, push.clone())).unwrap();
+    r.clone().offer(beat(MEDIUM_TTL + RETURN_FRAMES, push.clone())).unwrap();
     for (setup, at) in [(None, 90), (Some("medium"), 90)] {
         let mut r = Recorder::new(1000).unwrap();
         if let Some(name) = setup {
@@ -347,6 +347,48 @@ fn a_push_waits_for_the_camera_and_always_ends_tighter() {
         }
     }
     assert!(framing(Shot::Medium).zoom * PUSH_FACTOR < framing(Shot::Medium).zoom);
+}
+
+#[test]
+fn a_medium_setup_waits_for_a_late_punchline() {
+    // Medium and push frames a local-model producer chose on one take. At an 8 s hold the
+    // first was refused mid-return and the next two went medium, wide, then in.
+    for (setup, push) in [(111, 366), (108, 427), (115, 386), (109, 325)] {
+        let mut r = Recorder::new(1000).unwrap();
+        r.offer(cut(setup, "medium")).unwrap();
+        r.offer(beat(push, json!({"tool": "camera_push_in"}))).unwrap();
+        let d = Director::new(r.journal(), 1000).unwrap();
+        for f in setup..push {
+            assert_eq!(d.at(f).zoom, MED, "medium holds until the push at {f}");
+        }
+        assert!((d.at(push + PUSH_FRAMES).zoom - MED * PUSH_FACTOR).abs() < 1e-6);
+        // The push still leaves after SHOT_TTL.
+        assert!((d.at(push + SHOT_TTL - 1).zoom - MED * PUSH_FACTOR).abs() < 1e-6);
+        assert_eq!(d.at(push + SHOT_TTL + RETURN_FRAMES).zoom, 1.0);
+    }
+    // A close cut keeps the shorter hold.
+    let mut r = Recorder::new(1000).unwrap();
+    r.offer(cut(0, "close")).unwrap();
+    let d = Director::new(r.journal(), 1000).unwrap();
+    assert_eq!(d.at(SHOT_TTL + RETURN_FRAMES).zoom, 1.0);
+}
+
+#[test]
+fn every_framing_keeps_the_ears_in_frame() {
+    // Highest ear tip measured in the wide program frame over two takes: row 78 of 720.
+    let ear = 78.0 / 720.0;
+    let top = |p: Framing| p.at[1] - (ANCHOR[1] - ear) / p.zoom;
+    for s in [Shot::Wide, Shot::Medium, Shot::Close] {
+        assert!(top(framing(s)) > 0.02, "{s:?} {}", top(framing(s)));
+    }
+    for s in [Shot::Wide, Shot::Medium] {
+        let (from, to) = (framing(s), pushed(s));
+        for i in 0..=PUSH_FRAMES {
+            let t = ease(i as f32 / PUSH_FRAMES as f32);
+            let p = Framing { zoom: lerp(from.zoom, to.zoom, t), at: [0.5, lerp(from.at[1], to.at[1], t)] };
+            assert!(top(p) > 0.02, "push from {s:?} at {i}: {}", top(p));
+        }
+    }
 }
 
 #[test]
