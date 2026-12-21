@@ -151,6 +151,9 @@ pub fn main(args: Vec<String>) -> i32 {
         crate::data::take_flag(&args);
         return crate::live::main(&args[1..]);
     }
+    if args.first().map(String::as_str) == Some("booth") {
+        return crate::booth::main(&args[1..]);
+    }
     match run(&args) {
         Ok(v) => {
             out(&v);

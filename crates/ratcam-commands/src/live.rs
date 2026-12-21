@@ -610,6 +610,12 @@ fn headroom(mut cam: raster::Camera, fits: &[ratcam_avatar::mesh::Tri]) -> raste
 }
 
 fn render_frame(s: &Session, canvas: &mut raster::Canvas, frame: u32) {
+    render_program(s, canvas, frame, None)
+}
+
+/// Render one frame, optionally re-aimed and with the booth graphic. `None` is the
+/// undirected program path, unchanged.
+fn render_program(s: &Session, canvas: &mut raster::Canvas, frame: u32, program: Option<crate::booth::Program>) {
     let (scene, _) = render::build_scene(s, rat::Overlays::default());
     let (cam, mut style) = if s.avatar.is_some() {
         let (cam, style, _) = render::shot_setup(s, "webcam", 1.);
@@ -618,12 +624,19 @@ fn render_frame(s: &Session, canvas: &mut raster::Canvas, frame: u32) {
     } else {
         (render::camera(&s.views[0]), raster::Style::default())
     };
+    let cam = match program {
+        Some(p) => crate::booth::aim(cam, p, canvas.w as f32 / canvas.h as f32),
+        None => cam,
+    };
     style.soft_window = s.live.soft_window;
     style.bg_top = s.live.bg_top;
     style.bg_bottom = s.live.bg_bottom;
     if style.bg_top == style.bg_bottom { style.daylight = false; }
     style.photo_frame = (style.daylight && s.live.photo_camera).then_some(frame);
     raster::render(&scene, &cam, &style, canvas);
+    if let Some(p) = program {
+        crate::booth::composite(&mut canvas.rgba, canvas.w, canvas.h, crate::booth::GraphicId::BargainBin, p.graphic);
+    }
 }
 
 fn live_session(w: usize, h: usize) -> Session {
