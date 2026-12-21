@@ -38,7 +38,7 @@ struct Varying {
     @builtin(position) clip: vec4f,
     @location(0) @interpolate(perspective,centroid) pt: vec4f,
     @location(1) tangent: vec3f,
-    @location(2) @interpolate(flat) material: vec2f,
+    @location(2) @interpolate(flat) material: vec3f,
 }
 @vertex fn ribbon(@builtin(vertex_index) i:u32, @location(0) a:vec4f, @location(1) b:vec4f,
                   @location(2) ta:vec4f, @location(3) tb:vec4f, @location(4) mat:vec4f) -> Varying {
@@ -49,12 +49,14 @@ struct Varying {
     let perp = vec2f(-d.y,d.x)/max(.0001,length(d.xy));
     let fine = 1.-smoothstep(.85,1.,t.w);
     let offset = select(-1.,1.,(i&1u)==1u)*perp*max(p.w,.030*fine);
-    return Varying(project(v+vec3f(offset,0.)),vec4f(v,t.w),d,mat.xy);
+    return Varying(project(v+vec3f(offset,0.)),vec4f(v,t.w),d,mat.xyz);
 }
+// Root, band and tip per pigment row. Row 0 means the constants below.
+@group(0) @binding(2) var<uniform> ramps: array<array<vec4f,3>,64>;
 fn agouti(t:f32) -> vec3f {
-    let root = vec3f(.0666,.0382,.0222);
-    let straw = vec3f(.6514,.4564,.2423);
-    let point = vec3f(.0369,.0242,.0194);
+    return banded(t,vec3f(.0666,.0382,.0222),vec3f(.6514,.4564,.2423),vec3f(.0369,.0242,.0194));
+}
+fn banded(t:f32, root:vec3f, straw:vec3f, point:vec3f) -> vec3f {
     return mix(mix(root,straw,smoothstep(.445,.515,t)),point,smoothstep(.755,.825,t));
 }
 @fragment fn fibre(in:Varying) -> @location(0) vec4f {
@@ -73,6 +75,10 @@ fn agouti(t:f32) -> vec3f {
     if kind==2. { color=mix(vec3f(.093,.076,.062),vec3f(.79,.78,.77),smoothstep(.36,.91,t)); }
     if kind==3. { color=vec3f(.7913,.7157,.6105); }
     if kind==4. { color=vec3f(.0612,.0409,.0296); }
+    if in.material.z>0. {
+        let ramp = ramps[u32(in.material.z)];
+        color = select(mix(ramp[0].xyz,ramp[1].xyz,t),banded(t,ramp[0].xyz,ramp[1].xyz,ramp[2].xyz),kind==1.);
+    }
     let cover = .13+.87*exit;
     let diffuse = color*lighting(n,p)*in.material.y;
     // Backlit fibres scatter broad, nearly neutral window light across the contour.

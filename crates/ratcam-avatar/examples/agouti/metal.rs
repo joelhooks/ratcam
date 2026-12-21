@@ -63,7 +63,7 @@ pub(super) fn run(path: &Path, mode: &str, coat: &Coat) -> Result<()> {
     let hair = make(true);
     let buffer = device.create_buffer_init(&w::util::BufferInitDescriptor {
         label: None,
-        contents: bytemuck::cast_slice(&coat.0),
+        contents: bytemuck::cast_slice(&coat.segments),
         usage: w::BufferUsages::VERTEX,
     });
     let uniform = device.create_buffer(&w::BufferDescriptor {
@@ -72,18 +72,26 @@ pub(super) fn run(path: &Path, mode: &str, coat: &Coat) -> Result<()> {
         mapped_at_creation: false,
         usage: w::BufferUsages::UNIFORM | w::BufferUsages::COPY_DST,
     });
-    let bind = |pipeline: &w::RenderPipeline| {
+    let mut ramps = coat.ramps.clone();
+    ramps.resize(MAX_RAMPS, [[0.; 4]; 3]);
+    let ramps = device.create_buffer_init(&w::util::BufferInitDescriptor {
+        label: None,
+        contents: bytemuck::cast_slice(&ramps),
+        usage: w::BufferUsages::UNIFORM,
+    });
+    let entries = [(0, &uniform), (2, &ramps)].map(|(binding, buffer)| w::BindGroupEntry {
+        binding,
+        resource: buffer.as_entire_binding(),
+    });
+    let bind = |pipeline: &w::RenderPipeline, entries: &[w::BindGroupEntry]| {
         device.create_bind_group(&w::BindGroupDescriptor {
             label: None,
             layout: &pipeline.get_bind_group_layout(0),
-            entries: &[w::BindGroupEntry {
-                binding: 0,
-                resource: uniform.as_entire_binding(),
-            }],
+            entries,
         })
     };
-    let room_view = bind(&plate);
-    let hair_view = bind(&hair);
+    let room_view = bind(&plate, &entries[..1]);
+    let hair_view = bind(&hair, &entries);
     let (width, height) = if mode == "bench" {
         (1280, 720)
     } else {
@@ -199,7 +207,7 @@ pub(super) fn run(path: &Path, mode: &str, coat: &Coat) -> Result<()> {
             pass.set_pipeline(&hair);
             pass.set_bind_group(0, &hair_view, &[]);
             pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.draw(0..4, 0..coat.0.len() as u32);
+            pass.draw(0..4, 0..coat.segments.len() as u32);
         }
         {
             let mut pass = enc.begin_render_pass(&w::RenderPassDescriptor {
