@@ -33,6 +33,8 @@ Use the trailing 30 ms of mono PCM normalized to ±1. Sum Hann-windowed real FFT
 
 `face_fill` (default off) adjusts only the indirect return on the facial coat under `room_light`. The weight follows the rest geometry, not the camera. Compare open and closed eyes, both cheek planes and the chest in matched frames.
 
+For live timing, compare `/status` snapshots from the same process. `stats.late_frames` counts missed publication deadlines, matching `--trace-frames`. `stats.over_budget_frames` counts frames taking longer than one target period (33⅓ ms at 30 fps), even if the schedule differs. `stats.max_frame_ms` is the longest tick-to-publication time since startup, not a windowed maximum. These include JPEG encoding, not downstream OBS or call latency. `render_ms` and `encode_ms` are averages. Replay cannot measure live timing.
+
 The output is concatenated JPEGs (`frames.mjpg`) and one status row per frame (`trace.jsonl`). For example, mux a matching audio track with:
 
 ```sh

@@ -193,6 +193,15 @@ pub struct LiveStats {
     /// Connected stream clients (OBS is one).
     pub clients: usize,
     pub frames: u64,
+    /// Publications past the scheduled deadline since start (same as trace late).
+    #[serde(default)]
+    pub late_frames: u64,
+    /// Frames taking longer than one target period from tick to publication.
+    #[serde(default)]
+    pub over_budget_frames: u64,
+    /// Longest tick-to-publication time since start, including JPEG encoding (ms).
+    #[serde(default)]
+    pub max_frame_ms: f64,
     /// Source used on the last frame, including fallback.
     #[serde(default)]
     pub voice_src: VoiceSource,
@@ -679,7 +688,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let mut last = t0;
     let mut next = t0;
     let mut frame = 0u32;
-    let encoder = pipeline::Pipeline::new(frames.clone(), s.live.stats.clone(), quality, t0);
+    let encoder = pipeline::Pipeline::new(frames.clone(), s.live.stats.clone(), quality, t0, period);
 
     loop {
         // Commands first, so a call lands in the very next frame.

@@ -3,6 +3,28 @@
 use super::*;
 use ratcam_avatar::speech::Mouth;
 
+impl LiveStats {
+    fn record_timing(&mut self, elapsed: Duration, period: Duration, late: bool) {
+        self.late_frames += u64::from(late);
+        self.over_budget_frames += u64::from(elapsed > period);
+        self.max_frame_ms = self.max_frame_ms.max(elapsed.as_secs_f64() * 1000.);
+    }
+}
+
+#[test]
+fn publication_deadline_and_elapsed_budget_are_distinct() {
+    let mut stats = LiveStats::default();
+    let period = Duration::from_secs_f64(1. / 30.);
+    stats.record_timing(period, period, false);
+    assert_eq!((stats.late_frames, stats.over_budget_frames), (0, 0));
+    stats.record_timing(Duration::from_millis(39), period, true);
+    // Catch-up can miss the scheduled deadline despite a short frame.
+    stats.record_timing(Duration::from_millis(20), period, true);
+    stats.record_timing(Duration::from_millis(16), period, false);
+    assert_eq!((stats.late_frames, stats.over_budget_frames), (2, 1));
+    assert_eq!(stats.max_frame_ms, 39.);
+}
+
 pub(super) struct Frame {
     pub pixels: Vec<u8>,
     pub start: Instant,
@@ -17,7 +39,7 @@ pub(super) struct Pipeline {
 }
 
 impl Pipeline {
-    pub fn new(frames: Arc<Frames>, stats: LiveStats, quality: u8, epoch: Instant) -> Self {
+    pub fn new(frames: Arc<Frames>, stats: LiveStats, quality: u8, epoch: Instant, period: Duration) -> Self {
         let (jobs, rx) = mpsc::sync_channel::<Frame>(1);
         let (tx, buffers) = mpsc::sync_channel(1);
         let (w, h) = (stats.width, stats.height);
@@ -45,12 +67,15 @@ impl Pipeline {
                 *frames.latest.lock().unwrap() = (stats.frames, Arc::new(jpeg.clone()));
                 frames.cv.notify_all();
                 let now = Instant::now();
+                let elapsed = now - job.start;
+                let late = now > job.deadline;
+                stats.record_timing(elapsed, period, late);
                 if let Some(cue) = job.cue {
                     eprintln!(
                         "{}",
                         serde_json::json!({
                             "frame":stats.frames, "t":(job.start-epoch).as_secs_f64(),
-                            "ms":(now-job.start).as_secs_f64()*1000., "late":now>job.deadline,
+                            "ms":elapsed.as_secs_f64()*1000., "late":late,
                             "render_ms":job.render.as_secs_f64()*1000., "encode_ms":encode.as_secs_f64()*1000.,
                             "jaw":cue.jaw,"aa":cue.weights[0],"oh":cue.weights[2]
                         })

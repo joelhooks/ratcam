@@ -3734,9 +3734,22 @@
                 "format": "float",
                 "type": "number"
               },
+              "late_frames": {
+                "default": 0,
+                "description": "Publications past the scheduled deadline since start (same as trace late).",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
               "listening": {
                 "description": "Caller activity after the pause gate (no audio retained).",
                 "type": "boolean"
+              },
+              "max_frame_ms": {
+                "default": 0.0,
+                "description": "Longest tick-to-publication time since start, including JPEG encoding (ms).",
+                "format": "double",
+                "type": "number"
               },
               "mouth": {
                 "description": "Current jaw drive from voice, 0..1.",
@@ -3747,6 +3760,13 @@
                 "description": "Current pause response, 0..1.",
                 "format": "float",
                 "type": "number"
+              },
+              "over_budget_frames": {
+                "default": 0,
+                "description": "Frames taking longer than one target period from tick to publication.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
               },
               "render_ms": {
                 "description": "Mean per-frame scene build + raster, and JPEG encode, over the last second (ms).",
@@ -4020,9 +4040,22 @@
                 "format": "float",
                 "type": "number"
               },
+              "late_frames": {
+                "default": 0,
+                "description": "Publications past the scheduled deadline since start (same as trace late).",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
               "listening": {
                 "description": "Caller activity after the pause gate (no audio retained).",
                 "type": "boolean"
+              },
+              "max_frame_ms": {
+                "default": 0.0,
+                "description": "Longest tick-to-publication time since start, including JPEG encoding (ms).",
+                "format": "double",
+                "type": "number"
               },
               "mouth": {
                 "description": "Current jaw drive from voice, 0..1.",
@@ -4033,6 +4066,13 @@
                 "description": "Current pause response, 0..1.",
                 "format": "float",
                 "type": "number"
+              },
+              "over_budget_frames": {
+                "default": 0,
+                "description": "Frames taking longer than one target period from tick to publication.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
               },
               "render_ms": {
                 "description": "Mean per-frame scene build + raster, and JPEG encode, over the last second (ms).",
