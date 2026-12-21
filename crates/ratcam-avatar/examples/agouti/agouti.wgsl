@@ -11,8 +11,7 @@ fn lighting(n: vec3f, p: vec3f) -> vec3f {
     let bounce = normalize(vec3f(-100.,55.,65.)-p);
     let k = max(0.,(dot(n,key)+.54)/1.54);
     let b = max(0.,(dot(n,bounce)+.53)/1.53);
-    let rim = smoothstep(.15,.95,n.x)*(1.-smoothstep(.28,.94,n.z));
-    return vec3f(.23) + 1.5*k*vec3f(1.,.96,.90) + .35*b*vec3f(1.,.90,.81) + 1.85*rim;
+    return vec3f(.17) + 1.38*k*vec3f(1.,.96,.90) + .32*b*vec3f(1.,.90,.81);
 }
 fn display(linear: vec3f) -> vec3f {
     return pow(linear/(1.+.52*linear), vec3f(1./2.2));
@@ -76,12 +75,12 @@ fn agouti(t:f32) -> vec3f {
     let cover = .13+.87*exit;
     let diffuse = color*lighting(n,p)*in.material.y;
     // Backlit fibres scatter broad, nearly neutral window light across the contour.
-    let through = pow(1.-clamp(n.z,0.,1.),2.) * (.09+.46*smoothstep(-.3,.85,n.x+.45*n.y));
+    let through = pow(1.-clamp(n.z,0.,1.),2.) * (.045+.20*smoothstep(-.3,.85,n.x+.45*n.y));
     let warm = vec3f(1.,.83,.70);
     let scatter = (.042+.14*exit)*sheen + through;
-    let return_light = (.10*smoothstep(-.20,.92,n.x)+.04*smoothstep(.35,.95,n.y))*warm;
+    let return_light = (.057*smoothstep(-.20,.92,n.x)+.023*smoothstep(.35,.95,n.y))*warm;
     let radiance = diffuse*vec3f(1.08,.94,.88)+scatter*warm+return_light;
-    let window = .74+.51*smoothstep(-.78,.85,n.x+n.y*.48);
+    let window = .70+.42*smoothstep(-.78,.85,n.x+n.y*.48);
     let lit = select(cover*radiance*window, color*(.80+.28*max(n.x,0.)), kind>=3.);
     return vec4f(display(lit),1.);
 }
