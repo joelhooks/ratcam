@@ -634,8 +634,8 @@ fn render_program(s: &Session, canvas: &mut raster::Canvas, frame: u32, program:
     if style.bg_top == style.bg_bottom { style.daylight = false; }
     style.photo_frame = (style.daylight && s.live.photo_camera).then_some(frame);
     raster::render(&scene, &cam, &style, canvas);
-    if let Some(p) = program {
-        crate::booth::composite(&mut canvas.rgba, canvas.w, canvas.h, crate::booth::GraphicId::BargainBin, p.graphic);
+    if let Some((id, t)) = program.and_then(|p| p.id.map(|id| (id, p.graphic))) {
+        crate::booth::composite(&mut canvas.rgba, canvas.w, canvas.h, id, t);
     }
 }
 

@@ -19,6 +19,7 @@ use ratcam_avatar::{Vec3, raster};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, Write};
+use std::path::Path;
 
 pub const VERSION: u32 = 1;
 pub const FPS: u32 = 30;
@@ -37,6 +38,8 @@ const RETURN_FRAMES: u32 = 30;
 const FADE_FRAMES: u32 = 12;
 const AIM_FRAMES: u32 = 18;
 const PUSH_FACTOR: f32 = 0.82;
+/// Longest take a journal may cover (10 minutes). Keeps every guard sum far from overflow.
+pub const MAX_FRAMES: u32 = 10 * 60 * FPS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -101,9 +104,12 @@ pub struct Program {
     pub at: [f32; 2],
     /// Graphic coverage 0..1 (eased in and out; never a flash).
     pub graphic: f32,
+    /// The graphic being drawn, whenever `graphic > 0`.
+    pub id: Option<GraphicId>,
 }
 
 /// The face in the base (wide) program frame, 0..1, y down: between the eyes and the nose.
+/// Measured on the `close_frame` program lens; a directed replay requires that lens.
 pub const ANCHOR: [f32; 2] = [0.53, 0.40];
 /// Where the face moves while the over-the-shoulder box is up.
 const SHOULDER_X: f32 = 0.34;
@@ -118,7 +124,8 @@ fn framing(s: Shot) -> Framing {
     match s {
         Shot::Wide => Framing { zoom: 1.0, at: ANCHOR },
         Shot::Medium => Framing { zoom: 0.78, at: [0.5, 0.41] },
-        Shot::Close => Framing { zoom: 0.6, at: [0.5, 0.43] },
+        // Wide enough, and low enough, that both ear tips stay in frame on head turns.
+        Shot::Close => Framing { zoom: 0.66, at: [0.5, 0.47] },
     }
 }
 
@@ -166,17 +173,18 @@ struct State {
     cam_due: Option<u32>,
     /// (shown at, hides at) of the current or most recent graphic.
     graphic: Option<(u32, u32)>,
+    graphic_id: Option<GraphicId>,
 }
 
 impl State {
     fn new() -> State {
         let w = framing(Shot::Wide);
-        State { cam: Move { from: w, to: w, start: 0, len: 0 }, shot: Shot::Wide, pushed: false, cam_due: None, graphic: None }
+        State { cam: Move { from: w, to: w, start: 0, len: 0 }, shot: Shot::Wide, pushed: false, cam_due: None, graphic: None, graphic_id: None }
     }
 
     /// The frame at which the last graphic has fully cleared (box out, aim back).
     fn clear_at(&self) -> u32 {
-        self.graphic.map_or(0, |(_, b)| b + FADE_FRAMES + AIM_FRAMES)
+        self.graphic.map_or(0, |(_, b)| b.saturating_add(FADE_FRAMES + AIM_FRAMES))
     }
 
     /// Whether a graphic is shown at `f` (not yet hidden by its beat or TTL).
@@ -187,6 +195,11 @@ impl State {
     /// Whether the graphic still owns the frame at `f`: shown, fading or re-aiming.
     fn graphic_busy(&self, f: u32) -> bool {
         self.graphic.is_some() && f < self.clear_at()
+    }
+
+    /// The frame at which the current camera move (cut, push or TTL return) settles.
+    fn still_at(&self) -> u32 {
+        self.cam.start.saturating_add(self.cam.len)
     }
 
     /// Run the shot TTL up to frame `f`. A shot never expires under a graphic: the
@@ -217,7 +230,10 @@ impl State {
                 self.cam = Move { from, to, start: f, len: PUSH_FRAMES };
                 self.pushed = true;
             }
-            Cue::GraphicShow { .. } => self.graphic = Some((f, f + GRAPHIC_TTL)),
+            Cue::GraphicShow { id } => {
+                self.graphic = Some((f, f.saturating_add(GRAPHIC_TTL)));
+                self.graphic_id = Some(id);
+            }
             Cue::GraphicHide {} => {
                 if let Some((a, _)) = self.graphic {
                     self.graphic = Some((a, f));
@@ -225,7 +241,7 @@ impl State {
             }
         }
         if b.cue.is_camera() {
-            self.cam_due = Some(f + SHOT_TTL);
+            self.cam_due = Some(f.saturating_add(SHOT_TTL));
         }
     }
 
@@ -234,13 +250,14 @@ impl State {
         let (aim, fade) = match self.graphic {
             Some((a, b)) if f >= a => {
                 let ramp = |start: u32, len: u32| ease(f.saturating_sub(start) as f32 / len as f32) * (f >= start) as u8 as f32;
-                let fade = ramp(a + AIM_FRAMES, FADE_FRAMES).min(1.0 - ramp(b, FADE_FRAMES));
-                let aim = ramp(a, AIM_FRAMES).min(1.0 - ramp(b + FADE_FRAMES, AIM_FRAMES));
+                let fade = ramp(a.saturating_add(AIM_FRAMES), FADE_FRAMES).min(1.0 - ramp(b, FADE_FRAMES));
+                let aim = ramp(a, AIM_FRAMES).min(1.0 - ramp(b.saturating_add(FADE_FRAMES), AIM_FRAMES));
                 (aim, fade)
             }
             _ => (0.0, 0.0),
         };
-        Program { zoom: cam.zoom, at: [lerp(cam.at[0], SHOULDER_X, aim), cam.at[1]], graphic: fade }
+        let id = if fade > 0.0 { self.graphic_id } else { None };
+        Program { zoom: cam.zoom, at: [lerp(cam.at[0], SHOULDER_X, aim), cam.at[1]], graphic: fade, id }
     }
 }
 
@@ -255,9 +272,12 @@ pub struct Recorder {
 }
 
 impl Recorder {
-    /// `frames` is the take length: beats must land in 0..frames.
-    pub fn new(frames: u32) -> Recorder {
-        Recorder { frames, beats: Vec::new(), zooms: 0, state: State::new() }
+    /// `frames` is the take length: beats must land in 0..frames, at most `MAX_FRAMES`.
+    pub fn new(frames: u32) -> Result<Recorder, String> {
+        if frames == 0 || frames > MAX_FRAMES {
+            return Err(format!("take length must be 1..={MAX_FRAMES} frames"));
+        }
+        Ok(Recorder { frames, beats: Vec::new(), zooms: 0, state: State::new() })
     }
 
     pub fn offer(&mut self, b: Beat) -> Result<(), String> {
@@ -265,7 +285,7 @@ impl Recorder {
             return Err(format!("frame {} is past the take (0..{})", b.frame, self.frames));
         }
         if let Some(last) = self.beats.last() {
-            if b.frame < last.frame + GAP {
+            if b.frame < last.frame.saturating_add(GAP) {
                 return Err(format!("frame {} is under the {GAP}-frame gap after frame {}", b.frame, last.frame));
             }
         }
@@ -284,9 +304,13 @@ impl Recorder {
             }
             Cue::CameraCut { name } if name == next.shot && !next.pushed => return Err(format!("already on {}", shot_name(name))),
             Cue::CameraPushIn {} if next.pushed => return Err("already pushed in".into()),
+            Cue::CameraPushIn {} if next.shot == Shot::Close => return Err("no push from close; push from wide or medium".into()),
             Cue::GraphicShow { .. } if next.graphic_busy(f) => return Err(format!("a graphic is up or clearing until frame {}", next.clear_at())),
             Cue::GraphicShow { .. } if next.pushed || next.shot == Shot::Close => {
                 return Err("cut to wide or medium before showing a graphic".into());
+            }
+            Cue::GraphicShow { .. } if f < next.still_at() => {
+                return Err(format!("the camera is still moving until frame {}", next.still_at()));
             }
             Cue::GraphicHide {} if !next.graphic_up(f) => return Err("no graphic is up".into()),
             _ => {}
@@ -323,7 +347,7 @@ impl Director {
         if j.version != VERSION || j.fps != FPS {
             return Err(format!("director journal must be version {VERSION} at {FPS} fps"));
         }
-        let mut r = Recorder::new(frames);
+        let mut r = Recorder::new(frames)?;
         for (i, b) in j.events.iter().enumerate() {
             r.offer(*b).map_err(|e| format!("director event {i}: {e}"))?;
         }
@@ -337,7 +361,7 @@ impl Director {
             s.expire(b.frame);
             s.apply(*b);
         }
-        s.expire(f + 1);
+        s.expire(f.saturating_add(1));
         s.program(f)
     }
 }
@@ -459,7 +483,12 @@ pub fn composite(rgba: &mut [u8], w: usize, h: usize, id: GraphicId, t: f32) {
     if t <= 0.0 {
         return;
     }
-    let GraphicId::BargainBin = id;
+    match id {
+        GraphicId::BargainBin => bargain_bin(rgba, w, h, t),
+    }
+}
+
+fn bargain_bin(rgba: &mut [u8], w: usize, h: usize, t: f32) {
     let [x0, y0, x1, y1] = graphic_rect(w, h);
     let slide = (1.0 - t) * 0.03 * w as f32;
     let (x0, x1) = (x0 + slide, x1 + slide);
@@ -500,22 +529,57 @@ fn flag(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
 }
 
-/// Read JSONL beats from `input`, reply per line on `output`, and return the journal at EOF.
-pub fn record(frames: u32, input: impl BufRead, mut output: impl Write) -> Result<Journal, String> {
-    let mut r = Recorder::new(frames);
+/// Read JSONL beats from `input` and reply per line on `output`. `saved` runs after every
+/// accepted beat with the journal so far, and once more at EOF.
+pub fn record(
+    frames: u32,
+    input: impl BufRead,
+    mut output: impl Write,
+    mut saved: impl FnMut(&Journal) -> Result<(), String>,
+) -> Result<Journal, String> {
+    let mut r = Recorder::new(frames)?;
     for line in input.lines() {
         let line = line.map_err(|e| e.to_string())?;
         if line.trim().is_empty() {
             continue;
         }
         let verdict = serde_json::from_str::<Beat>(&line).map_err(|e| e.to_string()).and_then(|b| r.offer(b));
+        let accepted = verdict.is_ok();
+        if accepted {
+            saved(&r.journal())?;
+        }
         let reply = match verdict {
             Ok(()) => serde_json::json!({"accepted": true}),
             Err(reason) => serde_json::json!({"accepted": false, "reason": reason}),
         };
         writeln!(output, "{reply}").and_then(|_| output.flush()).map_err(|e| e.to_string())?;
     }
-    Ok(r.journal())
+    let j = r.journal();
+    saved(&j)?;
+    Ok(j)
+}
+
+/// Write `j` to `out` durably: a fsynced sibling temp file, then a no-clobber link for the
+/// first write and an atomic rename after that. A crash leaves either no journal (so a retry
+/// can create it) or a complete journal of the beats accepted so far.
+fn save(out: &Path, first: &mut bool, j: &Journal) -> Result<(), String> {
+    let tmp = out.with_extension(format!("partial-{}", std::process::id()));
+    let text = serde_json::to_string_pretty(j).map_err(|e| e.to_string())?;
+    let mut f = std::fs::File::create_new(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    let wrote = f.write_all(text.as_bytes()).and_then(|_| f.sync_all());
+    let placed = wrote.and_then(|_| {
+        if *first {
+            std::fs::hard_link(&tmp, out).and_then(|_| std::fs::remove_file(&tmp))
+        } else {
+            std::fs::rename(&tmp, out)
+        }
+    });
+    if let Err(e) = placed {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("{}: {e}", out.display()));
+    }
+    *first = false;
+    Ok(())
 }
 
 pub fn main(args: &[String]) -> i32 {
@@ -525,13 +589,18 @@ pub fn main(args: &[String]) -> i32 {
             Ok(())
         }
         Some("record") => (|| -> Result<(), String> {
-            let frames: u32 = flag(args, "--frames").and_then(|f| f.parse().ok()).ok_or("record needs --frames N (the take length)")?;
+            let frames: u32 = flag(args, "--frames")
+                .and_then(|f| f.parse().ok())
+                .filter(|f| (1..=MAX_FRAMES).contains(f))
+                .ok_or(format!("record needs --frames N (the take length, 1..={MAX_FRAMES})"))?;
             let out = flag(args, "--out").ok_or("record needs --out NEW_JOURNAL.json")?;
-            let mut file = std::fs::File::create_new(&out).map_err(|e| format!("{out}: {e}"))?;
+            let path = Path::new(&out);
+            if path.exists() {
+                return Err(format!("{out} already exists; journals are never overwritten"));
+            }
+            let mut first = true;
             let stdin = std::io::stdin();
-            let j = record(frames, stdin.lock(), std::io::stdout().lock())?;
-            let text = serde_json::to_string_pretty(&j).map_err(|e| e.to_string())?;
-            file.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+            let j = record(frames, stdin.lock(), std::io::stdout().lock(), |j| save(path, &mut first, j))?;
             eprintln!("{}", serde_json::json!({"journal": out, "events": j.events.len()}));
             Ok(())
         })(),

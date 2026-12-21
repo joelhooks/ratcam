@@ -43,7 +43,8 @@ fn a_booth_journal_reframes_without_touching_the_performance() {
     let levels = vec!["[-12,-120]"; 140].join(",");
     let run = |name: &str, director: &str| {
         let input = root.join(format!("{name}.json"));
-        fs::write(&input, format!(r#"{{"seed":19,"warm_frames":3,"settings":{{"voice_src":"play"}},"levels":[{levels}]{director}}}"#)).unwrap();
+        let lens = if name == "wide-lens" { "false" } else { "true" };
+        fs::write(&input, format!(r#"{{"seed":19,"warm_frames":3,"settings":{{"voice_src":"play","close_frame":{lens}}},"levels":[{levels}]{director}}}"#)).unwrap();
         let path = root.join(name);
         let status = Command::new(env!("CARGO_BIN_EXE_ratcam"))
             .env_remove("RATCAM_GLB")
@@ -68,5 +69,51 @@ fn a_booth_journal_reframes_without_touching_the_performance() {
     assert!(run("gap", gap).is_none());
     let free = r#","director":{"version":1,"fps":30,"events":[{"frame":10,"cue":{"tool":"graphic_show","id":"https://example.com/x.png"}}]}"#;
     assert!(run("free", free).is_none());
+    // The face anchor is measured on the close_frame lens; other lenses are refused.
+    assert!(run("wide-lens", journal).is_none());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn booth_record_round_trips_jsonl_and_never_overwrites() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let root = std::env::temp_dir().join(format!("ratcam-booth-cli-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let out = root.join("journal.json");
+    let record = |input: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ratcam"))
+            .args(["booth", "record", "--frames", "739", "--out"]).arg(&out)
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+            .spawn().unwrap();
+        child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let lines = [
+        r#"{"frame":90,"cue":{"tool":"camera_cut","name":"medium"}}"#,
+        r#"{"frame":100,"cue":{"tool":"camera_push_in"}}"#,
+        r#"{"frame":300,"cue":{"tool":"graphic_show","id":"bargain_bin"}}"#,
+        r#"{"frame":400,"cue":{"tool":"graphic_show_text","text":"hi"}}"#,
+    ];
+    let o = record(&(lines.join("\n") + "\n"));
+    assert!(o.status.success());
+    let replies: Vec<serde_json::Value> = String::from_utf8(o.stdout).unwrap().lines()
+        .map(|l| serde_json::from_str(l).unwrap()).collect();
+    let accepted: Vec<bool> = replies.iter().map(|r| r["accepted"].as_bool().unwrap()).collect();
+    assert_eq!(accepted, [true, false, true, false]);
+    let j: serde_json::Value = serde_json::from_slice(&fs::read(&out).unwrap()).unwrap();
+    assert_eq!(j["version"], 1);
+    assert_eq!(j["events"].as_array().unwrap().len(), 2);
+    assert_eq!(j["events"][1]["cue"]["id"], "bargain_bin");
+    // Never overwrites a journal, and leaves no temp files behind.
+    assert!(!record(lines[0]).status.success());
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    let bad = Command::new(env!("CARGO_BIN_EXE_ratcam"))
+        .args(["booth", "record", "--frames", "99999999", "--out"]).arg(root.join("big.json"))
+        .stdin(Stdio::null()).output().unwrap();
+    assert!(!bad.status.success());
+    let tools = Command::new(env!("CARGO_BIN_EXE_ratcam")).args(["booth", "tools"]).output().unwrap();
+    let schema: serde_json::Value = serde_json::from_slice(&tools.stdout).unwrap();
+    assert_eq!(schema["guards"]["gap_frames"], 60);
     fs::remove_dir_all(root).unwrap();
 }

@@ -47,6 +47,9 @@ pub(super) fn run(
     let mut s = live_session(w, h);
     s.call(Source::Cli, "live.set", take.settings, &CallOpts::default())
         .map_err(|e| e.message)?;
+    if director.is_some() && !s.live.close_frame {
+        return Err("a director journal needs the close_frame program lens (settings.close_frame: true)".into());
+    }
     s.live.stats.running = true;
     let dir = Path::new(&out);
     fs::create_dir(dir).map_err(|e| format!("{out}: {e}"))?;
