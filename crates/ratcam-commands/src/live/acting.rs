@@ -74,7 +74,7 @@ pub(super) struct Actor {
     gap_start: Option<f32>,
     gap_blink: f32,
     last_sound: f32,
-    speaking: bool,
+    pub(super) speaking: bool,
     last_caller: f32,
     pub(super) listening: bool,
     phrase_start: f32,

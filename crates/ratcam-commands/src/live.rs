@@ -103,6 +103,9 @@ pub struct LiveCtl {
     /// Reduce warm indirect fill on the facial coat without changing the window key.
     #[serde(default)]
     pub face_fill: bool,
+    /// Cut to medium on the rat's first phrase of each call, then ease back to wide.
+    #[serde(default)]
+    pub setup_shot: bool,
     #[serde(skip)]
     #[schemars(skip)]
     pub bands: Option<[f32; 6]>,
@@ -160,6 +163,7 @@ impl Default for LiveCtl {
             photo_camera: false,
             room_light: false,
             face_fill: false,
+            setup_shot: false,
             bands: None,
             shaped: None,
             playback: None,
@@ -735,7 +739,10 @@ fn run(args: &[String]) -> Result<(), String> {
         let r0 = Instant::now();
         // The scheduled time, not `now`: wake-up jitter must not stutter an eased move.
         let ready = booth_ready(&s);
-        let program = s.booth.as_mut().and_then(|b| b.program(next, ready));
+        let program = match s.booth.as_mut() {
+            Some(booth) => booth.program(next, ready),
+            None => s.setup.program(s.live.setup_shot, idle.actor.speaking, next, ready),
+        };
         render_program(&s, &mut canvas, frame, program);
         frame = frame.wrapping_add(1);
         s.model.rig = saved;

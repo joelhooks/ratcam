@@ -553,6 +553,15 @@ struct BoothCall {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct CallParams {
+    /// Opaque per-call id, 16 to 128 letters, digits, _ or -. Never a name or number.
+    call: String,
+    /// True while the call is up, at least every 15 s. False when it ends.
+    up: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct BoothCue {
     call: String,
     /// Frames since the call opened, as admitted by the bridge.
@@ -616,6 +625,9 @@ pub struct LiveSetParams {
     pub room_light: Option<bool>,
     /// Cool and reduce indirect facial coat light with room lighting enabled.
     pub face_fill: Option<bool>,
+    /// Cut to medium on the rat's first phrase of each `live.call`, then ease back to wide.
+    /// Needs acting and close_frame, and nothing worn. Switched on, it starts with the next call.
+    pub setup_shot: Option<bool>,
     /// Compare the live acting layer with legacy idle on the same camera.
     pub acting: Option<bool>,
     /// Reduce idle drift and let the ears and wrists settle after the head and arms.
@@ -1037,6 +1049,15 @@ fn build() -> Vec<Command> {
             s.live.caller = Some((std::time::Instant::now(), level));
             Ok(VoiceResult { level })
         }),
+        command("live.call", Live, false, "Call monitor only: a call is up (repeat at least every 15 s) or over. It drives the optional `setup_shot`. Returns the shot's phase and cuts. Not logged in activity.", |s, p: CallParams| {
+            let now = std::time::Instant::now();
+            if p.up {
+                s.setup.up(&p.call, now).map_err(|e| CmdError::new("conflict", e))?;
+            } else {
+                s.setup.down(&p.call, now);
+            }
+            Ok(s.setup.status())
+        }),
         command("booth.status", Read, false, "The live booth: phase, guard version, refusals and the journal of accepted beats. Needs `ratcam live --booth SOCKET`.", |s, _: NoParams| {
             Ok(booth(s)?.status())
         }),
@@ -1101,6 +1122,7 @@ fn build() -> Vec<Command> {
             if let Some(x) = p.photo_camera { l.photo_camera = x }
             if let Some(x) = p.room_light { l.room_light = x }
             if let Some(x) = p.face_fill { l.face_fill = x }
+            if let Some(x) = p.setup_shot { l.setup_shot = x }
             if let Some(x) = p.idle { l.idle = x }
             if let Some(x) = p.acting { l.acting = x }
             if let Some(x) = p.quiet_holds { l.quiet_holds = x }

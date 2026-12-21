@@ -52,7 +52,8 @@ pub struct Status {
     pub journal: Journal,
 }
 
-fn wide() -> Program {
+/// The plain feed's framing. Every path leaves it alone, so wide frames never pass through `aim`.
+pub(crate) fn wide() -> Program {
     let Framing { zoom, at } = framing(Shot::Wide);
     Program { zoom, at, graphic: 0.0, id: None }
 }
@@ -86,7 +87,7 @@ impl Stage {
         if matches!(self.phase, Phase::Open { .. }) {
             return Err("another call is open".into());
         }
-        if self.opened.iter().any(|c| c == call) {
+        if self.knows(call) {
             return Err("this call has already been opened".into());
         }
         self.opened.push(call.into());
@@ -94,6 +95,19 @@ impl Stage {
         self.last.clear();
         self.phase = Phase::Open { start: now, lease: now + LEASE, guard: Recorder::live() };
         Ok(())
+    }
+
+    /// Whether this process has ever opened `call`.
+    pub(super) fn knows(&self, call: &str) -> bool {
+        self.opened.iter().any(|c| c == call)
+    }
+
+    /// The open call's frame at `now`.
+    pub(super) fn frame(&self, now: Instant) -> Option<u32> {
+        match self.phase {
+            Phase::Open { start, .. } => Some(frame(start, now)),
+            _ => None,
+        }
     }
 
     fn current(&mut self, call: &str, now: Instant) -> Result<(), String> {

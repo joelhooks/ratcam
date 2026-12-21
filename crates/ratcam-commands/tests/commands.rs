@@ -34,6 +34,21 @@ fn unknown_fields_are_rejected_with_a_hint() {
 }
 
 #[test]
+fn a_call_signal_is_opaque_repeatable_and_unlogged() {
+    let mut s = s();
+    let (a, b) = ("0123456789abcdef", "fedcba9876543210");
+    assert_eq!(call(&mut s, "live.status", json!({})).unwrap()["setup_shot"], false);
+    for (id, up, ok) in [("joel", true, false), (a, true, true), (a, true, true), (b, true, true), (a, true, false), (a, false, true), (b, false, true), (b, false, true), ("never-seen-000000", false, true)] {
+        let r = call(&mut s, "live.call", json!({"call": id, "up": up}));
+        assert_eq!(r.is_ok(), ok, "{id} {up}: {r:?}");
+        let said = format!("{r:?}");
+        assert!(!said.contains(a) && !said.contains(b));
+    }
+    assert_eq!(call(&mut s, "live.call", json!({"call": a, "up": true, "from": "+1"})).unwrap_err().code, "invalid_params");
+    assert!(s.activity.is_empty(), "call ids never reach the activity log");
+}
+
+#[test]
 fn batch_is_atomic_and_one_undo_step() {
     let mut s = s();
     let before = s.model.clone();

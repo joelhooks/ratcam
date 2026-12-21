@@ -307,9 +307,9 @@ fn booth_replay_draws_the_box_on_the_pack_and_refuses_the_fallback() {
     let levels = vec!["[-12,-120]"; 60].join(",");
     let show = r#","director":{"version":1,"fps":30,"events":[{"frame":0,"cue":{"tool":"graphic_show","id":"bargain_bin"}}]}"#;
     let (w, h) = (640, 360);
-    let replay = |name: &str, director: &str| {
+    let take = |name: &str, setup: bool, levels: &str, director: &str| {
         let input = root.join(format!("{name}.json"));
-        fs::write(&input, format!(r#"{{"seed":19,"warm_frames":2,"settings":{{"voice_src":"play","close_frame":true}},"levels":[{levels}]{director}}}"#)).unwrap();
+        fs::write(&input, format!(r#"{{"seed":19,"warm_frames":2,"settings":{{"voice_src":"play","close_frame":true,"setup_shot":{setup}}},"levels":[{levels}]{director}}}"#)).unwrap();
         let out = root.join(name);
         let args = ["--replay".to_string(), input.display().to_string(), "--out".into(), out.display().to_string()];
         replay::run(&args, w, h, 30., 95).map(|()| {
@@ -322,8 +322,10 @@ fn booth_replay_draws_the_box_on_the_pack_and_refuses_the_fallback() {
             (fs::read_to_string(out.join("trace.jsonl")).unwrap(), frames)
         })
     };
+    let replay = |name: &str, director: &str| take(name, false, &levels, director);
     // No pack: the procedural fallback has no booth framing, so a directed take is refused.
     assert!(replay("fallback", show).unwrap_err().contains("character pack"));
+    assert!(take("fallback-setup", true, &levels, "").unwrap_err().contains("character pack"));
     fs::write(root.join("triangle.glb"), triangle(false)).unwrap();
     let (plain_trace, plain) = replay("plain", "").unwrap();
     let (trace, directed) = replay("directed", show).unwrap();
@@ -337,5 +339,19 @@ fn booth_replay_draws_the_box_on_the_pack_and_refuses_the_fallback() {
     assert!(near(directed[45].get_pixel(x, y), panel), "{:?}", directed[45].get_pixel(x, y));
     assert!(!near(plain[45].get_pixel(x, y), panel));
     assert_eq!(directed[0].get_pixel(x, y), plain[0].get_pixel(x, y), "nothing drawn before the reveal");
+
+    // The setup shot: a phrase from frame 70 cuts to medium there, exactly as a journal would.
+    assert!(take("both", true, &levels, show).unwrap_err().contains("use one"));
+    let speech = [vec!["[-120,-120]"; 70], vec!["[-12,-120]"; 10]].concat().join(",");
+    let (wide_trace, wide) = take("setup-off", false, &speech, "").unwrap();
+    let (trace, cut) = take("setup-on", true, &speech, "").unwrap();
+    assert_eq!(wide_trace, trace, "the setup shot never changes acting");
+    let journal = fs::read_to_string(root.join("setup-on/setup.json")).unwrap();
+    let j: serde_json::Value = serde_json::from_str(&journal).unwrap();
+    assert_eq!(j["events"], serde_json::json!([{"frame": 70, "cue": {"tool": "camera_cut", "name": "medium"}}]));
+    assert!(wide[..70] == cut[..70] && wide[70] != cut[70]);
+    let (_, by_hand) = take("setup-journal", false, &speech, &format!(r#","director":{journal}"#)).unwrap();
+    assert!(cut == by_hand);
+    assert!(!root.join("setup-off/setup.json").exists());
     fs::remove_dir_all(root).unwrap();
 }

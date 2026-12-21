@@ -99,6 +99,11 @@ It sends meter values only. No caller input is required.
 `ratcam live --booth SOCKET` adds guarded camera direction for one call at a time. That socket
 serves only `booth.*`; see `scripts/live/booth/README.md` for the lifecycle. Off by default.
 
+`live.set setup_shot` (off by default) is one automatic medium cut on the rat's first phrase of a
+call. The call monitor sends `live.call {"call": "<opaque id>", "up": true}` at pick-up and at least
+every 15 s, then `"up": false` at hang-up. A missed heartbeat, a hat, a lens change or switching it
+off returns to wide for the rest of that call. With `--booth`, the booth owns the camera instead.
+
 Procedural idle life (random blinks, eye contact with the lens with micro-saccades and look-aways, a slow
 head sway) and the voice-driven jaw are layered on the rig per frame; the rig you set is not
 changed. `scripts/live/` runs it next to OBS: `ratcam-live.sh start|stop|status|obs-setup|live|still|shot`,

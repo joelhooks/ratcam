@@ -3374,6 +3374,194 @@
       "undoable": false
     },
     {
+      "description": "Call monitor only: a call is up (repeat at least every 15 s) or over. It drives the optional `setup_shot`. Returns the shot's phase and cuts. Not logged in activity.",
+      "effect": "live",
+      "name": "live.call",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "call": {
+            "description": "Opaque per-call id, 16 to 128 letters, digits, _ or -. Never a name or number.",
+            "type": "string"
+          },
+          "up": {
+            "description": "True while the call is up, at least every 15 s. False when it ends.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "call",
+          "up"
+        ],
+        "title": "CallParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "Beat": {
+            "additionalProperties": false,
+            "description": "One adapter line and one journal event.",
+            "properties": {
+              "cue": {
+                "$ref": "#/$defs/Cue"
+              },
+              "frame": {
+                "description": "Audio-relative output frame at 30 fps; 0 is the first post-warm frame.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "frame",
+              "cue"
+            ],
+            "type": "object"
+          },
+          "Cue": {
+            "description": "One producer tool call. Strict: unknown tools, fields and values are rejected.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "Hard cut to a framing. The lens never moves, so eye contact holds.",
+                "properties": {
+                  "name": {
+                    "$ref": "#/$defs/Shot"
+                  },
+                  "tool": {
+                    "const": "camera_cut",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tool",
+                  "name"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Eased zoom-in from the current framing. One per session.",
+                "properties": {
+                  "tool": {
+                    "const": "camera_push_in",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tool"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Re-aim the face camera-left, then ease in the over-the-shoulder box. Wide or medium only.",
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/GraphicId"
+                  },
+                  "tool": {
+                    "const": "graphic_show",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tool",
+                  "id"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "tool": {
+                    "const": "graphic_hide",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tool"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "GraphicId": {
+            "description": "Approved graphics only. Each is drawn in code; nothing is loaded by name or path.",
+            "enum": [
+              "bargain_bin"
+            ],
+            "type": "string"
+          },
+          "Journal": {
+            "additionalProperties": false,
+            "properties": {
+              "events": {
+                "items": {
+                  "$ref": "#/$defs/Beat"
+                },
+                "type": "array"
+              },
+              "fps": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "version": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "version",
+              "fps",
+              "events"
+            ],
+            "type": "object"
+          },
+          "Shot": {
+            "enum": [
+              "wide",
+              "medium",
+              "close"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What an operator may see. Never the call id.",
+        "properties": {
+          "guards": {
+            "type": "string"
+          },
+          "journal": {
+            "$ref": "#/$defs/Journal",
+            "description": "Accepted beats of the current or last call, as a replayable journal."
+          },
+          "phase": {
+            "type": "string"
+          },
+          "refused": {
+            "description": "Cues this call has had refused here after the bridge admitted them.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "phase",
+          "guards",
+          "refused",
+          "journal"
+        ],
+        "title": "Status",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
       "description": "The live booth: phase, guard version, refusals and the journal of accepted beats. Needs `ratcam live --booth SOCKET`.",
       "effect": "read",
       "name": "booth.status",
@@ -4021,6 +4209,13 @@
               "null"
             ]
           },
+          "setup_shot": {
+            "description": "Cut to medium on the rat's first phrase of each `live.call`, then ease back to wide.\nNeeds acting and close_frame, and nothing worn. Switched on, it starts with the next call.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "soft_mouth": {
             "description": "Use moving lip shadows, mouth depth and matte skin with fibre_light.",
             "type": [
@@ -4306,6 +4501,11 @@
           "room_light": {
             "default": false,
             "description": "Relight compatible materials from the room's window and indirect return.",
+            "type": "boolean"
+          },
+          "setup_shot": {
+            "default": false,
+            "description": "Cut to medium on the rat's first phrase of each call, then ease back to wide.",
             "type": "boolean"
           },
           "soft_mouth": {
@@ -4612,6 +4812,11 @@
           "room_light": {
             "default": false,
             "description": "Relight compatible materials from the room's window and indirect return.",
+            "type": "boolean"
+          },
+          "setup_shot": {
+            "default": false,
+            "description": "Cut to medium on the rat's first phrase of each call, then ease back to wide.",
             "type": "boolean"
           },
           "soft_mouth": {

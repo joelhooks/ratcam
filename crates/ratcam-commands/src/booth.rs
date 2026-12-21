@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{BufRead, Write};
 use std::path::Path;
 
+pub mod setup;
 pub mod stage;
 
 pub const VERSION: u32 = 1;

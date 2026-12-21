@@ -51,6 +51,13 @@ pub(super) fn run(
         return Err("a director journal needs the loaded character pack on the close_frame program lens \
             (settings.close_frame: true); the procedural fallback has no booth framing".into());
     }
+    let setup = s.live.setup_shot;
+    if setup && director.is_some() {
+        return Err("setup_shot and a director journal both cut the camera; use one".into());
+    }
+    if setup && !booth_ready(&s) {
+        return Err("setup_shot needs the loaded character pack, close_frame on and nothing worn".into());
+    }
     s.live.stats.running = true;
     let dir = Path::new(&out);
     fs::create_dir(dir).map_err(|e| format!("{out}: {e}"))?;
@@ -116,8 +123,17 @@ pub(super) fn run(
                 writeln!(out, "{row}").map_err(|e| e.to_string())?;
             }
         }
-        let program = director.as_ref().zip(frame.checked_sub(take.warm_frames))
-            .map(|(d, i)| d.at(i as u32));
+        let program = if setup {
+            // The call comes up at output frame zero, and its heartbeat never stops.
+            if frame >= take.warm_frames {
+                s.setup.up("replay-call-00001", now)?;
+            }
+            let ready = booth_ready(&s);
+            s.setup.program(true, idle.actor.speaking, now, ready)
+        } else {
+            director.as_ref().zip(frame.checked_sub(take.warm_frames)).map(|(d, i)| d.at(i as u32))
+                .filter(|p| *p != crate::booth::stage::wide())
+        };
         render_program(&s, &mut canvas, frame as u32, program);
         s.model.rig = saved;
         if frame < take.warm_frames {
@@ -136,6 +152,11 @@ pub(super) fn run(
             "voice_src":s.live.stats.voice_src,"mouth":s.live.stats.mouth,
             "listening":idle.actor.listening,"nod":idle.actor.nod(t as f32)});
         writeln!(trace, "{row}").map_err(|e| e.to_string())?;
+    }
+    if setup {
+        // What it cut, as a journal that `director` accepts.
+        let journal = serde_json::to_vec(&s.setup.status().journal).map_err(|e| e.to_string())?;
+        file("setup.json")?.write_all(&journal).map_err(|e| e.to_string())?;
     }
     if let Some(out) = &mut paws {
         out.flush().map_err(|e| e.to_string())?;
