@@ -157,9 +157,12 @@ pub(super) fn run(path: &Path, mode: &str, coat: &Coat) -> Result<()> {
         "bench" => 330,
         _ => 1,
     };
-    for frame in 0..frames {
+    // Exercise the entire draw, resolve and blocking readback twice before
+    // publishing. Neither draw advances the turn or consumes a frame number.
+    const WARMUP: usize = 2;
+    for draw in 0..WARMUP + frames {
         let start = Instant::now();
-        let (s, c) = yaw(frame).sin_cos();
+        let (s, c) = yaw(draw.saturating_sub(WARMUP)).sin_cos();
         queue.write_buffer(
             &uniform,
             0,
@@ -244,7 +247,12 @@ pub(super) fn run(path: &Path, mode: &str, coat: &Coat) -> Result<()> {
             }
         }
         staging.unmap();
-        println!("{frame} {:.6}", start.elapsed().as_secs_f64() * 1000.);
+        let ms = start.elapsed().as_secs_f64() * 1000.;
+        let Some(frame) = draw.checked_sub(WARMUP) else {
+            eprintln!("warmup {draw} {ms:.6} ms");
+            continue;
+        };
+        println!("{frame} {ms:.6}");
         if mode != "bench" {
             image::save_buffer(
                 path.join(format!("{frame:03}.png")),
