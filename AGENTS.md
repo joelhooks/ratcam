@@ -96,6 +96,9 @@ and alternate on speech accents. A hand prop or another expression takes precede
 The OBS tap listens for a separate `Caller` input (override with `--caller`).
 It sends meter values only. No caller input is required.
 
+`ratcam live --booth SOCKET` adds guarded camera direction for one call at a time. That socket
+serves only `booth.*`; see `scripts/live/booth/README.md` for the lifecycle. Off by default.
+
 Procedural idle life (random blinks, eye contact with the lens with micro-saccades and look-aways, a slow
 head sway) and the voice-driven jaw are layered on the rig per frame; the rig you set is not
 changed. `scripts/live/` runs it next to OBS: `ratcam-live.sh start|stop|status|obs-setup|live|still|shot`,

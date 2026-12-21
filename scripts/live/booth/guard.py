@@ -39,7 +39,9 @@ class Call:
 
 @dataclass(frozen=True)
 class Pending:
-    owner: Call | None
+    owner: Call
+    # The admission frame. The renderer checks and draws from this same number.
+    frame: int
     cue: dict
     deadline: float
 
@@ -54,6 +56,10 @@ class Booth:
 
     def start(self, call_id: str) -> bool:
         """Trusted local interface, deliberately not an MCP tool or HTTP route."""
+        return self.claim(call_id) and self.activate(call_id)
+
+    def claim(self, call_id: str) -> bool:
+        """Spend an id for good, before anything can be admitted under it."""
         self.expire()
         if self.call or not re.fullmatch('[a-zA-Z0-9_-]{16,128}', call_id):
             return False
@@ -61,6 +67,12 @@ class Booth:
             with self.db:
                 self.db.execute('INSERT INTO started VALUES (?)', (call_id,))
         except sqlite3.IntegrityError:
+            return False
+        return True
+
+    def activate(self, call_id: str) -> bool:
+        """Start the frame clock for a claimed id."""
+        if self.call:
             return False
         started = self.clock()
         self.call = Call(call_id, started + 15, started)
@@ -78,12 +90,12 @@ class Booth:
 
     def end(self, call_id: str):
         if self.call and self.call.id == call_id:
-            self.call = None
+            owner, self.call = self.call, None
             # Discard any unconsumed punchline. A reset outranks all cues.
             if not self.outbox.empty():
                 self.outbox.get_nowait()
                 self.outbox.task_done()
-            self.outbox.put_nowait(Pending(None, {'tool': 'neutral'}, float('inf')))
+            self.outbox.put_nowait(Pending(owner, 0, {'tool': 'neutral'}, float('inf')))
 
     def expire(self):
         if self.call and self.clock() >= self.call.deadline:
@@ -126,7 +138,7 @@ class Booth:
             return {'accepted': False, 'reason': 'cooldown'}
         if self.outbox.full():
             return {'accepted': False, 'reason': 'busy'}
-        self.outbox.put_nowait(Pending(call, {'tool': name, **arguments}, timestamp + .25))
+        self.outbox.put_nowait(Pending(call, now, {'tool': name, **arguments}, timestamp + .25))
         if cleanup:
             call.graphic_until = now
             call.clear_at = now + 30
@@ -146,7 +158,7 @@ class Booth:
         return {'accepted': True}
 
     async def pump(self, send):
-        """Consume on a separate task. Never wait for delivery on the tool path.
+        """Hand each `Pending` to `send` on a separate task. Never wait for delivery on the tool path.
 
         The renderer must also own a local expiry in case the bridge exits.
         A lost or timed-out write is never retried as a new beat.
@@ -159,9 +171,9 @@ class Booth:
                 continue
             try:
                 self.expire()
-                if item.owner and (item.owner is not self.call or self.clock() >= item.deadline):
+                if item.cue['tool'] != 'neutral' and (item.owner is not self.call or self.clock() >= item.deadline):
                     continue
-                await asyncio.wait_for(send(item.cue), .15)
+                await asyncio.wait_for(send(item), .15)
             except (TimeoutError, OSError):
                 continue
             finally:

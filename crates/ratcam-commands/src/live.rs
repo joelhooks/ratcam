@@ -609,8 +609,9 @@ fn headroom(mut cam: raster::Camera, fits: &[ratcam_avatar::mesh::Tri]) -> raste
     cam
 }
 
-fn render_frame(s: &Session, canvas: &mut raster::Canvas, frame: u32) {
-    render_program(s, canvas, frame, None)
+/// The booth's framings are measured on the plain program lens. A hat re-aims it.
+pub(crate) fn booth_ready(s: &Session) -> bool {
+    s.avatar.is_some() && s.live.close_frame && s.model.wardrobe.worn.is_empty()
 }
 
 /// Render one frame, optionally re-aimed and with the booth graphic. `None` is the
@@ -674,17 +675,29 @@ fn run(args: &[String]) -> Result<(), String> {
         return replay::run(args, w, h, fps, quality);
     }
     let mut s = live_session(w, h);
+    let booth = args.iter().any(|a| a == "--booth").then(|| {
+        flag(args, "--booth").filter(|p| !p.starts_with("--")).ok_or("--booth needs a socket path in a private folder")
+    }).transpose()?;
+    if booth.is_some() {
+        if fps != crate::booth::FPS as f64 {
+            return Err(format!("--booth runs at {} fps", crate::booth::FPS));
+        }
+        s.booth = Some(Default::default());
+    }
     let mut canvas = raster::Canvas::new(w, h);
     // Prime the real Metal path through readback before accepting commands or
     // starting the frame clock. No publication, animation tick or RNG advance.
     #[cfg(target_os = "macos")]
     if s.avatar.is_some() && std::env::var_os("RATCAM_CPU").is_none() {
         let photo = std::mem::replace(&mut s.live.photo_camera, true);
-        render_frame(&s, &mut canvas, 0);
+        render_program(&s, &mut canvas, 0, None);
         s.live.photo_camera = photo;
     }
 
     let (tx, rx) = mpsc::channel::<control::Request>();
+    if let Some(path) = &booth {
+        control::serve_only(std::path::Path::new(path), "booth.", tx.clone())?;
+    }
     let sock = control::serve(tx, || {})?;
     let frames = Arc::new(Frames { latest: Mutex::new((0, Arc::new(Vec::new()))), cv: Condvar::new(), status: Mutex::new("{}".into()), clients: AtomicUsize::new(0) });
     let url = serve_http(port, frames.clone())?;
@@ -720,7 +733,10 @@ fn run(args: &[String]) -> Result<(), String> {
         let saved = s.model.rig;
         idle.apply(&mut s, t, dt);
         let r0 = Instant::now();
-        render_frame(&s, &mut canvas, frame);
+        // The scheduled time, not `now`: wake-up jitter must not stutter an eased move.
+        let ready = booth_ready(&s);
+        let program = s.booth.as_mut().and_then(|b| b.program(next, ready));
+        render_program(&s, &mut canvas, frame, program);
         frame = frame.wrapping_add(1);
         s.model.rig = saved;
         next += period;

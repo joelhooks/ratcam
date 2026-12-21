@@ -144,6 +144,8 @@ pub struct Session {
     pub live: crate::live::LiveCtl,
     pub(crate) gestures: crate::live::gestures::Player,
     pub(crate) motion: Option<ratcam_avatar::character::Motion>,
+    /// Live booth direction. Only `ratcam live --booth SOCKET` sets it.
+    pub(crate) booth: Option<crate::booth::stage::Stage>,
 }
 
 pub fn default_views() -> Vec<ViewCam> {
@@ -212,6 +214,7 @@ impl Session {
             live: Default::default(),
             motion: None,
             gestures: Default::default(),
+            booth: None,
         }
     }
 
@@ -278,7 +281,7 @@ impl Session {
             self.redo.clear();
             self.last_coalesce = opts.coalesce.clone().map(|k| (k, now));
         }
-        if name != "commands.list" && name != "commands.describe" && name != "live.voice" && name != "live.listen" && name != "live.status" {
+        if name != "commands.list" && name != "commands.describe" && name != "live.voice" && name != "live.listen" && name != "live.status" && !name.starts_with("booth.") {
             self.seq += 1;
             self.activity.push_front(Activity {
                 seq: self.seq,

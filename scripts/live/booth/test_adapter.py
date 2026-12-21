@@ -145,7 +145,8 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         received = asyncio.Queue()
         task = asyncio.create_task(self.b.pump(received.put))
         try:
-            self.assertEqual(await asyncio.wait_for(received.get(), 1), {'tool': 'neutral'})
+            item = await asyncio.wait_for(received.get(), 1)
+            self.assertEqual((item.owner.id, item.cue), (self.call, {'tool': 'neutral'}))
             self.assertTrue(received.empty())
         finally:
             task.cancel()

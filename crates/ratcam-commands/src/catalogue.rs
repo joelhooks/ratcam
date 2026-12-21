@@ -546,6 +546,32 @@ pub struct VoiceResult {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct BoothCall {
+    /// Opaque per-call id from the trusted call monitor.
+    call: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct BoothCue {
+    call: String,
+    /// Frames since the call opened, as admitted by the bridge.
+    frame: u32,
+    cue: crate::booth::Cue,
+}
+
+impl BoothCue {
+    fn beat(&self) -> crate::booth::Beat {
+        crate::booth::Beat { frame: self.frame, cue: self.cue }
+    }
+}
+
+fn booth(s: &mut Session) -> Result<&mut crate::booth::stage::Stage, CmdError> {
+    s.booth.as_mut().ok_or_else(|| CmdError::new("unavailable", "the live booth is off").hint("start with ratcam live --booth SOCKET"))
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct GestureParams {
     name: crate::live::gestures::Gesture,
 }
@@ -1010,6 +1036,29 @@ fn build() -> Vec<Command> {
             let level = crate::live::voice_level(p.level, p.db);
             s.live.caller = Some((std::time::Instant::now(), level));
             Ok(VoiceResult { level })
+        }),
+        command("booth.status", Read, false, "The live booth: phase, guard version, refusals and the journal of accepted beats. Needs `ratcam live --booth SOCKET`.", |s, _: NoParams| {
+            Ok(booth(s)?.status())
+        }),
+        command("booth.open", Live, false, "Trusted call monitor only. Start directing one call on the plain close_frame lens. An id opens once.", |s, p: BoothCall| {
+            booth(s)?;
+            if !crate::live::booth_ready(s) {
+                return Err(CmdError::new("unavailable", "the booth needs the character pack, close_frame on and nothing worn"));
+            }
+            booth(s)?.open(&p.call, std::time::Instant::now()).map_err(|e| CmdError::new("conflict", e))?;
+            Ok(true)
+        }),
+        command("booth.beat", Live, false, "Heartbeat. The camera returns to wide 15 s after the last one.", |s, p: BoothCall| {
+            booth(s)?.beat(&p.call, std::time::Instant::now()).map_err(|e| CmdError::new("conflict", e))?;
+            Ok(true)
+        }),
+        command("booth.cue", Live, false, "One guarded producer beat, stamped with its call-relative 30 Hz frame. Refused when late.", |s, p: BoothCue| {
+            booth(s)?.cue(&p.call, p.beat(), std::time::Instant::now()).map_err(|e| CmdError::new("conflict", e))?;
+            Ok(true)
+        }),
+        command("booth.end", Live, false, "End the call: fade any graphic and ease back to wide over one second.", |s, p: BoothCall| {
+            booth(s)?.end(&p.call, std::time::Instant::now()).map_err(|e| CmdError::new("conflict", e))?;
+            Ok(true)
         }),
         command("live.voice", Live, false, "Feed speech levels. Playback expires after 150 ms; the fallback meter expires after 400 ms. Not logged in activity.", |s, p: SpeechLevelParams| {
             let level = crate::live::voice_level(p.level, p.db);

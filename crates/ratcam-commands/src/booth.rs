@@ -25,6 +25,8 @@ use serde::{Deserialize, Serialize};
 use std::io::{BufRead, Write};
 use std::path::Path;
 
+pub mod stage;
+
 pub const VERSION: u32 = 1;
 pub const FPS: u32 = 30;
 /// Minimum frames between two accepted beats (2 s).

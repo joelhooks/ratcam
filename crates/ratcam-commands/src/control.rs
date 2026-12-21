@@ -8,11 +8,11 @@
 
 use crate::CmdError;
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
-use std::sync::mpsc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Weak, mpsc};
 
 /// `$RATCAM_SOCKET`, else `$XDG_RUNTIME_DIR/ratcam/td.sock`, else `$TMPDIR/ratcam/td.sock`
 /// (per-user on macOS), else `/tmp/ratcam-$USER/td.sock`.
@@ -44,30 +44,67 @@ pub fn serve(tx: mpsc::Sender<Request>, wake: impl Fn() + Send + Sync + 'static)
     let dir = path.parent().ok_or("socket path has no parent")?.to_path_buf();
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| format!("{}: {e}", dir.display()))?;
-    if path.exists() {
-        if UnixStream::connect(&path).is_ok() {
-            return Err(format!("another editor already serves {}", path.display()));
-        }
-        let _ = std::fs::remove_file(&path);
-    }
-    let listener = UnixListener::bind(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).map_err(|e| format!("{}: {e}", path.display()))?;
-    let wake = std::sync::Arc::new(wake);
-    std::thread::spawn(move || {
-        for conn in listener.incoming().flatten() {
-            let tx = tx.clone();
-            let wake = wake.clone();
-            std::thread::spawn(move || handle(conn, tx, &*wake));
-        }
-    });
+    listen(&path, "", tx, wake)?;
     Ok(path)
 }
 
-fn handle(conn: UnixStream, tx: mpsc::Sender<Request>, wake: &(dyn Fn() + Send + Sync)) {
-    let Ok(mut out) = conn.try_clone() else { return };
-    let reader = BufReader::new(conn);
-    for line in reader.lines() {
-        let Ok(line) = line else { return };
+/// Serve only the commands starting with `prefix` at `path`, for a client that must not hold
+/// the full control socket. The folder must already be private: this never changes its mode.
+/// Requests are capped at 4 KB, and a new client replaces the last one, so a restarted client
+/// can always take over from a hung one and a faulty one can't pile up work.
+pub fn serve_only(path: &Path, prefix: &'static str, tx: mpsc::Sender<Request>) -> Result<(), String> {
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).ok_or("the socket needs a full path")?;
+    let mode = std::fs::metadata(dir).map_err(|e| format!("{}: {e}", dir.display()))?.permissions().mode();
+    if mode & 0o077 != 0 {
+        return Err(format!("{} must be private (mode 0700)", dir.display()));
+    }
+    listen(path, prefix, tx, || {})
+}
+
+fn listen(path: &Path, prefix: &'static str, tx: mpsc::Sender<Request>, wake: impl Fn() + Send + Sync + 'static) -> Result<(), String> {
+    if let Ok(meta) = std::fs::symlink_metadata(path) {
+        if !meta.file_type().is_socket() {
+            return Err(format!("{} exists and is not a socket", path.display()));
+        }
+        if UnixStream::connect(path).is_ok() {
+            return Err(format!("another editor already serves {}", path.display()));
+        }
+        let _ = std::fs::remove_file(path);
+    }
+    let listener = UnixListener::bind(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).map_err(|e| format!("{}: {e}", path.display()))?;
+    let wake = Arc::new(wake);
+    std::thread::spawn(move || {
+        // Weak, so a client whose handler has finished is really closed. On macOS a client
+        // blocked in a write is only woken by the close.
+        let mut last = Weak::<UnixStream>::new();
+        for conn in listener.incoming().flatten() {
+            let conn = Arc::new(conn);
+            if !prefix.is_empty() {
+                if let Some(old) = last.upgrade() {
+                    let _ = old.shutdown(std::net::Shutdown::Both);
+                }
+                last = Arc::downgrade(&conn);
+            }
+            let tx = tx.clone();
+            let wake = wake.clone();
+            std::thread::spawn(move || handle(&conn, prefix, tx, &*wake));
+        }
+    });
+    Ok(())
+}
+
+fn handle(conn: &UnixStream, prefix: &str, tx: mpsc::Sender<Request>, wake: &(dyn Fn() + Send + Sync)) {
+    let mut out = conn;
+    let max = if prefix.is_empty() { u64::MAX } else { 4096 };
+    let mut reader = BufReader::new(conn);
+    loop {
+        let mut line = String::new();
+        match reader.by_ref().take(max).read_line(&mut line) {
+            Ok(0) | Err(_) => return,
+            Ok(n) if n as u64 == max && !line.ends_with('\n') => return,
+            Ok(_) => {}
+        }
         if line.trim().is_empty() {
             continue;
         }
@@ -77,6 +114,12 @@ fn handle(conn: UnixStream, tx: mpsc::Sender<Request>, wake: &(dyn Fn() + Send +
                 let id = req.get("id").cloned().unwrap_or(Value::Null);
                 let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("").to_string();
                 let params = req.get("params").cloned().unwrap_or(Value::Null);
+                if !method.starts_with(prefix) {
+                    if writeln!(out, "{}", json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":format!("this socket serves only {prefix}* commands")}})).is_err() {
+                        return;
+                    }
+                    continue;
+                }
                 let (rtx, rrx) = mpsc::channel();
                 if tx.send(Request { method, params, reply: rtx }).is_err() {
                     return;
