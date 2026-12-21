@@ -15,9 +15,9 @@ import time
 # list closed: no paths, coordinates, raw labels or arbitrary RPC methods.
 TOOLS = {
     'camera_cut': ('Cut to a fixed shot.', {'name': ('wide', 'medium', 'close')}),
-    'camera_push_in': ('Ease in once for a punchline.', {}),
+    'camera_push_in': ('Ease in once from a settled wide or medium shot.', {}),
     'graphic_show': ('Place a reviewed still over the shoulder.', {'id': ('bargain_bin',)}),
-    'graphic_hide': ('Clear the shoulder graphic.', {}),
+    'graphic_hide': ('Clear after 15 fully visible frames. Cleanup costs no beat.', {}),
 }
 
 
@@ -25,12 +25,15 @@ TOOLS = {
 class Call:
     id: str
     deadline: float
-    next_beat: float = 0.
+    started: float
+    # Cue guards use call-relative 30 Hz frames, not wall-clock deadlines.
+    next_beat: int = 0
     used: int = 0
     pushed: bool = False
-    graphic_until: float = 0.
-    clear_at: float = 0.
-    shot_until: float = 0.
+    can_hide_at: int = 0
+    graphic_until: int = 0
+    clear_at: int = 0
+    shot_until: int = 0
     shot: str = 'wide'
 
 
@@ -59,7 +62,8 @@ class Booth:
                 self.db.execute('INSERT INTO started VALUES (?)', (call_id,))
         except sqlite3.IntegrityError:
             return False
-        self.call = Call(call_id, self.clock() + 15)
+        started = self.clock()
+        self.call = Call(call_id, started + 15, started)
         return True
 
     def active(self, call_id: str) -> bool:
@@ -93,33 +97,49 @@ class Booth:
         fields = TOOLS[name][1]
         if arguments.keys() != fields.keys() or any(arguments[k] not in fields[k] for k in fields):
             return {'accepted': False, 'reason': 'invalid arguments'}
-        now = self.clock()
+        timestamp = self.clock()
         call = self.call
+        # Snap only floating-point roundoff at exact frame boundaries.
+        now = int(round((timestamp - call.started) * 30, 7))
         push = name == 'camera_push_in'
-        showing = now < call.graphic_until
-        if now < call.clear_at and name != 'graphic_hide':
+        cleanup = name == 'graphic_hide'
+        if cleanup:
+            if now >= call.graphic_until:
+                return {'accepted': False, 'reason': 'no graphic'}
+            if now < call.can_hide_at:
+                return {'accepted': False, 'reason': 'reveal hold'}
+        elif now < call.clear_at:
             return {'accepted': False, 'reason': 'graphic still clearing'}
-        if name == 'graphic_hide' and not showing:
-            return {'accepted': False, 'reason': 'no graphic'}
-        shot = call.shot if now < call.shot_until else 'wide'
-        if name == 'graphic_show' and shot not in ('wide', 'medium'):
+        # A graphic can defer the return. Once due, the logical shot is
+        # wide, but a new box must not appear during the one-second ease.
+        due = max(call.shot_until, call.clear_at)
+        shot = call.shot if now < due else 'wide'
+        if (push or name == 'graphic_show') and call.shot != 'wide' and due <= now < due + 30:
+            return {'accepted': False, 'reason': 'camera returning'}
+        if (push or name == 'graphic_show') and shot not in ('wide', 'medium'):
             return {'accepted': False, 'reason': 'cut to wide or medium first'}
         if name == 'camera_cut' and arguments['name'] == shot:
             return {'accepted': False, 'reason': 'unchanged shot'}
-        if call.used >= 8 or (push and call.pushed):
+        if not cleanup and (call.used >= 8 or (push and call.pushed)):
             return {'accepted': False, 'reason': 'budget'}
-        if now < call.next_beat:
+        if not cleanup and now < call.next_beat:
             return {'accepted': False, 'reason': 'cooldown'}
         if self.outbox.full():
             return {'accepted': False, 'reason': 'busy'}
-        self.outbox.put_nowait(Pending(call, {'tool': name, **arguments}, now + .25))
-        call.next_beat = now + 2
-        if name.startswith('graphic_'):
-            call.graphic_until = now + 6 if name == 'graphic_show' else now
-            call.clear_at = call.graphic_until + 1
+        self.outbox.put_nowait(Pending(call, {'tool': name, **arguments}, timestamp + .25))
+        if cleanup:
+            call.graphic_until = now
+            call.clear_at = now + 30
+            return {'accepted': True}
+        call.next_beat = now + 60
+        if name == 'graphic_show':
+            call.shot = shot
+            call.can_hide_at = now + 45  # 30 reveal frames + 15 fully visible
+            call.graphic_until = now + 180
+            call.clear_at = call.graphic_until + 30
         else:
             call.shot = arguments.get('name', 'pushed')
-            call.shot_until = now + 8
+            call.shot_until = now + 240
         call.pushed |= push
         call.used += 1
         return {'accepted': True}

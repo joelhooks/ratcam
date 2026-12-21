@@ -70,8 +70,57 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
                 self.b.outbox.get_nowait()
                 self.assertFalse(submit('graphic_show', id='bargain_bin'))
 
+    def offer(self, frame, tool, **args):
+        self.now = frame / 30
+        self.assertTrue(self.b.heartbeat(self.call))
+        ok = self.b.submit(self.call, tool, args)['accepted']
+        if ok:
+            self.b.outbox.get_nowait()
+            self.b.outbox.task_done()
+        return ok
+
+    def test_cleanup_is_free_but_must_hold_and_clear(self):
+        self.assertTrue(self.offer(0, 'graphic_show', id='bargain_bin'))
+        self.assertFalse(self.offer(44, 'graphic_hide'))
+        self.assertTrue(self.offer(45, 'graphic_hide'))
+        self.assertFalse(self.offer(74, 'camera_push_in'))
+        self.assertTrue(self.offer(75, 'camera_push_in'))
+        self.assertEqual(self.b.call.used, 2)
+
+    def test_cleanup_on_fractional_second_frame_boundary(self):
+        self.assertTrue(self.offer(14, 'graphic_show', id='bargain_bin'))
+        self.assertTrue(self.offer(59, 'graphic_hide'))
+        self.assertFalse(self.offer(59, 'camera_push_in'))
+        self.assertFalse(self.offer(58, 'camera_push_in'))
+        self.assertTrue(self.offer(89, 'camera_push_in'))
+
+    def test_cleanup_after_budget_exhaustion(self):
+        for i in range(7):
+            self.assertTrue(self.offer(60*i, 'camera_cut', name='wide' if i%2 else 'medium'))
+        self.assertTrue(self.offer(420, 'graphic_show', id='bargain_bin'))
+        self.assertTrue(self.offer(465, 'graphic_hide'))
+        self.assertEqual(self.b.call.used, 8)
+        self.assertFalse(self.offer(495, 'camera_cut', name='wide'))
+
+    def test_push_requires_settled_wide_or_medium(self):
+        self.assertTrue(self.offer(0, 'camera_cut', name='close'))
+        for f in (60, 239, 240, 269):
+            self.assertFalse(self.offer(f, 'camera_push_in'))
+        self.assertTrue(self.offer(270, 'camera_push_in'))
+        self.assertEqual(self.b.call.used, 2)
+
+    def test_no_box_during_camera_return_even_after_deferral(self):
+        self.assertTrue(self.offer(0, 'camera_cut', name='medium'))
+        for f in (240, 251, 269):
+            self.assertFalse(self.offer(f, 'graphic_show', id='bargain_bin'))
+        self.assertTrue(self.offer(270, 'graphic_show', id='bargain_bin'))
+        self.assertTrue(self.offer(480, 'camera_cut', name='medium'))
+        self.assertTrue(self.offer(700, 'graphic_show', id='bargain_bin'))
+        self.assertFalse(self.offer(939, 'graphic_show', id='bargain_bin'))
+        self.assertTrue(self.offer(940, 'graphic_show', id='bargain_bin'))
+
     async def test_slow_sink_never_queues_a_second_or_late_beat(self):
-        self.assertTrue(self.b.submit(self.call, 'camera_cut', {'name': 'close'})['accepted'])
+        self.assertTrue(self.b.submit(self.call, 'camera_cut', {'name': 'medium'})['accepted'])
         self.now = 2
         self.assertEqual(self.b.submit(self.call, 'camera_push_in', {})['reason'], 'busy')
         received = asyncio.Queue()
