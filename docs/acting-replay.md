@@ -1,5 +1,28 @@
 # Fixed-step acting comparisons
 
+## Scripted webcam clips
+
+Put dry WAVs beside a JSON cue sheet. `start_ms` is absolute, not a gap after the last line. Overlap is allowed. Optional `text` is for the reader, not a timing signal.
+
+```json
+{
+  "lines": [
+    {"speaker":"caller", "wav":"question.wav", "start_ms":300},
+    {"speaker":"rat", "wav":"answer.wav", "start_ms":2350}
+  ],
+  "gain_db":{"caller":-6},
+  "end_ms":6200
+}
+```
+
+With uv, FFmpeg and ffprobe installed, run `uv run scripts/live/demo.py NEW_DIR --script cues.json --bundle BUNDLE`. Use a private copy of the room-lit character bundle with `bin/ratcam` and `data/` on a Metal host. This generates a close-framed 1280×720, 30 fps H.264/AAC `demo.mp4`. No OBS, capture device or live socket is involved. Keep recordings, scripts and rendered files outside the repository.
+
+The tool converts WAVs to 48 kHz mono and applies optional speaker gains before mixing. Only the rat stem drives speech; the caller drives listening. `end_ms` must include all the audio. Omit it for up to nine settling frames. Clips are limited to 899 frames, just under 30 seconds.
+
+For split rendering, omit `--bundle`, replay the resulting `take.json` into `NEW_DIR/replay` as below, then run `uv run scripts/live/demo.py NEW_DIR --finish`. Run the cue tests with `uv run --with numpy python scripts/live/test_demo.py`.
+
+## Replaying a take
+
 Use `ratcam live --replay take.json --out take-a --fps 30 --size 1280x720` to run the live actor and renderer without opening the camera server or control socket. The output directory must be new. Use the same data pack, executable, renderer, size, frame rate and JPEG quality for every take.
 
 ```json
