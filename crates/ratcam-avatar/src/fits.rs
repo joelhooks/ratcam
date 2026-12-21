@@ -167,6 +167,10 @@ impl Library {
     }
     /// Built-ins, then every `items/*.ron` and `outfits/*.ron` under `dir` (overriding by id/name).
     pub fn load(dir: Option<&Path>) -> Library {
+        Self::load_with_meshes(dir, std::env::var_os("RATCAM_GLB").is_some())
+    }
+
+    pub fn load_with_meshes(dir: Option<&Path>, enabled: bool) -> Library {
         let mut lib = Library::builtin();
         if let Some(dir) = dir {
             for (sub, outfit) in [("items", false), ("outfits", true)] {
@@ -180,7 +184,7 @@ impl Library {
                             if outfit {
                                 lib.add_outfit_src(&name, &src)
                             } else {
-                                lib.load_item(dir, &name, &src, std::env::var_os("RATCAM_GLB").is_some());
+                                lib.load_item(dir, &name, &src, enabled);
                             }
                         }
                         Err(e) => lib.errors.push(format!("{}: {e}", p.display())),
@@ -477,7 +481,7 @@ pub fn build_fits_report(lib: &Library, wardrobe: &Wardrobe, sockets: &Sockets, 
 fn read_fit(dir: &Path, path: &str) -> anyhow::Result<Vec<crate::mesh::Tri>> {
     let file = dir.join(path).canonicalize()?;
     anyhow::ensure!(file.starts_with(dir.canonicalize()?) && file.extension().is_some_and(|s| s == "glb"), "expected a GLB under fits");
-    let asset = crate::glb::Asset::decode(&std::fs::read(file)?, 0.06)?;
+    let asset = crate::glb::Asset::decode_fit(&std::fs::read(file)?)?;
     let frame = asset.pose(&crate::glb::Pose::default());
     let mut tris = Vec::new();
     for m in frame.meshes {
@@ -486,6 +490,7 @@ fn read_fit(dir: &Path, path: &str) -> anyhow::Result<Vec<crate::mesh::Tri>> {
             let linear = ids.into_iter().map(|i| m.base_color(i).truncate()).sum::<Vec3>() / 3.;
             tris.push(crate::mesh::Tri {
                 p: ids.map(|i| m.positions[i]),
+                normals: ids.map(|i| m.vertex_normals.get(i).copied().unwrap_or_default()),
                 c: linear.powf(1./1.9).to_array(),
                 tag: TAG_FIT,
             });
@@ -501,8 +506,11 @@ fn build_one(lib: &Library, w: &Worn, sockets: &Sockets, scene: &mut Scene) {
         let Some(v) = item.variants.get(w.variant).or(item.variants.first()) else { return };
         let xf = sockets.get(item.socket);
         if let Some(mesh) = lib.meshes.get(&w.item) {
+            let normal = xf.inverse().transpose();
             scene.tris.extend(mesh.iter().map(|t| crate::mesh::Tri {
-                p: t.p.map(|p| xf.transform_point3(p)), ..*t
+                p: t.p.map(|p| xf.transform_point3(p)),
+                normals: t.normals.map(|n| normal.transform_vector3(n).normalize_or_zero()),
+                ..*t
             }));
             return;
         }

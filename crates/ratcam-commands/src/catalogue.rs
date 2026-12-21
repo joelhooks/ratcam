@@ -519,6 +519,101 @@ pub struct DisplayParams {
     pub playing: Option<bool>,
 }
 
+/// Meter input: `level` (0..1) or `db` (dBFS; gated below -44, full at -12).
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceParams {
+    pub level: Option<f32>,
+    pub db: Option<f32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SpeechLevelParams {
+    /// Playback only: five fractional band powers and trailing rise in dB.
+    pub bands: Option<[f32; 6]>,
+    pub level: Option<f32>,
+    pub db: Option<f32>,
+    /// Omit for the OBS meter. Use play for levels timed by the playback bridge.
+    #[serde(default)]
+    pub src: crate::live::VoiceSource,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct VoiceResult {
+    pub level: f32,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct GestureParams {
+    name: crate::live::gestures::Gesture,
+}
+
+/// Live camera tuning; omitted fields stay as they are.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LiveSetParams {
+    /// Prefer play while fresh (150 ms), or use only the meter (default).
+    pub voice_src: Option<crate::live::VoiceSource>,
+    /// Shape playback mouth levels independently of gesture accents.
+    pub articulate: Option<bool>,
+    /// Shift weight into a listening hold, releasing as attention returns.
+    pub weight_shift: Option<bool>,
+    /// Move the talking blink into a sustained gap in speech.
+    pub gap_blink: Option<bool>,
+    /// Let the ears trail the dip of a spoken paw beat.
+    pub ear_overlap: Option<bool>,
+    /// Look aside on a gap blink and down on the first caller pause.
+    pub gaze_breaks: Option<bool>,
+    /// Shape speech from fresh playback bands, falling back to loudness.
+    pub sound_shapes: Option<bool>,
+    /// Tighten the avatar shot without moving the eye-contact point.
+    pub close_frame: Option<bool>,
+    /// Reflect one soft window in wet eyes on the Metal renderer.
+    pub soft_window: Option<bool>,
+    /// Follow live playback with the v4 muzzle shapes and whisker fan.
+    pub muzzle_follow: Option<bool>,
+    /// Spread muzzle nose attacks over two frames, without delaying the jaw.
+    pub ease_nose: Option<bool>,
+    /// Plant empty paws and flex fingers on compatible eye-contact packs.
+    pub paw_weight: Option<bool>,
+    /// Carry both wrists through the return and spread the pads under load.
+    pub paw_cushion: Option<bool>,
+    /// Light groom fibres and thin skin on compatible packs (Metal).
+    pub fibre_light: Option<bool>,
+    /// Use moving lip shadows, mouth depth and matte skin with fibre_light.
+    pub soft_mouth: Option<bool>,
+    /// Apply photographic focus, exposure and seeded grain to the Metal daylight feed.
+    pub photo_camera: Option<bool>,
+    /// Use baked window visibility and indirect room light with compatible photographic packs.
+    pub room_light: Option<bool>,
+    /// Cool and reduce indirect facial coat light with room lighting enabled.
+    pub face_fill: Option<bool>,
+    /// Compare the live acting layer with legacy idle on the same camera.
+    pub acting: Option<bool>,
+    /// Reduce idle drift and let the ears and wrists settle after the head and arms.
+    pub quiet_holds: Option<bool>,
+    /// Relax one wrist and refocus when the caller resumes during a quiet hold.
+    pub refocus: Option<bool>,
+    /// Blink before the nod that follows a refocused caller phrase.
+    pub listening_blink: Option<bool>,
+    /// Accent stressed syllables with alternating paw beats.
+    pub talking_gestures: Option<bool>,
+    /// Idle life: random blinks, eye contact with the lens, look-aways, head sway.
+    pub idle: Option<bool>,
+    /// Occasional glances away from the lens (needs idle).
+    pub look_aways: Option<bool>,
+    /// Voice level to jaw gain.
+    pub mouth_gain: Option<f32>,
+    /// Flat background [r,g,b] 0..1 (sets top and bottom).
+    pub bg: Option<[f32; 3]>,
+    /// Chroma-key green background (true) or the default studio gradient (false).
+    pub chroma: Option<bool>,
+    pub bg_top: Option<[f32; 3]>,
+    pub bg_bottom: Option<[f32; 3]>,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TimeParams {
@@ -781,7 +876,7 @@ fn build() -> Vec<Command> {
             let (root, _) = crate::data::root();
             let (copied, skipped) = crate::data::copy_tree(&from, &root).map_err(|e| CmdError::new("io", format!("{}: {e}", root.display())))?;
             s.lib_dir = crate::data::fits_dir();
-            s.lib = fits::Library::load(s.lib_dir.as_deref());
+            s.lib = fits::Library::load_with_meshes(s.lib_dir.as_deref(), s.avatar.is_some());
             Ok(DataInit { root: root.display().to_string(), from: from.display().to_string(), copied, skipped })
         }),
         command("character.list", Files, false, "Character packs in the data root (and the repo example, unless shadowed): model id, images, converted models found, and whether character.json carries a 3D `coat`.", |_s, _: NoParams| Ok(crate::data::characters())),
@@ -806,7 +901,7 @@ fn build() -> Vec<Command> {
             Ok(CharacterLoaded { character: c, coat_applied: applied })
         }),
         command("fits.list", Files, false, "Reload the fits library from disk and list items, outfits, sockets and validation errors (each with a fix). Call after writing an item file.", |s, _: NoParams| {
-            s.lib = fits::Library::load(s.lib_dir.as_deref());
+            s.lib = fits::Library::load_with_meshes(s.lib_dir.as_deref(), s.avatar.is_some());
             let lib = &s.lib;
             s.model.wardrobe.worn.retain(|w| lib.items.contains_key(&w.item));
             Ok(fit_list(s))
@@ -900,6 +995,82 @@ fn build() -> Vec<Command> {
             if let Some(x) = p.playing { d.playing = x }
             Ok(*d)
         }),
+        command("gesture.play", Live, false, "Play a beat or wave on the live eye-contact pose with empty paws. Replaces the previous gesture.", |s, p: GestureParams| {
+            if !s.live.acting || !crate::live::gestures::eligible(s) {
+                return Err(CmdError::new("unavailable", "enable acting, use eye-contact and remove the hand prop first"));
+            }
+            s.gestures.play(Some(p.name))?;
+            Ok(true)
+        }),
+        command("gesture.release", Live, false, "Ease back to empty-paw rest.", |s, _: NoParams| {
+            s.gestures.play(None)?;
+            Ok(true)
+        }),
+        command("live.listen", Live, false, "Caller meter only. Drive listening attention without opening the mouth.", |s, p: VoiceParams| {
+            let level = crate::live::voice_level(p.level, p.db);
+            s.live.caller = Some((std::time::Instant::now(), level));
+            Ok(VoiceResult { level })
+        }),
+        command("live.voice", Live, false, "Feed speech levels. Playback expires after 150 ms; the fallback meter expires after 400 ms. Not logged in activity.", |s, p: SpeechLevelParams| {
+            let level = crate::live::voice_level(p.level, p.db);
+            let now = std::time::Instant::now();
+            if let Some(bands) = &p.bands {
+                if p.src != crate::live::VoiceSource::Play || !crate::live::spectrum::valid(bands) {
+                    return Err(CmdError::new("invalid_params", "invalid playback bands")
+                        .hint("use src play, five power fractions totaling at most one and a rise in dB"));
+                }
+            }
+            match p.src {
+                crate::live::VoiceSource::Meter => {
+                    s.live.voice = level;
+                    s.live.voice_at = Some(now);
+                }
+                crate::live::VoiceSource::Play => {
+                    s.live.playback = Some((now, level));
+                    s.live.bands = p.bands;
+                }
+            }
+            Ok(VoiceResult { level })
+        }),
+        command("live.set", Live, false, "Tune the live camera: idle life (blinks, eye contact, look-aways, head sway), mouth gain, background or chroma green. Not an undo step.", |s, p: LiveSetParams| {
+            let l = &mut s.live;
+            if let Some(x) = p.voice_src { l.voice_src = x }
+            if let Some(x) = p.articulate { l.articulate = x }
+            if let Some(x) = p.weight_shift { l.weight_shift = x }
+            if let Some(x) = p.gap_blink { l.gap_blink = x }
+            if let Some(x) = p.ear_overlap { l.ear_overlap = x }
+            if let Some(x) = p.gaze_breaks { l.gaze_breaks = x }
+            if let Some(x) = p.sound_shapes { l.sound_shapes = x }
+            if let Some(x) = p.close_frame { l.close_frame = x }
+            if let Some(x) = p.soft_window { l.soft_window = x }
+            if let Some(x) = p.muzzle_follow { l.muzzle_follow = x }
+            if let Some(x) = p.ease_nose { l.ease_nose = x }
+            if let Some(x) = p.paw_weight { l.paw_weight = x }
+            if let Some(x) = p.paw_cushion { l.paw_cushion = x }
+            if let Some(x) = p.fibre_light { l.fibre_light = x }
+            if let Some(x) = p.soft_mouth { l.soft_mouth = x }
+            if let Some(x) = p.photo_camera { l.photo_camera = x }
+            if let Some(x) = p.room_light { l.room_light = x }
+            if let Some(x) = p.face_fill { l.face_fill = x }
+            if let Some(x) = p.idle { l.idle = x }
+            if let Some(x) = p.acting { l.acting = x }
+            if let Some(x) = p.quiet_holds { l.quiet_holds = x }
+            if let Some(x) = p.refocus { l.refocus = x }
+            if let Some(x) = p.listening_blink { l.listening_blink = x }
+            if let Some(x) = p.talking_gestures { l.talking_gestures = x }
+            if let Some(x) = p.look_aways { l.look_aways = x }
+            if let Some(x) = p.mouth_gain { l.mouth_gain = x.clamp(0.0, 4.0) }
+            match p.chroma {
+                Some(true) => { l.bg_top = [0.0, 0.69, 0.25]; l.bg_bottom = [0.0, 0.69, 0.25]; }
+                Some(false) => { let d = crate::live::LiveCtl::default(); l.bg_top = d.bg_top; l.bg_bottom = d.bg_bottom; }
+                None => {}
+            }
+            if let Some(c) = p.bg { l.bg_top = c; l.bg_bottom = c; }
+            if let Some(c) = p.bg_top { l.bg_top = c }
+            if let Some(c) = p.bg_bottom { l.bg_bottom = c }
+            Ok(l.clone())
+        }),
+        command("live.status", Read, false, "The live camera's controls and stats: stream URL, size, measured fps, render and JPEG ms, clients, current mouth. `stats.running` is false outside `ratcam live`.", |s, _: NoParams| Ok(s.live.clone())),
         command("time.set", Edit, false, "Jump the clock (procedural blink, bruxing and twitch are functions of time). Not an undo step.", |s, p: TimeParams| {
             s.time = p.t.max(0.0);
             Ok(TimeState { time: s.time })

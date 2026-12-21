@@ -8,6 +8,7 @@ struct View {
     wire: vec4f,
     contact: vec4f,
     groom: array<vec4f, 16>,
+    pads: array<vec4f, 2>,
 }
 @group(0) @binding(0) var<uniform> view: View;
 
@@ -44,6 +45,8 @@ struct Surface {
     @location(3) @interpolate(flat) kind: f32,
     @location(4) @interpolate(linear) bary: vec3f,
     @location(5) coverage: f32,
+    @location(6) @interpolate(perspective, centroid) mask: f32,
+    @location(7) @interpolate(perspective, centroid) transfer: vec2f,
 }
 
 @vertex fn vertex(@location(0) p: vec4f, @location(1) n: vec4f, @location(2) color: vec4f,
@@ -53,7 +56,13 @@ struct Surface {
     // Clip baked glint triangles out of this path; CPU still draws them.
     let clip = select(view.vp * vec4f(p.xyz,1), p, n.w > 0.0);
     let hidden = n.w == -5.0 || (n.w == -6.0 && view.top.w > 0.0);
-    return Surface(select(clip, vec4f(2,2,2,1), hidden), p.xyz, n.xyz, color, n.w, bary, p.w);
+    let kind = ceil(n.w);
+    // Packed coverage, key visibility and diffuse return are exact in 24 bits.
+    let bits = u32(max(0.0,-p.w-1.0));
+    let transfer = vec2f(vec2u(bits >> 8u,bits) & vec2u(255u))/255.0;
+    let coverage = select(p.w, f32(bits >> 16u)/255.0, p.w < 0.0);
+    return Surface(select(clip, vec4f(2,2,2,1), hidden), p.xyz, n.xyz, color, kind, bary,
+        coverage, 2.0*(kind-n.w), select(vec2f(-1),transfer,p.w < 0.0));
 }
 
 // Out-of-focus room behind the subject. Analytic contours, not a captured
@@ -75,6 +84,13 @@ fn room(uv: vec2f) -> vec3f {
     c -= 0.12 * soft_box(recess,vec2f(0.08,0.27),vec2f(0.28,0.017),0.045);
     c -= 0.19 * soft_box(recess,vec2f(0.015,0.19),vec2f(0.08,0.075),0.049);
     c *= 1.0 - 0.24 * soft_box(uv,vec2f(0.89,0.38),vec2f(0.02,0.8),0.052);
+    // Expose plaster separately from the window before compositing fur.
+    let photo = view.top.w > 1.5;
+    if photo {
+        let plaster = vec3f(0.61,0.62,0.61);
+        let bounce = select(0.0,1.0-smoothstep(0.20,0.68,x),view.top.w > 2.5);
+        c *= mix(plaster,vec3f(1.0,0.985,0.95),bounce);
+    }
     c = mix(c,vec3f(1.0,1.0,1.0),smoothstep(0.91,0.95,x));
     c -= vec3f(0.13,0.11,0.08)*soft_box(uv,vec2f(0.976,0.45),vec2f(0.008,0.6),0.024);
     let sill = vec2f(x,y-0.55*x);
@@ -101,6 +117,7 @@ fn room(uv: vec2f) -> vec3f {
         let leaf = 1.0 - smoothstep(0.0,0.052,length(d));
         c = mix(c,vec3f(0.22,0.27,0.15) + 0.18*sin(f*0.9),0.73*leaf);
     }
+    if photo { c *= 1.0 - 0.13*smoothstep(0.53,0.77,y); }
     let shade = 1.0 - 0.23*dot(uv-0.5,uv-0.5) - 0.12*smoothstep(0.75,1.1,y);
     return c * shade;
 }
@@ -144,6 +161,26 @@ fn light(n: vec3f, v: vec3f, l: vec3f, base: vec3f, rough: f32) -> vec3f {
     return nl * (base * (1.0 - f) / 3.14159 + f * d * vis);
 }
 
+// Millimetres in the model plane. The occluder follows the posed heel,
+// not the projected hand centre. Raised hands cast a broader, fainter shadow.
+fn sill(p: vec2f) -> vec3f {
+    let window = smoothstep(-70.0,75.0,p.x);
+    var wood = mix(vec3f(0.56,0.48,0.40),vec3f(0.76,0.67,0.56),window);
+    wood *= 0.87+0.13*smoothstep(50.0,66.0,p.y);
+    for (var i=0; i<2; i++) {
+        let pad = view.pads[i].xyz;
+        let h = max(0.0,pad.y-96.8);
+        // Project a low pad occluder away from the window, with a tighter
+        // heel contact at zero clearance. The penumbra widens on release.
+        let delta = p-pad.xz;
+        let shadow = (delta+vec2f(0.94,-0.36)*(5.5+1.35*h))/(vec2f(12.0,8.0)+0.8*h);
+        let heel = delta/vec2f(8.5,5.8);
+        wood *= 1.0-0.56*exp(-dot(shadow,shadow)-0.21*h)
+                   -0.46*exp(-dot(heel,heel)-0.58*h);
+    }
+    return wood;
+}
+
 @fragment fn pixel(s: Surface) -> @location(0) vec4f {
     let edges = s.bary / max(fwidth(s.bary), vec3f(0.00001));
     // World-space direction of increasing texture V in the triangle plane.
@@ -152,11 +189,23 @@ fn light(n: vec3f, v: vec3f, l: vec3f, base: vec3f, rough: f32) -> vec3f {
     let strand = cross(cross(dx, dy), dy * dpdx(s.color.w) - dx * dpdy(s.color.w));
     if s.kind == 1.0 { return vec4f(backdrop(s.clip.xy), 1); }
     if s.kind == 2.0 { return vec4f(s.color.rgb, 1); }
+    if s.kind == -19.0 { return vec4f(sill(s.color.xy), 1); }
     let v = select(normalize(view.eye.xyz - s.world), view.direction.xyz, view.eye.w > 0.0);
     let n = normalize(select(-s.normal, s.normal, dot(v,s.normal) >= 0.0));
     let daylight = view.top.w > 0.0;
-    let window = normalize(vec3f(0.94,0.39,0.26));
-    if s.kind == -2.0 {
+    let relit = view.top.w > 2.5 && s.transfer.x >= 0.0;
+    let window = select(normalize(vec3f(0.94,0.39,0.26)),normalize(vec3f(0.94,0.45,-0.36)),relit);
+    let warm = normalize(vec3f(-0.80,0.25,0.45));
+    var room = vec3f(1.0,0.90,0.80)*(0.055+s.transfer.y*(0.85+0.24*saturate(dot(n,warm))));
+    if view.top.w > 3.5 && relit && (s.kind == -7.0 || s.kind == -8.0) {
+        // Room lighting replaces baked cover, freeing its channel for a
+        // bind-space coat weight. Only the diffuse return changes.
+        let shade = 1.0-smoothstep(0.0,0.65,dot(n,window));
+        room *= mix(vec3f(1.0),vec3f(0.53,0.65,0.79)*(1.0-0.30*shade),s.mask);
+    }
+    let broad = saturate((dot(n,window)+0.45)/1.45);
+    let direct = vec3f(1.0,0.98,0.95)*s.transfer.x*broad;
+    if s.kind == -2.0 || s.kind == -7.0 {
         let t = clamp(s.color.w * 16.0 - 0.5, 0.0, 15.0);
         let band = mix(view.groom[u32(t)], view.groom[min(u32(t)+1u, 15u)], fract(t));
         // Compress the ramp at subpixel widths so its dark tip doesn't
@@ -177,6 +226,32 @@ fn light(n: vec3f, v: vec3f, l: vec3f, base: vec3f, rough: f32) -> vec3f {
             let bounce = vec3f(0.31,0.31,0.32) + 0.075 * n.y;
             lit = albedo * (bounce + sun * vec3f(2.65,2.55,2.46))
                 + (1.9 * glint * sun + 0.26 * edge * rim) * vec3f(1.0,0.95,0.84);
+        }
+        if s.kind == -7.0 {
+            // -grad(V) points from the root pair toward the tip. Offset two
+            // longitudinal highlights in opposite directions along the shaft.
+            let slope = dot(tangent,h);
+            let surface = exp2(-54.0 * (slope-0.085) * (slope-0.085));
+            let scatter = exp2(-13.0 * (slope+0.19) * (slope+0.19));
+            let shaft = saturate(1.0-s.color.w);
+            let depth = smoothstep(0.06,0.62,shaft);
+            let cover = 1.0-0.66*saturate(s.mask);
+            let tip = smoothstep(0.67,0.99,shaft);
+            let fibre = albedo * mix(0.81,1.09,depth) * (1.0-0.22*tip);
+            let exposure = select(wrap, pow(wrap,1.6), daylight);
+            let key_scale = select(1.21,2.95,daylight);
+            let diffuse = fibre * (vec3f(0.32,0.34,0.38) + vec3f(1.0,0.96,0.91)*exposure*key_scale + 0.52*rim);
+            let sheen = 0.103*surface*vec3f(1.0,0.97,0.91) + 0.32*scatter*sqrt(max(fibre,vec3f(0.0)));
+            // Exposed clumps collect soft skylight. The baked cover fades
+            // toward the tip, so compensate before identifying open roots.
+            let root_cover = s.mask / max(0.30,1.0-0.70*shaft);
+            let open = 1.0-smoothstep(0.02,0.63,root_cover);
+            let sky_fill = vec3f(0.97,1.04,1.075) * (1.0 + open*(0.21+0.37*exposure));
+            lit = cover * (diffuse * sky_fill + sheen * (0.32+0.68*depth-0.43*tip) * (exposure+0.35*rim));
+            if relit {
+                // The bake already contains occlusion. Do not multiply by cover again.
+                lit = fibre*(room+2.85*direct) + sheen*(0.32+0.68*depth-0.43*tip)*direct;
+            }
         }
         let rgb = pow(lit / (1.0 + 0.5 * lit), vec3f(1.0/2.2));
         let wire = 1.0 - smoothstep(0.25, 1.15 * view.direction.w, min(edges.x, min(edges.y, edges.z)));
@@ -200,19 +275,98 @@ fn light(n: vec3f, v: vec3f, l: vec3f, base: vec3f, rough: f32) -> vec3f {
             lit += vec3f(0.81,0.22,0.15) * (0.07 + 0.45*through + 0.90*thin);
         }
     }
+    if s.kind == -8.0 {
+        // Undercoat shares clump occlusion, but not the guard hair glint.
+        let open = 1.0-smoothstep(0.02,0.67,s.mask);
+        lit *= (1.0-0.46*saturate(s.mask)) * (1.0+0.24*open) * vec3f(0.97,1.04,1.075);
+    }
+    if s.kind <= -9.0 && s.kind >= -12.0 {
+        // Pinna, Foot, Nose and Lip: wrap diffuse past the terminator, keep
+        // the surface reflection and transmit warm light through thin areas.
+        let l = select(normalize(vec3f(-0.55,0.85,0.65)),window,daylight);
+        let nl = dot(n,l);
+        let edge = 1.0-saturate(dot(n,v));
+        let wrap = saturate((nl+0.55)/1.55) - saturate(nl);
+        let back = saturate(-nl) + 0.45*saturate(dot(n,normalize(vec3f(0.6,0.7,-0.8))));
+        let thin = saturate(s.mask);
+        let strength = select(0.28,0.87,s.kind == -9.0);
+        let transmitted = strength*(thin*(0.14+0.86*back+edge*edge) + 0.13*sqrt(thin));
+        if s.kind == -11.0 {
+            // Broaden the nose highlight without making the whole pad oily.
+            let soft = light(n,v,l,base,max(0.52,s.color.w));
+            lit = mix(lit, 0.6*base+soft*vec3f(5.8,5.5,5.1), 0.58);
+        }
+        lit = lit*0.81 + base*vec3f(1.05,0.66,0.49)*wrap
+            + vec3f(0.94,0.42,0.31)*transmitted;
+    }
+    if s.kind <= -13.0 {
+        // Moving lip contact and depth are baked into base, not a screen
+        // decal. Do not light the backing's centre fold like exposed skin.
+        let l = select(normalize(vec3f(-0.55,0.85,0.65)),window,daylight);
+        let matte = saturate(s.color.w);
+        let facing = saturate(dot(n,l));
+        if s.kind == -13.0 {
+            lit = base * (0.86+0.22*facing);
+        } else if s.kind == -14.0 {
+            let soft = light(n,v,l,base,0.68);
+            lit = base*(0.64+0.26*facing) + soft*(1.2-0.64*matte);
+        } else if s.kind == -15.0 {
+            // The narrow median cleft is a tube. Ignore its radial normals:
+            // the surrounding pad faces the viewer, not the sides of the tube.
+            let pad = vec3f(0.116,0.097,0.085) * (0.74+0.50*saturate(dot(l,v)));
+            lit = mix(base*0.62, pad, matte);
+        } else {
+            // Foot, nose, lip. Broaden the reflected window and let the
+            // authored matte mask attenuate specular, not diffuse pigment.
+            let wrap = saturate((dot(n,l)+0.52)/1.52);
+            let rough = mix(0.36,0.68,matte);
+            let surface = light(n,v,l,base,rough);
+            let diffuse = base*(vec3f(0.33,0.34,0.38)+wrap*vec3f(1.37,1.25,1.17));
+            let back = saturate(-dot(n,l)) + 0.45*pow(1.0-saturate(dot(n,v)),2.0);
+            let through = vec3f(0.24,0.095,0.074)*saturate(s.mask)*back;
+            let softness = select(0.54*matte,matte,s.kind == -18.0);
+            let reflected = light(n,v,normalize(vec3f(0.6,0.7,-0.8)),base,rough);
+            lit = mix(0.41*base + 5.2*surface,diffuse,softness) + through
+                + reflected * (1.0-matte) * 1.3;
+        }
+    }
+    if relit {
+        let matte = select(0.72,s.color.w,s.kind <= -16.0);
+        let spec = light(n,v,window,base,mix(0.38,0.70,matte));
+        let bounce = select(room,room*0.82,s.kind == -16.0);
+        lit = base*(bounce+1.52*direct) + spec*(1.4-0.65*matte)*s.transfer.x;
+        if s.kind == -9.0 {
+            let edge = 1.0-saturate(dot(n,v));
+            lit += vec3f(0.94,0.39,0.24)*s.mask*s.transfer.x*
+                (0.16+0.78*saturate(-dot(n,window))+0.45*edge*edge);
+        } else if s.kind <= -10.0 {
+            lit += vec3f(0.24,0.095,0.074)*s.mask*s.transfer.x*saturate(-dot(n,window));
+        }
+    }
     if s.kind == -4.0 {
         // The wet surface reflects the window rather than a point lamp.
         let ray = reflect(-v,n);
         let pane = ray.xy - vec2f(0.42,0.43);
-        let glass = soft_box(pane,vec2f(0),vec2f(0.245,0.285),0.115)
-                    * smoothstep(-0.18,0.23,ray.z);
-        let bars = 0.12 + 0.88*smoothstep(0.0,0.08,min(abs(pane.x),abs(pane.y+0.08)));
-        let fresnel = 0.04 + 0.96 * pow(1.0-saturate(dot(n,v)),5.0);
         let sky = smoothstep(-0.07,0.74,ray.y);
-        let bounce = vec3f(0.60,0.72,0.88) * (0.009*sky + fresnel*(0.032+0.10*sky));
-        let softbox = exp(-46.0 * dot(ray.xy+vec2f(0.52,-0.19),ray.xy+vec2f(0.52,-0.19))) * saturate(ray.z);
         let iris = base * (0.67 + 1.35*saturate(-n.y));
-        lit = iris + bounce + 0.17*softbox + vec3f(1.0,0.98,0.91) * glass * bars * 1.60;
+        let fresnel = 0.04 + 0.96 * pow(1.0-saturate(dot(n,v)),5.0);
+        let bounce = vec3f(0.60,0.72,0.88) * (0.009*sky + fresnel*(0.032+0.10*sky));
+        if view.bottom.w > 0.0 {
+            // Round the pane before feathering it. With no dark bars to average
+            // into the highlight, use a lower gain to keep the same call-size peak.
+            let radius = 0.16;
+            let q = abs(pane) - (vec2f(0.19,0.22) - vec2f(radius));
+            let distance = length(max(q,vec2f(0))) + min(max(q.x,q.y),0.0) - radius;
+            let glass = (1.0 - smoothstep(-0.13,0.13,distance))
+                        * smoothstep(-0.18,0.23,ray.z);
+            lit = iris + bounce + vec3f(1.0,0.98,0.91) * glass * 1.32;
+        } else {
+            let glass = soft_box(pane,vec2f(0),vec2f(0.245,0.285),0.115)
+                        * smoothstep(-0.18,0.23,ray.z);
+            let bars = 0.12 + 0.88*smoothstep(0.0,0.08,min(abs(pane.x),abs(pane.y+0.08)));
+            let softbox = exp(-46.0 * dot(ray.xy+vec2f(0.52,-0.19),ray.xy+vec2f(0.52,-0.19))) * saturate(ray.z);
+            lit = iris + bounce + 0.17*softbox + vec3f(1.0,0.98,0.91) * glass * bars * 1.60;
+        }
     }
     let mapped = pow(lit / (1.0 + 0.5 * lit), vec3f(1.0/2.2));
     let color = select(vec3f(0.55,0.57,0.6), mapped, view.size.w > 0.0);

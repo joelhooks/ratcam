@@ -8,9 +8,18 @@ pub type Rgb = [f32; 3];
 #[derive(Clone, Copy, Debug)]
 pub struct Tri {
     pub p: [Vec3; 3],
+    /// Split normals in corner order. Zero means use the geometric normal.
+    pub normals: [Vec3; 3],
     pub c: Rgb,
     /// Which part of the scene this belongs to (for wire colouring and picking).
     pub tag: u16,
+}
+
+impl Tri {
+    pub fn shading_normals(&self) -> [Vec3; 3] {
+        let face = (self.p[1] - self.p[0]).cross(self.p[2] - self.p[0]).normalize_or_zero();
+        self.normals.map(|n| if n == Vec3::ZERO { face } else { n })
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -28,17 +37,31 @@ pub const TAG_RAT: u16 = 0;
 pub const TAG_FIT: u16 = 1;
 
 /// One immutable deformed body, shared by all cameras for this tick.
-/// Position/coverage, normal/kind, linear base color/roughness.
+/// Position/coverage, normal/kind, linear base color/roughness. On the
+/// optional fibre path the kind's fractional part carries the material mask.
 #[derive(Debug, Default)]
 pub struct Surface {
     pub vertices: Vec<[[f32; 4]; 3]>,
-    /// Shared longitudinal texture on masked ribbons (kind -2). The last
+    /// Shared longitudinal texture on masked ribbons (kinds -2 and -7). The last
     /// colour channel on those vertices is V instead of roughness.
     pub groom: [[f32; 4]; 16],
+    /// Complete baked transport; optional receiver follows the posed paw pads.
+    pub(crate) room_light: bool,
+    pub(crate) face_fill: bool,
+    #[cfg(target_os = "macos")]
+    pub(crate) ledge: Option<Ledge>,
     /// Posed tube centrelines and authored dark/light group for the program view.
     pub(crate) whiskers: Vec<(Vec<Vec3>, bool)>,
     #[cfg(target_os = "macos")]
     pub(crate) upload: std::sync::OnceLock<wgpu::Buffer>,
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Debug)]
+pub(crate) struct Ledge {
+    pub origin: Vec3,
+    pub mm_per_unit: f32,
+    pub pads: [Vec3; 2],
 }
 
 #[derive(Clone, Debug, Default)]
@@ -56,6 +79,7 @@ impl Scene {
     pub fn tri(&mut self, xf: &Mat4, a: Vec3, b: Vec3, c: Vec3, col: Rgb, tag: u16) {
         self.tris.push(Tri {
             p: [xf.transform_point3(a), xf.transform_point3(b), xf.transform_point3(c)],
+            normals: [Vec3::ZERO; 3],
             c: col,
             tag,
         });

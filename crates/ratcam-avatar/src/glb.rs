@@ -23,11 +23,15 @@ struct Node {
 struct Part {
     node: usize,
     positions: Vec<Vec3>,
-    groom_normals: Vec<Vec3>,
+    vertex_normals: Vec<Vec3>,
     indices: Vec<u32>,
     morphs: Vec<(String, f32, Vec<Vec3>)>,
     skin: Option<Skin>,
     color: Vec<Vec4>,
+    detail: Option<Vec<Vec4>>,
+    finish: Option<Vec<Vec4>>,
+    transfer: Option<Vec<u8>>,
+    mesh_name: Option<String>,
     uv: Vec<Vec2>,
     material: Material,
 }
@@ -65,9 +69,13 @@ pub struct Frame<'a> {
 
 pub struct Mesh<'a> {
     pub positions: Vec<Vec3>,
-    pub groom_normals: Vec<Vec3>,
+    pub vertex_normals: Vec<Vec3>,
     pub indices: &'a [u32],
     pub colors: &'a [Vec4],
+    pub detail: Option<&'a [Vec4]>,
+    pub finish: Option<&'a [Vec4]>,
+    pub transfer: Option<&'a [u8]>,
+    pub mesh_name: Option<&'a str>,
     pub uv: &'a [Vec2],
     pub material: &'a Material,
     pub texture: Option<&'a RgbaImage>,
@@ -114,6 +122,10 @@ impl Mesh<'_> {
 }
 
 impl Asset {
+    pub(crate) fn has_morph(&self, name: &str) -> bool {
+        self.parts.iter().any(|part| part.morphs.iter().any(|(key, _, _)| key == name))
+    }
+
     /// Load a character directory. The model is a sibling of its manifest.
     pub fn load(dir: &Path) -> Result<Self> {
         #[derive(serde::Deserialize)]
@@ -133,6 +145,14 @@ impl Asset {
     }
 
     pub fn decode(bytes: &[u8], meters_per_unit: f32) -> Result<Self> {
+        Self::decode_meshes(bytes, meters_per_unit, false)
+    }
+
+    pub(crate) fn decode_fit(bytes: &[u8]) -> Result<Self> {
+        Self::decode_meshes(bytes, 0.06, true)
+    }
+
+    fn decode_meshes(bytes: &[u8], meters_per_unit: f32, fit: bool) -> Result<Self> {
         ensure!(
             meters_per_unit > 0. && meters_per_unit.recip().is_finite(),
             "invalid model scale"
@@ -200,7 +220,10 @@ impl Asset {
                 .weights()
                 .or_else(|| mesh.weights())
                 .unwrap_or_default();
-            for primitive in mesh.primitives() {
+            let transfers = extras.as_ref()
+                .and_then(|v| v.get("roomTransfer")?.as_array())
+                .filter(|rows| rows.len() == mesh.primitives().len());
+            for (slot, primitive) in mesh.primitives().enumerate() {
                 ensure!(
                     primitive.mode() == gltf::mesh::Mode::Triangles,
                     "expected TRIANGLES"
@@ -294,6 +317,15 @@ impl Asset {
                     .map(|c| c.into_rgba_f32().map(Vec4::from).collect::<Vec<_>>())
                     .unwrap_or_else(|| vec![Vec4::ONE; len]);
                 ensure!(color.len() == len, "color count mismatch");
+                // Only the normalized RGBA8 variant carries our material masks.
+                let material_layer = |set| match reader.read_colors(set) {
+                    Some(gltf::mesh::util::ReadColors::RgbaU8(values))
+                        if values.len() == len && primitive.get(&gltf::Semantic::Colors(set)).is_some_and(|a| a.normalized()) =>
+                    {
+                        Some(values.map(|v| Vec4::from(v.map(|b| b as f32 / 255.))).collect())
+                    }
+                    _ => None,
+                };
                 let mut material = Material {
                     name: mat.name().map(str::to_owned),
                     factor: pbr.base_color_factor().into(),
@@ -319,19 +351,38 @@ impl Asset {
                     ensure!(uv.len() == len, "UV count mismatch");
                 }
                 // The groom's authored normals follow the pelt, not each
-                // ribbon's flat face. Other materials use posed topology.
-                let groom_normals = if mat.name() == Some("Groom") && material.cutoff.is_some() {
+                // ribbon's flat face. Rigid fits also preserve authored seams.
+                let vertex_normals = if fit || (mat.name() == Some("Groom") && material.cutoff.is_some()) {
                     reader.read_normals().map(|n| n.map(Vec3::from).collect::<Vec<_>>()).unwrap_or_default()
                 } else { Vec::new() };
-                ensure!(groom_normals.is_empty() || groom_normals.len() == len, "normal count mismatch");
+                ensure!(vertex_normals.is_empty() || vertex_normals.len() == len, "normal count mismatch");
+                let transfer = transfers.and_then(|rows| {
+                    let id = usize::try_from(rows.get(slot)?.as_u64()?).ok()?;
+                    let a = gltf.accessors().nth(id)?;
+                    let view = a.view()?;
+                    let expected = if mat.name() == Some("Groom") { len } else { len.checked_mul(3)? };
+                    if a.data_type() != gltf::accessor::DataType::U8
+                        || a.dimensions() != gltf::accessor::Dimensions::Scalar
+                        || a.normalized() || a.sparse().is_some() || a.count() != expected
+                        || view.stride().is_some() || view.target().is_some()
+                        || a.offset().checked_add(expected)? > view.length() {
+                        return None;
+                    }
+                    let start = view.offset().checked_add(a.offset())?;
+                    Some(blob.get(start..start.checked_add(expected)?)?.to_vec())
+                });
                 parts.push(Part {
+                    transfer,
                     node: index,
-                    groom_normals,
+                    vertex_normals,
                     positions,
                     indices,
                     morphs,
                     skin,
                     color,
+                    detail: material_layer(1),
+                    finish: material_layer(2),
+                    mesh_name: mesh.name().map(str::to_owned),
                     uv,
                     material,
                 });
@@ -365,7 +416,7 @@ impl Asset {
             .iter()
             .map(|part| {
                 let mut positions = part.positions.clone();
-                let mut groom_normals = part.groom_normals.clone();
+                let mut vertex_normals = part.vertex_normals.clone();
                 for (name, default, delta) in &part.morphs {
                     let w = pose.weights.get(name).unwrap_or(default).clamp(0., 1.);
                     if w != 0. {
@@ -381,9 +432,9 @@ impl Asset {
                         .iter()
                         .map(|&(i, bind)| world[i] * bind)
                         .collect();
-                    if !groom_normals.is_empty() {
+                    if !vertex_normals.is_empty() {
                         let normals: Vec<_> = palette.iter().map(|m| m.inverse().transpose()).collect();
-                        for (n, (ids, weights)) in groom_normals.iter_mut().zip(&skin.influences) {
+                        for (n, (ids, weights)) in vertex_normals.iter_mut().zip(&skin.influences) {
                             let mut sum = Vec3::ZERO;
                             for j in 0..4 {
                                 if weights[j] > 0. {
@@ -403,9 +454,9 @@ impl Asset {
                         *p = pos;
                     }
                 } else {
-                    if !groom_normals.is_empty() {
+                    if !vertex_normals.is_empty() {
                         let normal = world[part.node].inverse().transpose();
-                        for n in &mut groom_normals { *n = normal.transform_vector3(*n).normalize_or_zero(); }
+                        for n in &mut vertex_normals { *n = normal.transform_vector3(*n).normalize_or_zero(); }
                     }
                     for p in &mut positions {
                         *p = world[part.node].transform_point3(*p);
@@ -413,9 +464,13 @@ impl Asset {
                 }
                 Mesh {
                     positions,
-                    groom_normals,
+                    vertex_normals,
                     indices: &part.indices,
                     colors: &part.color,
+                    detail: part.detail.as_deref(),
+                    finish: part.finish.as_deref(),
+                    transfer: part.transfer.as_deref(),
+                    mesh_name: part.mesh_name.as_deref(),
                     uv: &part.uv,
                     material: &part.material,
                     texture: part.material.texture.map(|i| &self.images[i]),

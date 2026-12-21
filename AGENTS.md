@@ -59,3 +59,49 @@ names:
 
 Calls show live in the window. Turn on the AGENT toggle to see the activity strip, which lists
 recent calls with their source (ui, agent, cli, batch, perf).
+
+## Live camera
+
+For the 3D call view, run `RATCAM_GLB=<name> ratcam live --data-dir <root>` with
+`characters/<name>/character.json` and its sibling GLB. Without the variable, the renderer
+checks a pack manifest at the root, then `characters/shitrat3d/character.json`. Missing or
+invalid packs fall back to the procedural rat. The 3D feed starts uncrowned; equip a hat
+to extend the crop upward. Voice levels above -44 dBFS blend rounded and open vowels
+with the jaw. Use `--trace-frames` to log frame times, misses and applied weights to stderr.
+
+`ratcam live` renders the perspective view as a webcam (1280x720 at 30 fps by default; for the procedural rat on an
+Apple M-series Mini that's about 7 ms raster plus 6 ms JPEG a frame, roughly 40% of one core). It
+serves MJPEG on 127.0.0.1 only (`/raw.mjpg` for ffmpeg/OBS Media Source, `/stream.mjpg` and `/`
+for browsers, `/frame.jpg`, `/status`), and the same control socket as the editor, so every
+command works live:
+
+```sh
+ratcam run expression.apply --params '{"preset":"happy-bruxing"}'   # lands in the next frame
+ratcam run live.set --params '{"chroma": true}'                     # green key; also idle, look_aways, mouth_gain, bg
+ratcam run live.voice --params '{"db": -18}'                        # jaw from a voice level (15-60 Hz)
+ratcam run live.status                                              # fps, render/encode ms, clients, mouth
+ratcam run live.listen --params '{"db": -20}'                        # caller, never jaw input
+ratcam run gesture.play --params '{"name":"wave"}'                   # wave or beat
+ratcam run gesture.release                                          # ease back to rest
+ratcam run live.set --params '{"talking_gestures":false}'             # manual gestures only
+ratcam run live.set --params '{"quiet_holds":false}'                 # return to the original acting layer
+ratcam run live.set --params '{"refocus":false}'                     # disable the returning caller's attention shift
+ratcam run live.set --params '{"listening_blink":true}'              # blink before the post-refocus nod
+ratcam run live.set --params '{"acting":false}'                       # legacy idle for comparison
+```
+
+The v4 live eye-contact pose layers breathing, glances, phrase blinks and listening nods.
+With a compatible `gestures/gestures.json` under the data root, empty paws rest in frame
+and alternate on speech accents. A hand prop or another expression takes precedence.
+The OBS tap listens for a separate `Caller` input (override with `--caller`).
+It sends meter values only. No caller input is required.
+
+Procedural idle life (random blinks, eye contact with the lens with micro-saccades and look-aways, a slow
+head sway) and the voice-driven jaw are layered on the rig per frame; the rig you set is not
+changed. `scripts/live/` runs it next to OBS: `ratcam-live.sh start|stop|status|obs-setup|live|still|shot`,
+`obsws.py` (stdlib obs-websocket client; the password is read from OBS's own config) and
+`voice_tap.py` (lip-sync from OBS's own audio meter for an input, so no audio device is opened).
+OBS reads `/raw.mjpg` through a Media Source (`ffmpeg_source`, format `mjpeg`, `framerate=30`,
+no buffering): about 60–90 ms from a command to OBS. Browser Sources work too where OBS's CEF does.
+Proof helpers: `latency.py`, `clip.py` (records the OBS scene via source screenshots), `sample.sh`
+(fps/CPU every 30 s).

@@ -59,6 +59,10 @@ pub struct Style {
     pub grid: bool,
     /// Window daylight and defocused interior in the Metal program feed.
     pub daylight: bool,
+    /// Reflect one soft window in wet eyes on the Metal renderer.
+    pub soft_window: bool,
+    /// Some(frame ordinal) enables the Metal daylight camera pass.
+    pub photo_frame: Option<u32>,
     /// Wireframe overlay alpha (0 = none).
     pub wire: f32,
     pub wire_color: Rgb,
@@ -73,6 +77,8 @@ impl Default for Style {
             bg_bottom: [0.08, 0.085, 0.095],
             grid: false,
             daylight: false,
+            soft_window: false,
+            photo_frame: None,
             wire: 0.0,
             wire_color: [0.75, 0.78, 0.82],
             shade: true,
@@ -86,6 +92,9 @@ pub struct Canvas {
     pub h: usize,
     pub rgba: Vec<u8>,
     depth: Vec<f32>,
+    // Canvas-local: simultaneous camera jobs cannot overwrite one another.
+    #[cfg(target_os = "macos")]
+    photo_depth: Option<wgpu::Texture>,
 }
 
 #[inline]
@@ -96,7 +105,11 @@ fn to8(v: f32) -> u8 {
 
 impl Canvas {
     pub fn new(w: usize, h: usize) -> Canvas {
-        Canvas { w, h, rgba: vec![0; w * h * 4], depth: vec![f32::INFINITY; w * h] }
+        Canvas {
+            w, h, rgba: vec![0; w * h * 4], depth: vec![f32::INFINITY; w * h],
+            #[cfg(target_os = "macos")]
+            photo_depth: None,
+        }
     }
     fn clear(&mut self, s: &Style) {
         for y in 0..self.h {
@@ -204,12 +217,13 @@ pub fn render(scene: &Scene, cam: &Camera, style: &Style, canvas: &mut Canvas) {
             let normal = Vec4::from(tri[0][1]).truncate();
             let light = 0.33 + 0.72 * normal.dot(key).abs();
             let mut base = Vec4::from(tri[0][2]).truncate();
-            if tri[0][1][3] == -2. {
+            if tri[0][1][3] == -2. || tri[0][1][3].ceil() == -7. {
                 // Flat CPU preview samples the middle of the guard hair.
                 base *= Vec4::from(body.groom[8]).truncate();
             }
             let color = (base.powf(0.5) * light).to_array();
-            raster_tri(canvas, a, b, c, color, [tri[0][0][3],tri[1][0][3],tri[2][0][3]]);
+            let coverage = |w: f32| if w < 0. { (((-w - 1.) as u32) >> 16) as f32 / 255. } else { w };
+            raster_tri(canvas, a, b, c, color, std::array::from_fn(|i| coverage(tri[i][0][3])));
         }
     }
     for t in &scene.tris {

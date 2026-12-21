@@ -3279,6 +3279,1026 @@
       "undoable": false
     },
     {
+      "description": "Play a beat or wave on the live eye-contact pose with empty paws. Replaces the previous gesture.",
+      "effect": "live",
+      "name": "gesture.play",
+      "params_schema": {
+        "$defs": {
+          "Gesture": {
+            "enum": [
+              "beat",
+              "wave"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "$ref": "#/$defs/Gesture"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "GestureParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "boolean",
+        "type": "boolean"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Ease back to empty-paw rest.",
+      "effect": "live",
+      "name": "gesture.release",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "No parameters.",
+        "title": "NoParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "boolean",
+        "type": "boolean"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Caller meter only. Drive listening attention without opening the mouth.",
+      "effect": "live",
+      "name": "live.listen",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Meter input: `level` (0..1) or `db` (dBFS; gated below -44, full at -12).",
+        "properties": {
+          "db": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "level": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "title": "VoiceParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "level": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "level"
+        ],
+        "title": "VoiceResult",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Feed speech levels. Playback expires after 150 ms; the fallback meter expires after 400 ms. Not logged in activity.",
+      "effect": "live",
+      "name": "live.voice",
+      "params_schema": {
+        "$defs": {
+          "VoiceSource": {
+            "description": "Prefer playback levels only while the bridge is reporting them.",
+            "enum": [
+              "meter",
+              "play"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "bands": {
+            "description": "Playback only: five fractional band powers and trailing rise in dB.",
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 6,
+            "minItems": 6,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "db": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "level": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "src": {
+            "$ref": "#/$defs/VoiceSource",
+            "default": "meter",
+            "description": "Omit for the OBS meter. Use play for levels timed by the playback bridge."
+          }
+        },
+        "title": "SpeechLevelParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "level": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "level"
+        ],
+        "title": "VoiceResult",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "Tune the live camera: idle life (blinks, eye contact, look-aways, head sway), mouth gain, background or chroma green. Not an undo step.",
+      "effect": "live",
+      "name": "live.set",
+      "params_schema": {
+        "$defs": {
+          "VoiceSource": {
+            "description": "Prefer playback levels only while the bridge is reporting them.",
+            "enum": [
+              "meter",
+              "play"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Live camera tuning; omitted fields stay as they are.",
+        "properties": {
+          "acting": {
+            "description": "Compare the live acting layer with legacy idle on the same camera.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "articulate": {
+            "description": "Shape playback mouth levels independently of gesture accents.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "bg": {
+            "description": "Flat background [r,g,b] 0..1 (sets top and bottom).",
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "bg_bottom": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "bg_top": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "chroma": {
+            "description": "Chroma-key green background (true) or the default studio gradient (false).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "close_frame": {
+            "description": "Tighten the avatar shot without moving the eye-contact point.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "ear_overlap": {
+            "description": "Let the ears trail the dip of a spoken paw beat.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "ease_nose": {
+            "description": "Spread muzzle nose attacks over two frames, without delaying the jaw.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "face_fill": {
+            "description": "Cool and reduce indirect facial coat light with room lighting enabled.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "fibre_light": {
+            "description": "Light groom fibres and thin skin on compatible packs (Metal).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "gap_blink": {
+            "description": "Move the talking blink into a sustained gap in speech.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "gaze_breaks": {
+            "description": "Look aside on a gap blink and down on the first caller pause.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "idle": {
+            "description": "Idle life: random blinks, eye contact with the lens, look-aways, head sway.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "listening_blink": {
+            "description": "Blink before the nod that follows a refocused caller phrase.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "look_aways": {
+            "description": "Occasional glances away from the lens (needs idle).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "mouth_gain": {
+            "description": "Voice level to jaw gain.",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "muzzle_follow": {
+            "description": "Follow live playback with the v4 muzzle shapes and whisker fan.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "paw_cushion": {
+            "description": "Carry both wrists through the return and spread the pads under load.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "paw_weight": {
+            "description": "Plant empty paws and flex fingers on compatible eye-contact packs.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "photo_camera": {
+            "description": "Apply photographic focus, exposure and seeded grain to the Metal daylight feed.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "quiet_holds": {
+            "description": "Reduce idle drift and let the ears and wrists settle after the head and arms.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "refocus": {
+            "description": "Relax one wrist and refocus when the caller resumes during a quiet hold.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "room_light": {
+            "description": "Use baked window visibility and indirect room light with compatible photographic packs.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "soft_mouth": {
+            "description": "Use moving lip shadows, mouth depth and matte skin with fibre_light.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "soft_window": {
+            "description": "Reflect one soft window in wet eyes on the Metal renderer.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "sound_shapes": {
+            "description": "Shape speech from fresh playback bands, falling back to loudness.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "talking_gestures": {
+            "description": "Accent stressed syllables with alternating paw beats.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "voice_src": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/VoiceSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Prefer play while fresh (150 ms), or use only the meter (default)."
+          },
+          "weight_shift": {
+            "description": "Shift weight into a listening hold, releasing as attention returns.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "title": "LiveSetParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "LiveStats": {
+            "properties": {
+              "clients": {
+                "description": "Connected stream clients (OBS is one).",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "encode_ms": {
+                "format": "float",
+                "type": "number"
+              },
+              "fps": {
+                "description": "Measured over the last second.",
+                "format": "float",
+                "type": "number"
+              },
+              "fps_target": {
+                "format": "float",
+                "type": "number"
+              },
+              "frames": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "height": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "jpeg_kb": {
+                "format": "float",
+                "type": "number"
+              },
+              "late_frames": {
+                "default": 0,
+                "description": "Publications past the scheduled deadline since start (same as trace late).",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "listening": {
+                "description": "Caller activity after the pause gate (no audio retained).",
+                "type": "boolean"
+              },
+              "max_frame_ms": {
+                "default": 0.0,
+                "description": "Longest tick-to-publication time since start, including JPEG encoding (ms).",
+                "format": "double",
+                "type": "number"
+              },
+              "mouth": {
+                "description": "Current jaw drive from voice, 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "nod": {
+                "description": "Current pause response, 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "over_budget_frames": {
+                "default": 0,
+                "description": "Frames taking longer than one target period from tick to publication.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "render_ms": {
+                "description": "Mean per-frame scene build + raster, and JPEG encode, over the last second (ms).",
+                "format": "float",
+                "type": "number"
+              },
+              "running": {
+                "description": "True when this process is the `ratcam live` loop.",
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              },
+              "voice_src": {
+                "$ref": "#/$defs/VoiceSource",
+                "default": "meter",
+                "description": "Source used on the last frame, including fallback."
+              },
+              "width": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "running",
+              "url",
+              "width",
+              "height",
+              "fps_target",
+              "fps",
+              "render_ms",
+              "encode_ms",
+              "jpeg_kb",
+              "clients",
+              "frames",
+              "mouth",
+              "listening",
+              "nod"
+            ],
+            "type": "object"
+          },
+          "VoiceSource": {
+            "description": "Prefer playback levels only while the bridge is reporting them.",
+            "enum": [
+              "meter",
+              "play"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Live-camera controls and stats.",
+        "properties": {
+          "acting": {
+            "description": "Live eye-contact acting layer. Disable to compare the same feed with legacy idle.",
+            "type": "boolean"
+          },
+          "articulate": {
+            "default": false,
+            "description": "Leave room for syllable dips and close sooner on playback silence.",
+            "type": "boolean"
+          },
+          "bg_bottom": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "bg_top": {
+            "description": "Background gradient, top and bottom, [r,g,b] 0..1. Set both the same for a flat key.",
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "close_frame": {
+            "default": false,
+            "description": "Tighter face framing with room for raised paws and automatic hat clearance.",
+            "type": "boolean"
+          },
+          "ear_overlap": {
+            "default": false,
+            "description": "Let the ears trail the dip of a spoken paw beat.",
+            "type": "boolean"
+          },
+          "ease_nose": {
+            "default": false,
+            "description": "Spread muzzle nose attacks over two frames, without delaying the jaw.",
+            "type": "boolean"
+          },
+          "face_fill": {
+            "default": false,
+            "description": "Reduce warm indirect fill on the facial coat without changing the window key.",
+            "type": "boolean"
+          },
+          "fibre_light": {
+            "default": false,
+            "description": "Use the complete coat and skin material set when available.",
+            "type": "boolean"
+          },
+          "gap_blink": {
+            "default": false,
+            "description": "Blink during a confirmed break in speech rather than on the next accent.",
+            "type": "boolean"
+          },
+          "gaze_breaks": {
+            "default": false,
+            "description": "Look aside on a gap blink and down on the first caller pause.",
+            "type": "boolean"
+          },
+          "idle": {
+            "description": "Idle life on top of the rig: random blinks, eye contact with the lens (micro-saccades,\noccasional look-aways) and a slow head sway. Off: the rig's gaze and blink are used as is.",
+            "type": "boolean"
+          },
+          "listening_blink": {
+            "description": "Blink before acknowledging a resumed caller phrase.",
+            "type": "boolean"
+          },
+          "look_aways": {
+            "description": "Glance away from the lens now and then (needs `idle`).",
+            "type": "boolean"
+          },
+          "mouth_gain": {
+            "description": "Voice level to jaw gain (1 = level 1.0 opens the jaw fully).",
+            "format": "float",
+            "type": "number"
+          },
+          "muzzle_follow": {
+            "default": false,
+            "description": "Follow live playback with the v4 muzzle shapes and whisker fan.",
+            "type": "boolean"
+          },
+          "paw_cushion": {
+            "default": false,
+            "description": "Carry both wrists through the return and spread the pads under load.",
+            "type": "boolean"
+          },
+          "paw_weight": {
+            "default": false,
+            "description": "Plant empty paws and flex fingers on compatible eye-contact packs.",
+            "type": "boolean"
+          },
+          "photo_camera": {
+            "default": false,
+            "description": "Daylight camera response in the Metal program feed.",
+            "type": "boolean"
+          },
+          "quiet_holds": {
+            "description": "Reduce drift and delay secondary motion on the live acting layer.",
+            "type": "boolean"
+          },
+          "refocus": {
+            "description": "Relax one wrist and refocus on a returning caller during a hold.",
+            "type": "boolean"
+          },
+          "room_light": {
+            "default": false,
+            "description": "Relight compatible materials from the room's window and indirect return.",
+            "type": "boolean"
+          },
+          "soft_mouth": {
+            "default": false,
+            "description": "Soften lip borders and skin highlights on complete fibre packs.",
+            "type": "boolean"
+          },
+          "soft_window": {
+            "default": false,
+            "description": "Reflect one soft window in wet eyes on the Metal renderer.",
+            "type": "boolean"
+          },
+          "sound_shapes": {
+            "default": false,
+            "description": "Shape speech from fresh playback bands, falling back to loudness.",
+            "type": "boolean"
+          },
+          "stats": {
+            "$ref": "#/$defs/LiveStats",
+            "description": "Filled in by the running `ratcam live` loop."
+          },
+          "talking_gestures": {
+            "description": "Automatically accent stressed syllables with a paw beat.",
+            "type": "boolean"
+          },
+          "voice": {
+            "description": "Latest meter level (0..1), retained even during playback.",
+            "format": "float",
+            "type": "number"
+          },
+          "voice_src": {
+            "$ref": "#/$defs/VoiceSource",
+            "default": "meter",
+            "description": "Preferred speech input. Playback falls back to the meter after 150 ms."
+          },
+          "weight_shift": {
+            "default": false,
+            "description": "Settle toward the relaxed paw during a second listening pause.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "idle",
+          "look_aways",
+          "mouth_gain",
+          "bg_top",
+          "bg_bottom",
+          "voice",
+          "stats",
+          "talking_gestures",
+          "acting",
+          "quiet_holds",
+          "refocus",
+          "listening_blink"
+        ],
+        "title": "LiveCtl",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
+      "description": "The live camera's controls and stats: stream URL, size, measured fps, render and JPEG ms, clients, current mouth. `stats.running` is false outside `ratcam live`.",
+      "effect": "read",
+      "name": "live.status",
+      "params_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "No parameters.",
+        "title": "NoParams",
+        "type": "object"
+      },
+      "result_schema": {
+        "$defs": {
+          "LiveStats": {
+            "properties": {
+              "clients": {
+                "description": "Connected stream clients (OBS is one).",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "encode_ms": {
+                "format": "float",
+                "type": "number"
+              },
+              "fps": {
+                "description": "Measured over the last second.",
+                "format": "float",
+                "type": "number"
+              },
+              "fps_target": {
+                "format": "float",
+                "type": "number"
+              },
+              "frames": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "height": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "jpeg_kb": {
+                "format": "float",
+                "type": "number"
+              },
+              "late_frames": {
+                "default": 0,
+                "description": "Publications past the scheduled deadline since start (same as trace late).",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "listening": {
+                "description": "Caller activity after the pause gate (no audio retained).",
+                "type": "boolean"
+              },
+              "max_frame_ms": {
+                "default": 0.0,
+                "description": "Longest tick-to-publication time since start, including JPEG encoding (ms).",
+                "format": "double",
+                "type": "number"
+              },
+              "mouth": {
+                "description": "Current jaw drive from voice, 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "nod": {
+                "description": "Current pause response, 0..1.",
+                "format": "float",
+                "type": "number"
+              },
+              "over_budget_frames": {
+                "default": 0,
+                "description": "Frames taking longer than one target period from tick to publication.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "render_ms": {
+                "description": "Mean per-frame scene build + raster, and JPEG encode, over the last second (ms).",
+                "format": "float",
+                "type": "number"
+              },
+              "running": {
+                "description": "True when this process is the `ratcam live` loop.",
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              },
+              "voice_src": {
+                "$ref": "#/$defs/VoiceSource",
+                "default": "meter",
+                "description": "Source used on the last frame, including fallback."
+              },
+              "width": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "running",
+              "url",
+              "width",
+              "height",
+              "fps_target",
+              "fps",
+              "render_ms",
+              "encode_ms",
+              "jpeg_kb",
+              "clients",
+              "frames",
+              "mouth",
+              "listening",
+              "nod"
+            ],
+            "type": "object"
+          },
+          "VoiceSource": {
+            "description": "Prefer playback levels only while the bridge is reporting them.",
+            "enum": [
+              "meter",
+              "play"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Live-camera controls and stats.",
+        "properties": {
+          "acting": {
+            "description": "Live eye-contact acting layer. Disable to compare the same feed with legacy idle.",
+            "type": "boolean"
+          },
+          "articulate": {
+            "default": false,
+            "description": "Leave room for syllable dips and close sooner on playback silence.",
+            "type": "boolean"
+          },
+          "bg_bottom": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "bg_top": {
+            "description": "Background gradient, top and bottom, [r,g,b] 0..1. Set both the same for a flat key.",
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "close_frame": {
+            "default": false,
+            "description": "Tighter face framing with room for raised paws and automatic hat clearance.",
+            "type": "boolean"
+          },
+          "ear_overlap": {
+            "default": false,
+            "description": "Let the ears trail the dip of a spoken paw beat.",
+            "type": "boolean"
+          },
+          "ease_nose": {
+            "default": false,
+            "description": "Spread muzzle nose attacks over two frames, without delaying the jaw.",
+            "type": "boolean"
+          },
+          "face_fill": {
+            "default": false,
+            "description": "Reduce warm indirect fill on the facial coat without changing the window key.",
+            "type": "boolean"
+          },
+          "fibre_light": {
+            "default": false,
+            "description": "Use the complete coat and skin material set when available.",
+            "type": "boolean"
+          },
+          "gap_blink": {
+            "default": false,
+            "description": "Blink during a confirmed break in speech rather than on the next accent.",
+            "type": "boolean"
+          },
+          "gaze_breaks": {
+            "default": false,
+            "description": "Look aside on a gap blink and down on the first caller pause.",
+            "type": "boolean"
+          },
+          "idle": {
+            "description": "Idle life on top of the rig: random blinks, eye contact with the lens (micro-saccades,\noccasional look-aways) and a slow head sway. Off: the rig's gaze and blink are used as is.",
+            "type": "boolean"
+          },
+          "listening_blink": {
+            "description": "Blink before acknowledging a resumed caller phrase.",
+            "type": "boolean"
+          },
+          "look_aways": {
+            "description": "Glance away from the lens now and then (needs `idle`).",
+            "type": "boolean"
+          },
+          "mouth_gain": {
+            "description": "Voice level to jaw gain (1 = level 1.0 opens the jaw fully).",
+            "format": "float",
+            "type": "number"
+          },
+          "muzzle_follow": {
+            "default": false,
+            "description": "Follow live playback with the v4 muzzle shapes and whisker fan.",
+            "type": "boolean"
+          },
+          "paw_cushion": {
+            "default": false,
+            "description": "Carry both wrists through the return and spread the pads under load.",
+            "type": "boolean"
+          },
+          "paw_weight": {
+            "default": false,
+            "description": "Plant empty paws and flex fingers on compatible eye-contact packs.",
+            "type": "boolean"
+          },
+          "photo_camera": {
+            "default": false,
+            "description": "Daylight camera response in the Metal program feed.",
+            "type": "boolean"
+          },
+          "quiet_holds": {
+            "description": "Reduce drift and delay secondary motion on the live acting layer.",
+            "type": "boolean"
+          },
+          "refocus": {
+            "description": "Relax one wrist and refocus on a returning caller during a hold.",
+            "type": "boolean"
+          },
+          "room_light": {
+            "default": false,
+            "description": "Relight compatible materials from the room's window and indirect return.",
+            "type": "boolean"
+          },
+          "soft_mouth": {
+            "default": false,
+            "description": "Soften lip borders and skin highlights on complete fibre packs.",
+            "type": "boolean"
+          },
+          "soft_window": {
+            "default": false,
+            "description": "Reflect one soft window in wet eyes on the Metal renderer.",
+            "type": "boolean"
+          },
+          "sound_shapes": {
+            "default": false,
+            "description": "Shape speech from fresh playback bands, falling back to loudness.",
+            "type": "boolean"
+          },
+          "stats": {
+            "$ref": "#/$defs/LiveStats",
+            "description": "Filled in by the running `ratcam live` loop."
+          },
+          "talking_gestures": {
+            "description": "Automatically accent stressed syllables with a paw beat.",
+            "type": "boolean"
+          },
+          "voice": {
+            "description": "Latest meter level (0..1), retained even during playback.",
+            "format": "float",
+            "type": "number"
+          },
+          "voice_src": {
+            "$ref": "#/$defs/VoiceSource",
+            "default": "meter",
+            "description": "Preferred speech input. Playback falls back to the meter after 150 ms."
+          },
+          "weight_shift": {
+            "default": false,
+            "description": "Settle toward the relaxed paw during a second listening pause.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "idle",
+          "look_aways",
+          "mouth_gain",
+          "bg_top",
+          "bg_bottom",
+          "voice",
+          "stats",
+          "talking_gestures",
+          "acting",
+          "quiet_holds",
+          "refocus",
+          "listening_blink"
+        ],
+        "title": "LiveCtl",
+        "type": "object"
+      },
+      "undoable": false
+    },
+    {
       "description": "Jump the clock (procedural blink, bruxing and twitch are functions of time). Not an undo step.",
       "effect": "edit",
       "name": "time.set",

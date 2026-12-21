@@ -9,6 +9,8 @@
 //! ratcam eval [--param k=v]... [--batch file] [--out png] [--view persp|front|side|top|quad]
 //!             [--size WxH] [--t seconds] [--target ...] [--editor-png path]
 //! ratcam socket                                    print the socket path and whether it's live
+//! ratcam live [--size WxH] [--fps N] [--port P]     the rat as a webcam: MJPEG on 127.0.0.1, same socket (see live.rs)
+//! ratcam booth tools | record --frames N --out J    producer camera beats as JSONL, journalled by frame (see booth.rs)
 //! (any command) --data-dir <dir>                   data root for headless runs (else $RATCAM_DATA, else the platform dir)
 //! ```
 //!
@@ -146,6 +148,13 @@ fn out(v: &Value) {
 }
 
 pub fn main(args: Vec<String>) -> i32 {
+    if args.first().map(String::as_str) == Some("live") {
+        crate::data::take_flag(&args);
+        return crate::live::main(&args[1..]);
+    }
+    if args.first().map(String::as_str) == Some("booth") {
+        return crate::booth::main(&args[1..]);
+    }
     match run(&args) {
         Ok(v) => {
             out(&v);
@@ -245,7 +254,9 @@ fn run(args: &[String]) -> Result<Value, CmdError> {
                 "ratcam run <command> [--params JSON] [--target auto|live|headless]",
                 "ratcam batch <file.json|-> [--target ...]",
                 "ratcam eval [--param k=v]... [--batch file] [--out png] [--view persp|front|side|top|quad] [--size WxH] [--t s] [--editor-png path]",
-                "ratcam socket"
+                "ratcam socket",
+                "ratcam live [--size 1280x720] [--fps 30] [--port 8787] [--quality 85]",
+                "ratcam booth tools | ratcam booth record --frames N --out NEW_JOURNAL.json"
             ],
             "commands": catalogue::catalogue().len()
         })),

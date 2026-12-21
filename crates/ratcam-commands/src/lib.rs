@@ -9,12 +9,14 @@
 //! * `edit`: changes editor state; undoable unless the descriptor says `undoable: false`
 //!   (camera and display changes).
 //! * `files`: reads or writes the fits library or outfits on disk.
-//! * `live`: changes what goes out on the camera (reserved).
+//! * `live`: changes what goes out on the camera (`ratcam live`).
 
+pub mod booth;
 pub mod catalogue;
 pub mod cli;
 pub mod control;
 pub mod data;
+pub mod live;
 pub mod render;
 pub mod session;
 

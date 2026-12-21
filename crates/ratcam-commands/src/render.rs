@@ -25,7 +25,8 @@ pub fn style(s: &Session, k: ViewKind, px_scale: f32) -> raster::Style {
 
 pub(crate) fn body(s: &Session, pose: &ratcam_avatar::rig::Pose, ov: rat::Overlays, scene: &mut Scene) -> rat::Sockets {
     if let Some(avatar) = &s.avatar {
-        let sockets = avatar.pose_for_lens(s.model.preset.as_deref(), pose, s.mouth(), Some(program_camera().eye), scene);
+        let sockets = avatar.pose_lit(s.model.preset.as_deref(), pose, s.mouth(), Some(program_camera().eye), s.motion.as_ref(), s.live.fibre_light, s.live.soft_mouth,
+            s.live.room_light && s.live.photo_camera && s.live.bg_top != s.live.bg_bottom, s.live.face_fill, scene);
         if ov.sockets { draw_sockets(scene, &sockets); }
         sockets
     } else {
@@ -198,7 +199,7 @@ fn program_camera() -> raster::Camera {
 }
 
 /// The camera, style and overlays for a suite shot. `aspect` is width / height.
-fn shot_setup(s: &Session, id: &str, px_scale: f32) -> (raster::Camera, raster::Style, rat::Overlays) {
+pub(crate) fn shot_setup(s: &Session, id: &str, px_scale: f32) -> (raster::Camera, raster::Style, rat::Overlays) {
     use raster::Camera;
     let persp = raster::Style { px_scale, bg_top: [0.20, 0.21, 0.23], bg_bottom: [0.07, 0.075, 0.085], ..Default::default() };
     let ortho = style(s, ViewKind::Front, px_scale);

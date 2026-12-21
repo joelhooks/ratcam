@@ -14,3 +14,11 @@ serde_json.workspace = true
 schemars.workspace = true
 ron.workspace = true
 glam.workspace = true
+jpeg-encoder = "0.6"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString"] }

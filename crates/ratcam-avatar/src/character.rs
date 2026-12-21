@@ -21,6 +21,8 @@ struct Rotation {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Config {
+    #[serde(rename = "paw_rest")]
+    paw_rest: Option<paws::Rest>,
     #[serde(default)]
     version: u32,
     meters_per_head_unit: f32,
@@ -89,12 +91,69 @@ fn whisker_lines(positions: &[Vec3], mut ids: &[u32], origin: Vec3) -> Option<Ve
     (i as usize == positions.len() && !lines.is_empty()).then_some(lines)
 }
 
+mod paws;
+mod fibre;
+mod room;
+pub use paws::PawWeight;
+
+pub const ARM_JOINTS: [&str; 6] = [
+    "upperarm_l", "forearm_l", "paw_l", "upperarm_r", "forearm_r", "paw_r",
+];
+
+/// Additive soft-tissue offsets, independent of the jaw/viseme budget.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize)]
+pub struct Muzzle {
+    pub pad_push: f32,
+    pub nose_bob: f32,
+    pub upper_lip_lift: f32,
+    pub chin_drop: f32,
+    pub extra_fan: f32,
+}
+
+impl Muzzle {
+    fn shapes(self) -> [(&'static str, f32); 4] {
+        [
+            ("pad_push", self.pad_push),
+            ("nose_bob", self.nose_bob),
+            ("upper_lip_lift", self.upper_lip_lift),
+            ("chin_drop", self.chin_drop),
+        ]
+    }
+
+    pub fn whiskers(self, p: &Pose, cue: crate::speech::Mouth) -> [f32; 2] {
+        [
+            (p.whisker_fan + 0.25 * cue.jaw + self.extra_fan).clamp(0., 1.),
+            (p.whisker_sweep + 0.22 * cue.jaw).clamp(0., 1.),
+        ]
+    }
+}
+
+/// Frame-local offsets on the live eye-contact sculpt. Rotations follow
+/// the authored bone transforms; gaze offsets move the fixation target.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Motion {
+    pub spine: Mat4,
+    pub head: Quat,
+    pub ears: [Quat; 2],
+    pub focus: Vec3,
+    pub arms: Option<[Quat; 6]>,
+    pub muzzle: Muzzle,
+    pub paws: Option<[PawWeight; 2]>,
+}
+
 pub struct Character {
     asset: glb::Asset,
     config: Config,
     origin: Vec3,
     colors: Vec<Vec<Vec4>>,
+    fibre: Option<fibre::Layers>,
+    finish: Option<fibre::Layers>,
+    room: Option<fibre::Layers>,
+    facial: Vec<Option<Vec<f32>>>,
     vertex_count: usize,
+    pub muzzle_ready: bool,
+    paws: Option<paws::Rig>,
+    pub paw_pressure_ready: bool,
 }
 
 impl Character {
@@ -112,7 +171,7 @@ impl Character {
         // Anchor the original camera controls at the centre of the skull, not the feet.
         let ears = (rest.sockets["ear_l"].w_axis + rest.sockets["ear_r"].w_axis).truncate() * 0.5;
         let origin = ears + Vec3::new(0., -0.13, 0.21);
-        let colors = rest
+        let colors: Vec<Vec<Vec4>> = rest
             .meshes
             .iter()
             .map(|mesh| {
@@ -128,6 +187,10 @@ impl Character {
                     .collect()
             })
             .collect();
+        let fibre = fibre::prepare(config.version, &rest.meshes, &colors);
+        let finish = fibre.as_ref().and_then(|layers| fibre::finish(&rest.meshes, &colors, layers));
+        let room = fibre.as_ref().zip(finish.as_ref()).and_then(|(a,b)| room::prepare(&rest.meshes, &colors, a, b));
+        let facial = room.as_ref().map(|_| room::face_tags(&rest.meshes, config.meters_per_head_unit)).unwrap_or_default();
         let vertex_count = rest.meshes.iter().map(|m| m.indices.len()).sum();
         ensure!(vertex_count > 0, "no character triangles");
         eprintln!(
@@ -135,11 +198,25 @@ impl Character {
             vertex_count / 3,
             Socket::ALL.len()
         );
+        let muzzle_ready = config.version == 4 && Muzzle::default()
+            .shapes().iter().all(|(name, _)| asset.has_morph(name));
+        let paws = config.paw_rest.as_ref()
+            .filter(|_| config.version == 4 && asset.has_morph("paw_curl_l") && asset.has_morph("paw_curl_r"))
+            .and_then(|rest_pose| paws::Rig::new(rest_pose, &rest.sockets, config.meters_per_head_unit));
+        let paw_pressure_ready = paws.is_some()
+            && asset.has_morph("paw_press_l") && asset.has_morph("paw_press_r");
         Ok(Self {
+            paw_pressure_ready,
+            paws,
+            muzzle_ready,
             asset,
             config,
             origin,
             colors,
+            fibre,
+            finish,
+            room,
+            facial,
             vertex_count,
         })
     }
@@ -179,20 +256,83 @@ impl Character {
         lens: Option<Vec3>,
         scene: &mut Scene,
     ) -> Sockets {
+        self.pose_with_motion(preset, p, mouth, lens, None, scene)
+    }
+
+    pub fn pose_with_motion(
+        &self,
+        preset: Option<&str>,
+        p: &Pose,
+        mouth: crate::speech::Mouth,
+        lens: Option<Vec3>,
+        motion: Option<&Motion>,
+        scene: &mut Scene,
+    ) -> Sockets {
+        self.pose_lit(preset, p, mouth, lens, motion, false, false, false, false, scene)
+    }
+
+    pub fn pose_lit(
+        &self,
+        preset: Option<&str>,
+        p: &Pose,
+        mouth: crate::speech::Mouth,
+        lens: Option<Vec3>,
+        motion: Option<&Motion>,
+        fibre_light: bool,
+        soft_mouth: bool,
+        room_light: bool,
+        face_fill: bool,
+        scene: &mut Scene,
+    ) -> Sockets {
         let name = match preset.unwrap_or("neutral") {
             "thinking" => "thinking_look_away".into(),
             s => s.replace('-', "_"),
         };
         let mut pose = glb::Pose::default();
+        let mut lens = lens;
+        if let Some(m) = motion.filter(|_| self.config.version == 4 && name == "eye_contact") {
+            pose.bones.insert("spine".into(), m.spine);
+            pose.bones.insert("head".into(), Mat4::from_quat(m.head));
+            for (joint, q) in ["ear_joint_l", "ear_joint_r"].into_iter().zip(m.ears) {
+                pose.bones.insert(joint.into(), Mat4::from_quat(q));
+            }
+            if let Some(arms) = m.arms {
+                if let Some(weights) = m.paws.filter(|_| self.paws.is_some()) {
+                    if self.paw_pressure_ready {
+                        for (key, w) in ["paw_press_l", "paw_press_r"].into_iter().zip(weights) {
+                            if let Some(press) = w.press {
+                                pose.weights.insert(key.into(), press.clamp(0., 1.));
+                            }
+                        }
+                    }
+                    for (key, w) in ["paw_curl_l", "paw_curl_r"].into_iter().zip(weights) {
+                        pose.weights.insert(key.into(), w.curl.clamp(0., 1.));
+                    }
+                }
+                for (bone, q) in ARM_JOINTS.into_iter().zip(arms) {
+                    pose.bones.insert(bone.into(), Mat4::from_quat(q));
+                }
+            }
+            lens = lens.map(|point| point + m.focus);
+        }
         pose.weights.insert(name.clone(), 1.);
         let speech = self.speech_weights(p, mouth);
+        // A partial pack must not fan whiskers independently of the pads.
+        let muzzle = motion.filter(|_| self.muzzle_ready && name == "eye_contact")
+            .map_or_else(Muzzle::default, |m| m.muzzle);
+        for (key, weight) in muzzle.shapes() {
+            if weight > 0. {
+                pose.weights.insert(key.into(), weight.clamp(0., 1.));
+            }
+        }
+        let [fan, sweep] = muzzle.whiskers(p, mouth);
         for (key, weight) in [
             ("blink", p.lid_close),
             ("jaw_open", speech.jaw),
             ("ear_back", p.ear_flatten),
             ("ear_perk", p.ear_rotate / 35.),
-            ("whisker_sweep", p.whisker_sweep + 0.22 * mouth.jaw),
-            ("whisker_fan", p.whisker_fan + 0.25 * mouth.jaw),
+            ("whisker_sweep", sweep),
+            ("whisker_fan", fan),
         ] {
             pose.weights.insert(key.to_owned(), weight.clamp(0., 1.));
         }
@@ -291,11 +431,25 @@ impl Character {
         }
         let mut surface = Surface::default();
         surface.vertices.reserve(self.vertex_count);
-        for (mesh, colors) in frame.meshes.iter().zip(&self.colors) {
+        let layers = self.fibre.as_ref().filter(|_| fibre_light);
+        let finish = self.finish.as_ref().filter(|_| fibre_light && soft_mouth);
+        let transport = self.room.as_ref().filter(|_| room_light && finish.is_some());
+        surface.room_light = transport.is_some();
+        surface.face_fill = surface.room_light && face_fill;
+        #[cfg(target_os = "macos")]
+        if surface.room_light && name == "eye_contact" {
+            surface.ledge = motion.filter(|m| m.paws.is_some()).and_then(|m| self.paw_contacts_mm(m))
+                .map(|pads| crate::mesh::Ledge { pads, origin: self.origin, mm_per_unit: unit * 1000. });
+        }
+        for (index, (mesh, colors)) in frame.meshes.iter().zip(&self.colors).enumerate() {
+            let tags = if surface.face_fill { self.facial[index].as_ref() } else { None };
+            let baked = transport.and_then(|all| all[index].as_ref());
+            let overlay = finish.and_then(|all| all[index].as_ref());
+            let layer = overlay.or_else(|| layers.and_then(|all| all[index].as_ref()));
             if let Some(cutoff) = mesh
                 .material
                 .cutoff
-                .filter(|_| !mesh.groom_normals.is_empty() && mesh.texture.is_some())
+                .filter(|_| !mesh.vertex_normals.is_empty() && mesh.texture.is_some())
             {
                 // The groom image varies only along V. Preserve the bright
                 // guard-hair band between root and tip, absent at the vertices.
@@ -305,13 +459,17 @@ impl Character {
                 });
                 for &i in mesh.indices {
                     let i = i as usize;
-                    let tint = mesh.colors[i] * mesh.material.factor;
+                    let (tint, kind) = match layer {
+                        Some(row) => (row[i], row[i].w),
+                        None => (mesh.colors[i] * mesh.material.factor, -2.),
+                    };
+                    let sample = baked.map_or(tint.with_w(colors[i].w), |row| row[i]);
                     surface.vertices.push([
                         (mesh.positions[i] - self.origin)
-                            .extend(colors[i].w)
+                            .extend(sample.w)
                             .to_array(),
-                        mesh.groom_normals[i].extend(-2.).to_array(),
-                        tint.with_w(mesh.uv[i].y).to_array(),
+                        mesh.vertex_normals[i].extend(tags.map_or(kind, |t| t[i])).to_array(),
+                        sample.with_w(mesh.uv[i].y).to_array(),
                     ]);
                 }
                 continue;
@@ -382,11 +540,19 @@ impl Character {
             }
             for &i in mesh.indices {
                 let i = i as usize;
-                let color = colors[i];
+                let (color, kind) = match layer {
+                    Some(row) => (row[i], row[i].w),
+                    None => (colors[i], kind),
+                };
+                let color = baked.map_or(color.with_w(colors[i].w), |row| row[i]);
                 surface.vertices.push([
                     (mesh.positions[i] - self.origin).extend(color.w).to_array(),
-                    normals[i].extend(kind).to_array(),
-                    color.with_w(roughness).to_array(),
+                    normals[i].extend(tags.map_or(kind, |t| t[i])).to_array(),
+                    // Finished skin sends matte strength in place of fixed roughness.
+                    color.with_w(match mesh.finish {
+                        Some(rows) if kind <= -13. => rows[i].w,
+                        _ => roughness,
+                    }).to_array(),
                 ]);
             }
         }
