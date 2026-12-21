@@ -47,6 +47,7 @@ pub struct Surface {
     pub groom: [[f32; 4]; 16],
     /// Complete baked transport; optional receiver follows the posed paw pads.
     pub(crate) room_light: bool,
+    pub(crate) face_fill: bool,
     #[cfg(target_os = "macos")]
     pub(crate) ledge: Option<Ledge>,
     /// Posed tube centrelines and authored dark/light group for the program view.

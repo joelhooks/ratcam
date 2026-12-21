@@ -100,6 +100,9 @@ pub struct LiveCtl {
     /// Relight compatible materials from the room's window and indirect return.
     #[serde(default)]
     pub room_light: bool,
+    /// Reduce warm indirect fill on the facial coat without changing the window key.
+    #[serde(default)]
+    pub face_fill: bool,
     #[serde(skip)]
     #[schemars(skip)]
     pub bands: Option<[f32; 6]>,
@@ -156,6 +159,7 @@ impl Default for LiveCtl {
             soft_mouth: false,
             photo_camera: false,
             room_light: false,
+            face_fill: false,
             bands: None,
             shaped: None,
             playback: None,

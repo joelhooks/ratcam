@@ -1,7 +1,67 @@
 //! Optional baked diffuse transport. Match the whole authoring set or keep the prior light.
 use super::fibre::Layers;
 use crate::glb::Mesh;
-use glam::Vec4;
+use glam::{Vec3, Vec4};
+
+// The room path doesn't consume the old cover mask. Reuse that fraction
+// of the material tag, keeping a single value across each guard triangle.
+pub(super) fn face_tags(meshes: &[Mesh<'_>], unit: f32) -> Vec<Option<Vec<f32>>> {
+    meshes
+        .iter()
+        .map(|mesh| {
+            let (stride, kind) = match mesh.material.name.as_deref() {
+                Some("Groom") => (3, -7.),
+                Some("Coat") => (1, -8.),
+                _ => return None,
+            };
+            let mut tags = Vec::with_capacity(mesh.positions.len());
+            for row in mesh.positions.chunks_exact(stride) {
+                let weight = match (mesh.mesh_name, stride) {
+                    (Some("Guard cards" | "Jaw down"), 3) | (Some("Skin"), 1) => {
+                        face_weight(row, unit * 1000.)
+                    }
+                    _ => 0.,
+                };
+                tags.extend(std::iter::repeat_n(kind - 0.5 * weight, stride));
+            }
+            Some(tags)
+        })
+        .collect()
+}
+
+fn face_weight(row: &[Vec3], mm: f32) -> f32 {
+    let smooth = |a: f32, b: f32, v: f32| {
+        let t = ((v - a) / (b - a)).clamp(0., 1.);
+        t * t * (3. - 2. * t)
+    };
+    let root = (row[0] + row.get(1).copied().unwrap_or(row[0])) * (0.5 * mm);
+    // Bind-space eye centre and a clearance beyond the lid and its first
+    // edge ring. Exclude the entire card if even its tip reaches the lid.
+    let eye = Vec3::new(11.62, 146.84, 60.95);
+    let mut low = f32::INFINITY;
+    let mut distance = f32::INFINITY;
+    for &v in row {
+        let p = v * mm;
+        low = low.min(p.y);
+        distance = distance.min(Vec3::new(p.x.abs(), p.y, p.z).distance(eye));
+    }
+    smooth(123.5, 129., low)
+        * smooth(37., 50., root.z)
+        * (1. - smooth(20., 29., root.x.abs()))
+        * smooth(5.65, 13., distance)
+}
+
+#[test]
+fn face_return_spares_lids_and_chest() {
+    let muzzle = Vec3::new(0., 132., 66.);
+    assert_eq!(face_weight(&[muzzle], 1.), 1.);
+    for x in [-11.62, 11.62] {
+        let lid = Vec3::new(x, 146.84, 55.4);
+        assert_eq!(face_weight(&[lid], 1.), 0.);
+        assert_eq!(face_weight(&[muzzle, muzzle, lid], 1.), 0.);
+    }
+    assert_eq!(face_weight(&[Vec3::new(0., 116., 54.)], 1.), 0.);
+}
 
 // Negative exact integers distinguish packed rows from ordinary coverage.
 // Position.w is unpacked before interpolation (studio.wgsl and CPU fallback).

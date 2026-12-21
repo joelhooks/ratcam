@@ -588,6 +588,8 @@ pub struct LiveSetParams {
     pub photo_camera: Option<bool>,
     /// Use baked window visibility and indirect room light with compatible photographic packs.
     pub room_light: Option<bool>,
+    /// Cool and reduce indirect facial coat light with room lighting enabled.
+    pub face_fill: Option<bool>,
     /// Compare the live acting layer with legacy idle on the same camera.
     pub acting: Option<bool>,
     /// Reduce idle drift and let the ears and wrists settle after the head and arms.
@@ -1049,6 +1051,7 @@ fn build() -> Vec<Command> {
             if let Some(x) = p.soft_mouth { l.soft_mouth = x }
             if let Some(x) = p.photo_camera { l.photo_camera = x }
             if let Some(x) = p.room_light { l.room_light = x }
+            if let Some(x) = p.face_fill { l.face_fill = x }
             if let Some(x) = p.idle { l.idle = x }
             if let Some(x) = p.acting { l.acting = x }
             if let Some(x) = p.quiet_holds { l.quiet_holds = x }

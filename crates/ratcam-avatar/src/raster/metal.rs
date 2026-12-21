@@ -226,6 +226,7 @@ impl Engine {
         let ortho = matches!(cam.proj, Projection::Ortho { .. });
         let photo = s.photo_frame.filter(|_| s.daylight && !ortho);
         let room = photo.is_some() && scene.body.as_ref().is_some_and(|b| b.room_light);
+        let face = room && scene.body.as_ref().is_some_and(|b| b.face_fill);
         let ledge = scene.body.as_ref().and_then(|b| b.ledge.as_ref()).filter(|_| room);
         let globals = [
             vp.x_axis,
@@ -235,7 +236,7 @@ impl Engine {
             cam.eye.extend(ortho as u8 as f32),
             (cam.eye - cam.target).normalize().extend(s.px_scale),
             size.extend(s.grid as u8 as f32).extend(s.shade as u8 as f32),
-            Vec3::from(s.bg_top).extend(if room { 3. } else if photo.is_some() { 2. } else { s.daylight as u8 as f32 }),
+            Vec3::from(s.bg_top).extend(if face { 4. } else if room { 3. } else if photo.is_some() { 2. } else { s.daylight as u8 as f32 }),
             Vec3::from(s.bg_bottom).extend(s.soft_window as u8 as f32),
             Vec3::from(s.wire_color).extend(s.wire),
             contact(scene, cam, size),

@@ -196,7 +196,13 @@ fn sill(p: vec2f) -> vec3f {
     let relit = view.top.w > 2.5 && s.transfer.x >= 0.0;
     let window = select(normalize(vec3f(0.94,0.39,0.26)),normalize(vec3f(0.94,0.45,-0.36)),relit);
     let warm = normalize(vec3f(-0.80,0.25,0.45));
-    let room = vec3f(1.0,0.90,0.80)*(0.055+s.transfer.y*(0.85+0.24*saturate(dot(n,warm))));
+    var room = vec3f(1.0,0.90,0.80)*(0.055+s.transfer.y*(0.85+0.24*saturate(dot(n,warm))));
+    if view.top.w > 3.5 && relit && (s.kind == -7.0 || s.kind == -8.0) {
+        // Room lighting replaces baked cover, freeing its channel for a
+        // bind-space coat weight. Only the diffuse return changes.
+        let shade = 1.0-smoothstep(0.0,0.65,dot(n,window));
+        room *= mix(vec3f(1.0),vec3f(0.53,0.65,0.79)*(1.0-0.30*shade),s.mask);
+    }
     let broad = saturate((dot(n,window)+0.45)/1.45);
     let direct = vec3f(1.0,0.98,0.95)*s.transfer.x*broad;
     if s.kind == -2.0 || s.kind == -7.0 {

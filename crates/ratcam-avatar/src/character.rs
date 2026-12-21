@@ -149,6 +149,7 @@ pub struct Character {
     fibre: Option<fibre::Layers>,
     finish: Option<fibre::Layers>,
     room: Option<fibre::Layers>,
+    facial: Vec<Option<Vec<f32>>>,
     vertex_count: usize,
     pub muzzle_ready: bool,
     paws: Option<paws::Rig>,
@@ -189,6 +190,7 @@ impl Character {
         let fibre = fibre::prepare(config.version, &rest.meshes, &colors);
         let finish = fibre.as_ref().and_then(|layers| fibre::finish(&rest.meshes, &colors, layers));
         let room = fibre.as_ref().zip(finish.as_ref()).and_then(|(a,b)| room::prepare(&rest.meshes, &colors, a, b));
+        let facial = room.as_ref().map(|_| room::face_tags(&rest.meshes, config.meters_per_head_unit)).unwrap_or_default();
         let vertex_count = rest.meshes.iter().map(|m| m.indices.len()).sum();
         ensure!(vertex_count > 0, "no character triangles");
         eprintln!(
@@ -214,6 +216,7 @@ impl Character {
             fibre,
             finish,
             room,
+            facial,
             vertex_count,
         })
     }
@@ -265,7 +268,7 @@ impl Character {
         motion: Option<&Motion>,
         scene: &mut Scene,
     ) -> Sockets {
-        self.pose_lit(preset, p, mouth, lens, motion, false, false, false, scene)
+        self.pose_lit(preset, p, mouth, lens, motion, false, false, false, false, scene)
     }
 
     pub fn pose_lit(
@@ -278,6 +281,7 @@ impl Character {
         fibre_light: bool,
         soft_mouth: bool,
         room_light: bool,
+        face_fill: bool,
         scene: &mut Scene,
     ) -> Sockets {
         let name = match preset.unwrap_or("neutral") {
@@ -431,12 +435,14 @@ impl Character {
         let finish = self.finish.as_ref().filter(|_| fibre_light && soft_mouth);
         let transport = self.room.as_ref().filter(|_| room_light && finish.is_some());
         surface.room_light = transport.is_some();
+        surface.face_fill = surface.room_light && face_fill;
         #[cfg(target_os = "macos")]
         if surface.room_light && name == "eye_contact" {
             surface.ledge = motion.filter(|m| m.paws.is_some()).and_then(|m| self.paw_contacts_mm(m))
                 .map(|pads| crate::mesh::Ledge { pads, origin: self.origin, mm_per_unit: unit * 1000. });
         }
         for (index, (mesh, colors)) in frame.meshes.iter().zip(&self.colors).enumerate() {
+            let tags = if surface.face_fill { self.facial[index].as_ref() } else { None };
             let baked = transport.and_then(|all| all[index].as_ref());
             let overlay = finish.and_then(|all| all[index].as_ref());
             let layer = overlay.or_else(|| layers.and_then(|all| all[index].as_ref()));
@@ -462,7 +468,7 @@ impl Character {
                         (mesh.positions[i] - self.origin)
                             .extend(sample.w)
                             .to_array(),
-                        mesh.vertex_normals[i].extend(kind).to_array(),
+                        mesh.vertex_normals[i].extend(tags.map_or(kind, |t| t[i])).to_array(),
                         sample.with_w(mesh.uv[i].y).to_array(),
                     ]);
                 }
@@ -541,7 +547,7 @@ impl Character {
                 let color = baked.map_or(color.with_w(colors[i].w), |row| row[i]);
                 surface.vertices.push([
                     (mesh.positions[i] - self.origin).extend(color.w).to_array(),
-                    normals[i].extend(kind).to_array(),
+                    normals[i].extend(tags.map_or(kind, |t| t[i])).to_array(),
                     // Finished skin sends matte strength in place of fixed roughness.
                     color.with_w(match mesh.finish {
                         Some(rows) if kind <= -13. => rows[i].w,

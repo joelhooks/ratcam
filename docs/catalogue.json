@@ -3541,6 +3541,13 @@
               "null"
             ]
           },
+          "face_fill": {
+            "description": "Cool and reduce indirect facial coat light with room lighting enabled.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "fibre_light": {
             "description": "Light groom fibres and thin skin on compatible packs (Metal).",
             "type": [
@@ -3837,6 +3844,11 @@
             "description": "Spread muzzle nose attacks over two frames, without delaying the jaw.",
             "type": "boolean"
           },
+          "face_fill": {
+            "default": false,
+            "description": "Reduce warm indirect fill on the facial coat without changing the window key.",
+            "type": "boolean"
+          },
           "fibre_light": {
             "default": false,
             "description": "Use the complete coat and skin material set when available.",
@@ -4116,6 +4128,11 @@
           "ease_nose": {
             "default": false,
             "description": "Spread muzzle nose attacks over two frames, without delaying the jaw.",
+            "type": "boolean"
+          },
+          "face_fill": {
+            "default": false,
+            "description": "Reduce warm indirect fill on the facial coat without changing the window key.",
             "type": "boolean"
           },
           "fibre_light": {

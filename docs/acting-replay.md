@@ -31,6 +31,8 @@ Use the trailing 30 ms of mono PCM normalized to ±1. Sum Hann-windowed real FFT
 
 `room_light` is off by default. It requires daylight, `photo_camera`, `fibre_light`, `soft_mouth` and a complete v4 transport pack. Each mesh’s `extras.roomTransfer` array parallels its primitives. Entries are null or indices of dense, non-normalized U8 SCALAR accessors. A triple holds window visibility and indirect return (divide by 255), then pigment gain (divide by 128). Groom uses one triple per sequential triangle; Coat, Pinna, Foot, Nose, Lip and Orbit use one per vertex. The Metal shader replaces coat attenuation rather than applying occlusion twice. Only the planted paw rig adds the depth-tested sill and moving pad shadows. Check release and contact separately.
 
+`face_fill` (default off) adjusts only the indirect return on the facial coat under `room_light`. The weight follows the rest geometry, not the camera. Compare open and closed eyes, both cheek planes and the chest in matched frames.
+
 The output is concatenated JPEGs (`frames.mjpg`) and one status row per frame (`trace.jsonl`). For example, mux a matching audio track with:
 
 ```sh
