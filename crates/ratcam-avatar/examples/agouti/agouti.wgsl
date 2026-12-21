@@ -6,12 +6,13 @@ fn rotate(p: vec3f) -> vec3f {
 fn project(p: vec3f) -> vec4f {
     return vec4f(p.x*view.y/view.x/50.,(p.y-.8)/50.,.5-p.z/120.,1.);
 }
+const KEY = vec3f(127.,102.,32.);
 fn lighting(n: vec3f, p: vec3f) -> vec3f {
-    let key = normalize(vec3f(105.,120.,74.)-p);
+    let key = normalize(KEY-p);
     let bounce = normalize(vec3f(-100.,55.,65.)-p);
-    let k = max(0.,(dot(n,key)+.54)/1.54);
+    let k = max(0.,(dot(n,key)+.46)/1.46);
     let b = max(0.,(dot(n,bounce)+.53)/1.53);
-    return vec3f(.17) + 1.38*k*vec3f(1.,.96,.90) + .32*b*vec3f(1.,.90,.81);
+    return vec3f(.204) + 1.38*k*vec3f(1.,.96,.90) + .256*b*vec3f(1.,.90,.81);
 }
 fn display(linear: vec3f) -> vec3f {
     return pow(linear/(1.+.52*linear), vec3f(1./2.2));
@@ -28,9 +29,9 @@ struct Back { @builtin(frag_depth) z: f32, @location(0) color: vec4f }
         return Back(project(p).z,vec4f(display(vec3f(.042,.03,.022)*lighting(normalize(p),p)),1.));
     }
     let floor = 1.-smoothstep(-41.,-16.,xy.y);
-    let shadow = (xy-vec2f(-19.,-40.5))/vec2f(26.,4.1);
-    let base = vec3f(.57,.52,.48)+.09*xy.x/45.-.06*xy.y/50.;
-    let light = base + floor*vec3f(.12,.14,.16)-.34*exp(-dot(shadow,shadow));
+    let shadow = (xy-vec2f(-25.,-40.5))/vec2f(32.,4.8);
+    let base = vec3f(.576,.545,.518)+.05*xy.x/45.-.05*xy.y/50.;
+    let light = base + floor*vec3f(.075,.08,.085)-vec3f(.34,.36,.37)*exp(-dot(shadow,shadow));
     return Back(1.,vec4f(light,1.));
 }
 struct Varying {
@@ -61,7 +62,7 @@ fn agouti(t:f32) -> vec3f {
     let n = normalize(p);
     let t = clamp(in.pt.w,0.,1.);
     let kind = in.material.x;
-    let key = normalize(vec3f(105.,120.,74.)-p);
+    let key = normalize(KEY-p);
     let tangent = normalize(in.tangent);
     let half_dir = normalize(key+vec3f(0.,0.,1.));
     let slope = dot(half_dir,tangent)-.06;
