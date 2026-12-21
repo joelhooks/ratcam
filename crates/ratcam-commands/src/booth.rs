@@ -1,19 +1,23 @@
 //! The broadcast booth: a producer's typed camera tools, the recording adapter that journals
-//! accepted cues by audio-relative frame, and the executor that turns a journal into a framing
-//! and a graphic at any frame.
+//! accepted beats by audio-relative frame, and the executor that turns a journal into a
+//! framing and a graphic at any frame.
 //!
-//! The producer makes every decision. This module only checks and executes them.
+//! The producer makes every decision. This module only checks and executes them. One
+//! `Recorder` holds every guard; the replay re-runs a journal through it, so a journal
+//! replays only if each beat would have been accepted live. Guard version: `free-hide-v1`.
 //!
 //! ```text
-//! ratcam booth tools                        JSON Schema of one adapter line, plus the guards
+//! ratcam booth tools                        JSON Schema of one adapter line, the guards and refusals
 //! ratcam booth record --frames N --out J    stdin JSONL {"frame":F,"cue":{...}}
 //!                                           stdout JSONL {"accepted":true} | {"accepted":false,"reason":"..."}
-//!                                           writes journal J (create-new) at EOF
+//!                                           J (never overwritten) is saved after each accepted beat;
+//!                                           a session with no accepted beat writes nothing
 //! ```
 //!
 //! Frame 0 is the first frame after warm-up, which is also the first audio sample of the mix.
 //! The executor is a pure function of (journal, frame): no clock, no RNG, no actor state. A
-//! replay without a journal takes the old render path unchanged.
+//! replay without a journal takes the old render path unchanged. A directed replay needs the
+//! loaded character pack on the `close_frame` program lens.
 
 use ratcam_avatar::{Vec3, raster};
 use schemars::JsonSchema;
@@ -38,6 +42,10 @@ const RETURN_FRAMES: u32 = 30;
 const FADE_FRAMES: u32 = 12;
 const AIM_FRAMES: u32 = 18;
 const PUSH_FACTOR: f32 = 0.82;
+/// A hide is legal once the box has been fully visible this long.
+const READ_FRAMES: u32 = 15;
+/// The guard rules' version, for producers and the MCP mirror.
+pub const GUARDS: &str = "free-hide-v1";
 /// Longest take a journal may cover (10 minutes). Keeps every guard sum far from overflow.
 pub const MAX_FRAMES: u32 = 10 * 60 * FPS;
 
@@ -187,6 +195,11 @@ impl State {
         self.graphic.map_or(0, |(_, b)| b.saturating_add(FADE_FRAMES + AIM_FRAMES))
     }
 
+    /// The first frame a hide may land on: reveal done, then `READ_FRAMES` fully visible.
+    fn hide_from(&self) -> u32 {
+        self.graphic.map_or(u32::MAX, |(a, _)| a.saturating_add(AIM_FRAMES + FADE_FRAMES + READ_FRAMES))
+    }
+
     /// Whether a graphic is shown at `f` (not yet hidden by its beat or TTL).
     fn graphic_up(&self, f: u32) -> bool {
         self.graphic.is_some_and(|(a, b)| a <= f && f < b)
@@ -267,6 +280,9 @@ impl State {
 pub struct Recorder {
     frames: u32,
     beats: Vec<Beat>,
+    /// The last beat that counts toward the gap and the cap (every beat but a hide).
+    counted: Option<u32>,
+    count: usize,
     zooms: usize,
     state: State,
 }
@@ -277,7 +293,7 @@ impl Recorder {
         if frames == 0 || frames > MAX_FRAMES {
             return Err(format!("take length must be 1..={MAX_FRAMES} frames"));
         }
-        Ok(Recorder { frames, beats: Vec::new(), zooms: 0, state: State::new() })
+        Ok(Recorder { frames, beats: Vec::new(), counted: None, count: 0, zooms: 0, state: State::new() })
     }
 
     pub fn offer(&mut self, b: Beat) -> Result<(), String> {
@@ -285,11 +301,18 @@ impl Recorder {
             return Err(format!("frame {} is past the take (0..{})", b.frame, self.frames));
         }
         if let Some(last) = self.beats.last() {
-            if b.frame < last.frame.saturating_add(GAP) {
-                return Err(format!("frame {} is under the {GAP}-frame gap after frame {}", b.frame, last.frame));
+            if b.frame <= last.frame {
+                return Err(format!("frame {} is not after the last beat at frame {}", b.frame, last.frame));
             }
         }
-        if self.beats.len() >= MAX_BEATS {
+        // A hide is cleanup: it neither checks nor restarts the gap, and costs no budget.
+        let hide = matches!(b.cue, Cue::GraphicHide {});
+        if let Some(last) = self.counted.filter(|_| !hide) {
+            if b.frame < last.saturating_add(GAP) {
+                return Err(format!("frame {} is under the {GAP}-frame gap after frame {last}", b.frame));
+            }
+        }
+        if !hide && self.count >= MAX_BEATS {
             return Err(format!("this session already has {MAX_BEATS} beats"));
         }
         if b.cue.is_zoom() && self.zooms >= MAX_ZOOMS {
@@ -305,6 +328,9 @@ impl Recorder {
             Cue::CameraCut { name } if name == next.shot && !next.pushed => return Err(format!("already on {}", shot_name(name))),
             Cue::CameraPushIn {} if next.pushed => return Err("already pushed in".into()),
             Cue::CameraPushIn {} if next.shot == Shot::Close => return Err("no push from close; push from wide or medium".into()),
+            Cue::CameraPushIn {} if f < next.still_at() => {
+                return Err(format!("the camera is still moving until frame {}", next.still_at()));
+            }
             Cue::GraphicShow { .. } if next.graphic_busy(f) => return Err(format!("a graphic is up or clearing until frame {}", next.clear_at())),
             Cue::GraphicShow { .. } if next.pushed || next.shot == Shot::Close => {
                 return Err("cut to wide or medium before showing a graphic".into());
@@ -313,11 +339,18 @@ impl Recorder {
                 return Err(format!("the camera is still moving until frame {}", next.still_at()));
             }
             Cue::GraphicHide {} if !next.graphic_up(f) => return Err("no graphic is up".into()),
+            Cue::GraphicHide {} if f < next.hide_from() => {
+                return Err(format!("let the graphic be read; hide from frame {}", next.hide_from()));
+            }
             _ => {}
         }
         next.apply(b);
         self.state = next;
         self.zooms += b.cue.is_zoom() as usize;
+        if !hide {
+            self.counted = Some(b.frame);
+            self.count += 1;
+        }
         self.beats.push(b);
         Ok(())
     }
@@ -498,8 +531,9 @@ fn bargain_bin(rgba: &mut [u8], w: usize, h: usize, t: f32) {
     l.rounded(x0, y0, x1, y1, 18.0 * u, CREAM, 1.0);
     l.rounded(x0 + 4.0 * u, y0 + 4.0 * u, x1 - 4.0 * u, y1 - 4.0 * u, 15.0 * u, PANEL, 1.0);
     let mid = (x0 + x1) * 0.5;
-    let small = (5.0 * u).round().max(1.0);
-    let big = (8.0 * u).round().max(1.0);
+    // Floor, so the caption never outgrows the box at small sizes (720p: 5 and 8).
+    let small = (5.0 * u).floor().max(1.0);
+    let big = (8.0 * u).floor().max(1.0);
     let mut y = y0 + 30.0 * u;
     l.text("BARGAIN BIN", mid - text_width("BARGAIN BIN", small) * 0.5, y, small, CREAM);
     y += 7.0 * small + 18.0 * u;
@@ -518,10 +552,23 @@ fn line_schema() -> serde_json::Value {
         "line": schemars::schema_for!(Beat),
         "reply": {"accepted": "bool", "reason": "string, only when rejected"},
         "journal": schemars::schema_for!(Journal),
-        "guards": {"fps": FPS, "gap_frames": GAP, "max_beats": MAX_BEATS, "max_push_in": MAX_ZOOMS,
-            "shot_ttl_frames": SHOT_TTL, "graphic_ttl_frames": GRAPHIC_TTL,
-            "graphic_reveal_frames": AIM_FRAMES + FADE_FRAMES, "graphic_clear_frames": FADE_FRAMES + AIM_FRAMES,
-            "graphic_rules": "show only from wide or medium (not pushed); no camera beat from show until the graphic has cleared"},
+        "guards": {"version": GUARDS, "fps": FPS, "max_frames": MAX_FRAMES, "gap_frames": GAP,
+            "max_beats": MAX_BEATS, "max_push_in": MAX_ZOOMS, "shot_ttl_frames": SHOT_TTL,
+            "shot_return_frames": RETURN_FRAMES, "push_frames": PUSH_FRAMES, "push_factor": PUSH_FACTOR,
+            "graphic_ttl_frames": GRAPHIC_TTL, "graphic_reveal_frames": AIM_FRAMES + FADE_FRAMES,
+            "graphic_hide_from_show_plus": AIM_FRAMES + FADE_FRAMES + READ_FRAMES,
+            "graphic_clear_frames": FADE_FRAMES + AIM_FRAMES},
+        "free": "graphic_hide costs no budget and neither checks nor restarts the gap",
+        "refusals": [
+            "a frame past the take, or not after the previous beat",
+            "under the 60-frame gap after the previous non-hide beat",
+            "more than 8 non-hide beats, or a second push_in",
+            "any cut or push from a graphic show until the graphic has cleared (hide or TTL, then 30 frames)",
+            "camera_cut to the current unpushed shot",
+            "camera_push_in when already pushed, from close, or while the camera is still moving",
+            "graphic_show from close or a pushed shot, while the camera is still moving, or while a graphic is up or clearing",
+            "graphic_hide with no graphic up, or before show + 45",
+        ],
     })
 }
 
@@ -530,7 +577,7 @@ fn flag(args: &[String], name: &str) -> Option<String> {
 }
 
 /// Read JSONL beats from `input` and reply per line on `output`. `saved` runs after every
-/// accepted beat with the journal so far, and once more at EOF.
+/// accepted beat with the journal so far, and once more at EOF if any beat was accepted.
 pub fn record(
     frames: u32,
     input: impl BufRead,
@@ -555,7 +602,9 @@ pub fn record(
         writeln!(output, "{reply}").and_then(|_| output.flush()).map_err(|e| e.to_string())?;
     }
     let j = r.journal();
-    saved(&j)?;
+    if !j.events.is_empty() {
+        saved(&j)?;
+    }
     Ok(j)
 }
 

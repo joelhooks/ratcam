@@ -37,7 +37,7 @@ fn fixed_step_warms_offscreen_and_matches_before_listening() {
 }
 
 #[test]
-fn a_booth_journal_reframes_without_touching_the_performance() {
+fn a_booth_journal_needs_the_character_pack_and_valid_beats() {
     let root = std::env::temp_dir().join(format!("ratcam-booth-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     let levels = vec!["[-12,-120]"; 140].join(",");
@@ -54,16 +54,10 @@ fn a_booth_journal_reframes_without_touching_the_performance() {
         status.success().then(|| (fs::read_to_string(path.join("trace.jsonl")).unwrap(), fs::read(path.join("frames.mjpg")).unwrap()))
     };
     let journal = r#","director":{"version":1,"fps":30,"events":[{"frame":10,"cue":{"tool":"camera_cut","name":"medium"}},{"frame":70,"cue":{"tool":"graphic_show","id":"bargain_bin"}}]}"#;
-    let plain = run("plain", "").unwrap();
-    let directed = run("directed", journal).unwrap();
-    assert_eq!(plain.0, directed.0, "the director never changes acting");
-    assert_ne!(plain.1, directed.1, "the director changes the picture");
-    // Frames before the first beat are identical: split on JPEG start-of-image markers.
-    let frames = |v: &[u8]| v.windows(3).enumerate().filter(|(_, w)| *w == [0xff, 0xd8, 0xff]).map(|(i, _)| i).collect::<Vec<_>>();
-    let (a, b) = (frames(&plain.1), frames(&directed.1));
-    assert_eq!(a.len(), 140);
-    assert_eq!(plain.1[..a[10]], directed.1[..b[10]]);
-    assert_eq!(run("repeat", journal).unwrap(), directed);
+    // No character pack here: undirected takes still replay; directed ones are refused
+    // (the pack-backed path, the box pixels and unchanged acting are tested in live::tests).
+    assert!(run("plain", "").is_some());
+    assert!(run("directed", journal).is_none());
     // Journals the adapter would refuse are refused here too.
     let gap = r#","director":{"version":1,"fps":30,"events":[{"frame":10,"cue":{"tool":"camera_cut","name":"close"}},{"frame":20,"cue":{"tool":"camera_cut","name":"medium"}}]}"#;
     assert!(run("gap", gap).is_none());
@@ -108,6 +102,12 @@ fn booth_record_round_trips_jsonl_and_never_overwrites() {
     // Never overwrites a journal, and leaves no temp files behind.
     assert!(!record(lines[0]).status.success());
     assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    // A session with no accepted beat writes nothing, so a retry is never blocked.
+    fs::remove_file(&out).unwrap();
+    assert!(record(lines[3]).status.success());
+    assert!(!out.exists());
+    assert!(record(lines[0]).status.success());
+    assert!(out.exists());
     let bad = Command::new(env!("CARGO_BIN_EXE_ratcam"))
         .args(["booth", "record", "--frames", "99999999", "--out"]).arg(root.join("big.json"))
         .stdin(Stdio::null()).output().unwrap();

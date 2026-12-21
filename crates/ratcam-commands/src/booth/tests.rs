@@ -58,7 +58,7 @@ fn adapter_enforces_gap_order_bounds_beats_and_one_push() {
     let mut r = Recorder::new(739).unwrap();
     assert!(r.offer(cut(10, "medium")).is_ok());
     assert!(r.offer(cut(69, "close")).unwrap_err().contains("gap"));
-    assert!(r.offer(cut(5, "close")).unwrap_err().contains("gap"));
+    assert!(r.offer(cut(5, "close")).unwrap_err().contains("not after"));
     assert!(r.offer(cut(70, "close")).is_ok());
     assert!(r.offer(beat(130, json!({"tool": "camera_push_in"}))).unwrap_err().contains("no push from close"));
     assert!(r.offer(cut(130, "medium")).is_ok());
@@ -281,4 +281,81 @@ fn take_length_is_capped_and_guard_math_never_overflows() {
     let d = Director::new(r.journal(), MAX_FRAMES).unwrap();
     assert_eq!(d.at(u32::MAX).zoom, 1.0);
     assert!(Director::new(Journal { version: 1, fps: 30, events: vec![] }, u32::MAX).is_err());
+}
+
+#[test]
+fn free_hide_after_the_read_and_camera_after_the_clear() {
+    let show = json!({"tool": "graphic_show", "id": "bargain_bin"});
+    let hide = json!({"tool": "graphic_hide"});
+    let s = 100;
+    let mut r = Recorder::new(1000).unwrap();
+    r.offer(beat(s, show.clone())).unwrap();
+    // 18 aim + 12 fade + 15 fully visible: the earliest hide is S+45, gap or no gap.
+    assert!(r.clone().offer(beat(s + 44, hide.clone())).unwrap_err().contains("hide from frame 145"));
+    r.offer(beat(s + 45, hide.clone())).unwrap();
+    // The hide did not restart the gap: the next camera beat waits for max(S+60, H+30).
+    let h = s + 45;
+    assert!(r.clone().offer(cut(h + 14, "medium")).unwrap_err().contains("gap"));
+    assert!(r.clone().offer(cut(h + 29, "medium")).unwrap_err().contains("holds the framing until frame 175"));
+    r.clone().offer(cut(h + 30, "medium")).unwrap();
+    // Backwards time is refused even for a free hide.
+    assert!(r.clone().offer(beat(h, hide.clone())).unwrap_err().contains("not after"));
+    // The gap still runs from the show when the hide lands late.
+    let mut late = Recorder::new(1000).unwrap();
+    late.offer(beat(0, show.clone())).unwrap();
+    late.offer(beat(45, hide.clone())).unwrap();
+    assert!(late.clone().offer(cut(59, "medium")).unwrap_err().contains("gap"));
+    assert!(late.offer(cut(75, "medium")).is_ok());
+}
+
+#[test]
+fn a_hide_still_lands_after_the_eighth_beat() {
+    let mut r = Recorder::new(10_000).unwrap();
+    let mut f = 0;
+    for name in ["medium", "wide", "medium", "wide", "medium", "wide", "medium"] {
+        r.offer(cut(f, name)).unwrap();
+        f += GAP;
+    }
+    r.offer(beat(f, json!({"tool": "graphic_show", "id": "bargain_bin"}))).unwrap();
+    assert!(r.clone().offer(cut(f + 400, "wide")).unwrap_err().contains("8 beats"));
+    r.offer(beat(f + 45, json!({"tool": "graphic_hide"}))).unwrap();
+    assert_eq!(r.journal().events.len(), 9);
+    assert!(Director::new(r.journal(), 10_000).is_ok());
+}
+
+#[test]
+fn a_push_waits_for_the_camera_and_always_ends_tighter() {
+    let push = json!({"tool": "camera_push_in"});
+    // medium at 0 expires at SHOT_TTL and eases to wide: a push then would be a pull-out.
+    let mut r = Recorder::new(1000).unwrap();
+    r.offer(cut(0, "medium")).unwrap();
+    for f in [SHOT_TTL, SHOT_TTL + RETURN_FRAMES - 1] {
+        assert!(r.clone().offer(beat(f, push.clone())).unwrap_err().contains("still moving"), "{f}");
+    }
+    r.clone().offer(beat(SHOT_TTL + RETURN_FRAMES, push.clone())).unwrap();
+    for (setup, at) in [(None, 90), (Some("medium"), 90)] {
+        let mut r = Recorder::new(1000).unwrap();
+        if let Some(name) = setup {
+            r.offer(cut(0, name)).unwrap();
+        }
+        r.offer(beat(at, push.clone())).unwrap();
+        let d = Director::new(r.journal(), 1000).unwrap();
+        let (start, end) = (d.at(at - 1).zoom, d.at(at + PUSH_FRAMES).zoom);
+        assert!(end < start, "{setup:?}: {start} -> {end}");
+        for f in at..at + PUSH_FRAMES {
+            assert!(d.at(f + 1).zoom <= d.at(f).zoom, "monotonic in at {f}");
+        }
+    }
+    assert!(framing(Shot::Medium).zoom * PUSH_FACTOR < framing(Shot::Medium).zoom);
+}
+
+#[test]
+fn tools_name_the_guard_version_and_every_refusal() {
+    let s = line_schema();
+    assert_eq!(s["guards"]["version"], GUARDS);
+    assert_eq!(s["guards"]["graphic_hide_from_show_plus"], 45);
+    let refusals = s["refusals"].to_string();
+    for words in ["still moving", "from close", "show + 45", "non-hide"] {
+        assert!(refusals.contains(words), "{words}");
+    }
 }

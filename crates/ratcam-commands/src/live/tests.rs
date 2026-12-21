@@ -286,3 +286,56 @@ fn closer_framing_keeps_eye_line_and_raised_paw() {
     assert!(project(210., 195.).1 < 220.);
     assert!(project(210., 40.).1 > 25.);
 }
+
+#[test]
+fn booth_replay_draws_the_box_on_the_pack_and_refuses_the_fallback() {
+    // Isolate the process-wide CLI data root from the other tests.
+    if std::env::var_os("LIVE_FIXTURE_CHILD").is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "live::tests::booth_replay_draws_the_box_on_the_pack_and_refuses_the_fallback"])
+            .env("LIVE_FIXTURE_CHILD", "1")
+            .env_remove("RATCAM_GLB")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("booth-fixture-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    crate::data::take_flag(&["--data-dir".into(), root.display().to_string()]);
+    fs::write(root.join("character.json"), r#"{"model":"triangle.glb","version":4,"metersPerHeadUnit":1}"#).unwrap();
+    let levels = vec!["[-12,-120]"; 60].join(",");
+    let show = r#","director":{"version":1,"fps":30,"events":[{"frame":0,"cue":{"tool":"graphic_show","id":"bargain_bin"}}]}"#;
+    let (w, h) = (640, 360);
+    let replay = |name: &str, director: &str| {
+        let input = root.join(format!("{name}.json"));
+        fs::write(&input, format!(r#"{{"seed":19,"warm_frames":2,"settings":{{"voice_src":"play","close_frame":true}},"levels":[{levels}]{director}}}"#)).unwrap();
+        let out = root.join(name);
+        let args = ["--replay".to_string(), input.display().to_string(), "--out".into(), out.display().to_string()];
+        replay::run(&args, w, h, 30., 95).map(|()| {
+            let video = fs::read(out.join("frames.mjpg")).unwrap();
+            let starts: Vec<usize> = video.windows(3).enumerate().filter(|(_, x)| *x == [0xff, 0xd8, 0xff]).map(|(i, _)| i).collect();
+            let frames: Vec<image::RgbImage> = starts.iter().enumerate().map(|(k, &a)| {
+                let b = starts.get(k + 1).copied().unwrap_or(video.len());
+                image::load_from_memory_with_format(&video[a..b], image::ImageFormat::Jpeg).unwrap().to_rgb8()
+            }).collect();
+            (fs::read_to_string(out.join("trace.jsonl")).unwrap(), frames)
+        })
+    };
+    // No pack: the procedural fallback has no booth framing, so a directed take is refused.
+    assert!(replay("fallback", show).unwrap_err().contains("character pack"));
+    fs::write(root.join("triangle.glb"), triangle(false)).unwrap();
+    let (plain_trace, plain) = replay("plain", "").unwrap();
+    let (trace, directed) = replay("directed", show).unwrap();
+    assert_eq!(plain_trace, trace, "the director never changes acting");
+    assert_eq!((plain.len(), directed.len()), (60, 60));
+    // Inside the box's left margin: the panel colour once revealed (aim 18 + fade 12), never before.
+    let [x0, y0, x1, y1] = crate::booth::graphic_rect(w, h);
+    let (x, y) = ((x0 + 0.04 * (x1 - x0)) as u32, ((y0 + y1) * 0.5) as u32);
+    let near = |p: &image::Rgb<u8>, c: [u8; 3]| p.0.iter().zip(c).all(|(a, b)| a.abs_diff(b) <= 18);
+    let panel = [30, 77, 92];
+    assert!(near(directed[45].get_pixel(x, y), panel), "{:?}", directed[45].get_pixel(x, y));
+    assert!(!near(plain[45].get_pixel(x, y), panel));
+    assert_eq!(directed[0].get_pixel(x, y), plain[0].get_pixel(x, y), "nothing drawn before the reveal");
+    fs::remove_dir_all(root).unwrap();
+}

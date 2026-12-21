@@ -1948,6 +1948,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "glam",
+ "image",
  "jpeg-encoder",
  "libc",
  "objc2-foundation",

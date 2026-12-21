@@ -47,8 +47,9 @@ pub(super) fn run(
     let mut s = live_session(w, h);
     s.call(Source::Cli, "live.set", take.settings, &CallOpts::default())
         .map_err(|e| e.message)?;
-    if director.is_some() && !s.live.close_frame {
-        return Err("a director journal needs the close_frame program lens (settings.close_frame: true)".into());
+    if director.is_some() && (s.avatar.is_none() || !s.live.close_frame) {
+        return Err("a director journal needs the loaded character pack on the close_frame program lens \
+            (settings.close_frame: true); the procedural fallback has no booth framing".into());
     }
     s.live.stats.running = true;
     let dir = Path::new(&out);
