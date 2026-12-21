@@ -11,6 +11,7 @@
 //! * `files`: reads or writes the fits library or outfits on disk.
 //! * `live`: changes what goes out on the camera (`ratcam live`).
 
+pub mod booth;
 pub mod catalogue;
 pub mod cli;
 pub mod control;

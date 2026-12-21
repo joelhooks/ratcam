@@ -1,7 +1,7 @@
 # Record a short clip of the OBS scene via GetSourceScreenshot (OBS's own pixels), while
 # feeding the jaw a speech-like level and changing expression once. Writes frames + times.
 import base64, json, math, os, socket, sys, threading, time
-sys.path.insert(0, os.path.expanduser("~/ratcam-live"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import obsws
 out = sys.argv[1]; dur = float(sys.argv[2]) if len(sys.argv) > 2 else 12
 os.makedirs(out, exist_ok=True)

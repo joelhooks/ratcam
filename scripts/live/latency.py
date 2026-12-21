@@ -1,6 +1,6 @@
 # Measure command-to-OBS latency: flip the live background colour and poll OBS's source screenshot.
 import base64, json, os, socket, sys, time
-sys.path.insert(0, os.path.expanduser("~/ratcam-live"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import obsws
 sp = os.path.join(os.environ.get("TMPDIR", "/tmp"), "ratcam", "td.sock")
 def rat(method, params):

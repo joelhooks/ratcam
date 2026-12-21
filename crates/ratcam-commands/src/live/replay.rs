@@ -11,6 +11,8 @@ struct Take {
     /// [speech, caller] dBFS at each frame boundary, including silence.
     levels: Vec<[f32; 2]>,
     bands: Option<Vec<spectrum::Bands>>,
+    /// Booth journal (v1, 30 fps). Absent: the undirected program framing, unchanged.
+    director: Option<crate::booth::Journal>,
 }
 
 pub(super) fn run(
@@ -34,9 +36,21 @@ pub(super) fn run(
             return Err("expected one valid playback band vector per output frame".into());
         }
     }
+    let director = take.director.clone()
+        .map(|j| {
+            if fps != crate::booth::FPS as f64 {
+                return Err(format!("a director journal replays at {} fps", crate::booth::FPS));
+            }
+            crate::booth::Director::new(j, take.levels.len() as u32)
+        })
+        .transpose()?;
     let mut s = live_session(w, h);
     s.call(Source::Cli, "live.set", take.settings, &CallOpts::default())
         .map_err(|e| e.message)?;
+    if director.is_some() && (s.avatar.is_none() || !s.live.close_frame) {
+        return Err("a director journal needs the loaded character pack on the close_frame program lens \
+            (settings.close_frame: true); the procedural fallback has no booth framing".into());
+    }
     s.live.stats.running = true;
     let dir = Path::new(&out);
     fs::create_dir(dir).map_err(|e| format!("{out}: {e}"))?;
@@ -102,7 +116,9 @@ pub(super) fn run(
                 writeln!(out, "{row}").map_err(|e| e.to_string())?;
             }
         }
-        render_frame(&s, &mut canvas, frame as u32);
+        let program = director.as_ref().zip(frame.checked_sub(take.warm_frames))
+            .map(|(d, i)| d.at(i as u32));
+        render_program(&s, &mut canvas, frame as u32, program);
         s.model.rig = saved;
         if frame < take.warm_frames {
             continue;
