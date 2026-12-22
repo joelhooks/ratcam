@@ -25,7 +25,7 @@ import preview
 import render
 import studio as studio_
 import voice
-from cards import Refused
+from cards import AT, Refused
 from common import LEFT, private, read, sha256, write
 from render import SHOTS, Renderer
 from server import application
@@ -313,6 +313,14 @@ class Clip(Case):
         self.assertEqual((take['camera'][at - 1], take['camera'][at]), (list(SHOTS['desk']), list(SHOTS['near'])))
         self.assertEqual(len(take['camera']), len(take['levels']))
         self.assertEqual((take['seed'], take['settings']['setup_shot'], got['device']), (19, False, 'test card'))
+
+    def test_every_shot_keeps_his_ears_in_the_picture_and_off_the_card(self):
+        up, side = .3625, .2354     # how far a lifted ear reaches above his face, and a resting one beside it, at zoom 1
+        for name, (zoom, x, y) in SHOTS.items():
+            with self.subTest(name):
+                self.assertGreaterEqual((y - up / zoom) * 1080, 30)
+        zoom, x, _ = SHOTS['desk']
+        self.assertLessEqual((x + side / zoom) * 1920, AT[0] - 30)
 
     def test_a_creep_starts_and_ends_softly(self):
         _, track = render.camera([dict(shot='wide', line=0, creep_to='close')], 60, [])
