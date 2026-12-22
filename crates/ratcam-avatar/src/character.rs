@@ -2,7 +2,7 @@
 //! system. Poses and socket frames always come from the same evaluation.
 use crate::{
     glb,
-    mesh::{Scene, Surface},
+    mesh::{Indices, Scene, Surface},
     rat::{Socket, Sockets},
     rig::Pose,
 };
@@ -151,6 +151,7 @@ pub struct Character {
     room: Option<fibre::Layers>,
     facial: Vec<Option<Vec<f32>>>,
     vertex_count: usize,
+    indices: std::sync::Arc<Indices>,
     pub muzzle_ready: bool,
     paws: Option<paws::Rig>,
     pub paw_pressure_ready: bool,
@@ -205,6 +206,13 @@ impl Character {
             .and_then(|rest_pose| paws::Rig::new(rest_pose, &rest.sockets, config.meters_per_head_unit));
         let paw_pressure_ready = paws.is_some()
             && asset.has_morph("paw_press_l") && asset.has_morph("paw_press_r");
+        let mut corners = Vec::with_capacity(vertex_count);
+        let mut first = 0;
+        for mesh in &rest.meshes {
+            let ids = mesh.indices;
+            corners.extend(ids.iter().map(|i| first + i));
+            first += mesh.positions.len() as u32;
+        }
         Ok(Self {
             paw_pressure_ready,
             paws,
@@ -217,7 +225,8 @@ impl Character {
             finish,
             room,
             facial,
-            vertex_count,
+            vertex_count: first as usize,
+            indices: Indices { list: corners, ..Default::default() }.into(),
         })
     }
 
@@ -430,6 +439,7 @@ impl Character {
                 .push((dir, xf.z_axis.truncate().normalize_or_zero()));
         }
         let mut surface = Surface::default();
+        surface.indices = self.indices.clone();
         surface.vertices.reserve(self.vertex_count);
         let layers = self.fibre.as_ref().filter(|_| fibre_light);
         let finish = self.finish.as_ref().filter(|_| fibre_light && soft_mouth);
@@ -457,8 +467,7 @@ impl Character {
                     let c = mesh.texel(glam::Vec2::new(0.5, (i as f32 + 0.5) / 16.));
                     c.with_w(c.w - cutoff + 0.5).to_array()
                 });
-                for &i in mesh.indices {
-                    let i = i as usize;
+                for i in 0..mesh.positions.len() {
                     let (tint, kind) = match layer {
                         Some(row) => (row[i], row[i].w),
                         None => (mesh.colors[i] * mesh.material.factor, -2.),
@@ -525,8 +534,7 @@ impl Character {
                     };
                     // The exposed corneal dome bulges out from the globe.
                     let dome_center = delta.transform_point3(center) + forward * 0.026;
-                    for &i in mesh.indices {
-                        let i = i as usize;
+                    for i in 0..mesh.positions.len() {
                         let pos = turn.transform_point3(mesh.positions[i]);
                         let radial = (pos - dome_center).normalize_or_zero();
                         surface.vertices.push([
@@ -538,8 +546,7 @@ impl Character {
                     continue;
                 }
             }
-            for &i in mesh.indices {
-                let i = i as usize;
+            for i in 0..mesh.positions.len() {
                 let (color, kind) = match layer {
                     Some(row) => (row[i], row[i].w),
                     None => (colors[i], kind),

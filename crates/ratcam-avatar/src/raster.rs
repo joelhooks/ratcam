@@ -211,7 +211,8 @@ pub fn render(scene: &Scene, cam: &Camera, style: &Style, canvas: &mut Canvas) {
     }
 
     if let Some(body) = &scene.body {
-        for tri in body.vertices.chunks_exact(3) {
+        for ids in body.indices.list.chunks_exact(3) {
+            let tri: [_; 3] = std::array::from_fn(|i| body.vertices[ids[i] as usize]);
             let pos = |i: usize| to_screen(Vec4::from(tri[i][0]).truncate());
             let (Some(a), Some(b), Some(c)) = (pos(0), pos(1), pos(2)) else { continue };
             let normal = Vec4::from(tri[0][1]).truncate();

@@ -36,12 +36,21 @@ pub struct Seg {
 pub const TAG_RAT: u16 = 0;
 pub const TAG_FIT: u16 = 1;
 
+/// Triangles of a posed body. They never change, so the GPU keeps its copy.
+#[derive(Debug, Default)]
+pub struct Indices {
+    pub list: Vec<u32>,
+    #[cfg(target_os = "macos")]
+    pub(crate) upload: std::sync::OnceLock<wgpu::Buffer>,
+}
+
 /// One immutable deformed body, shared by all cameras for this tick.
 /// Position/coverage, normal/kind, linear base color/roughness. On the
 /// optional fibre path the kind's fractional part carries the material mask.
 #[derive(Debug, Default)]
 pub struct Surface {
     pub vertices: Vec<[[f32; 4]; 3]>,
+    pub indices: std::sync::Arc<Indices>,
     /// Shared longitudinal texture on masked ribbons (kinds -2 and -7). The last
     /// colour channel on those vertices is V instead of roughness.
     pub groom: [[f32; 4]; 16],
@@ -73,7 +82,7 @@ pub struct Scene {
 
 impl Scene {
     pub fn triangles(&self) -> usize {
-        self.tris.len() + self.body.as_ref().map_or(0, |body| body.vertices.len() / 3)
+        self.tris.len() + self.body.as_ref().map_or(0, |body| body.indices.list.len() / 3)
     }
 
     pub fn tri(&mut self, xf: &Mat4, a: Vec3, b: Vec3, c: Vec3, col: Rgb, tag: u16) {

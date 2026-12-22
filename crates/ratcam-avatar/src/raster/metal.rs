@@ -263,13 +263,17 @@ impl Engine {
                 resource: ub.as_entire_binding(),
             }],
         });
-        let body = scene.body.as_ref().map(|body| {
-            let buffer = body.upload.get_or_init(|| self.device.create_buffer_init(&w::util::BufferInitDescriptor {
-                label: Some("Posed character"),
-                contents: bytemuck::cast_slice(&body.vertices),
-                usage: w::BufferUsages::VERTEX,
-            }));
-            (buffer, body.vertices.len() as u32)
+        let load = |label, contents: &[u8], usage| self.device.create_buffer_init(&w::util::BufferInitDescriptor { label: Some(label), contents, usage });
+        let posed = scene.body.as_ref().filter(|b| !b.indices.list.is_empty());
+        let body = posed.map(|body| (
+            body.upload.get_or_init(|| load("Posed character", bytemuck::cast_slice(&body.vertices), w::BufferUsages::VERTEX)),
+            body.indices.upload.get_or_init(|| load("Character triangles", bytemuck::cast_slice(&body.indices.list), w::BufferUsages::INDEX)),
+            body.indices.list.len() as u32,
+        ));
+        // Wire edges count corners by vertex number, so that view alone unshares them.
+        let loose = posed.filter(|_| s.wire > 0.).map(|body| {
+            let corners: Vec<_> = body.indices.list.iter().map(|&i| body.vertices[i as usize]).collect();
+            load("Loose character", bytemuck::cast_slice(&corners), w::BufferUsages::VERTEX)
         });
         let mut verts = vertices(scene, cam, size, s.px_scale);
         // Receiver is outside the scene/framing pass. Its rear edge intersects
@@ -351,9 +355,15 @@ impl Engine {
             pass.set_bind_group(0, &group, &[]);
             pass.set_vertex_buffer(0, vb.slice(..));
             pass.draw(0..opaque, 0..1);
-            if let Some((buffer, count)) = body {
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..count, 0..1);
+            if let Some((buffer, index, count)) = body {
+                if let Some(loose) = &loose {
+                    pass.set_vertex_buffer(0, loose.slice(..));
+                    pass.draw(0..count, 0..1);
+                } else {
+                    pass.set_vertex_buffer(0, buffer.slice(..));
+                    pass.set_index_buffer(index.slice(..), w::IndexFormat::Uint32);
+                    pass.draw_indexed(0..count, 0, 0..1);
+                }
             }
             if opaque < verts.len() as u32 {
                 pass.set_pipeline(&self.whisker_pipeline);
@@ -448,6 +458,26 @@ mod tests {
             assert!(contrast(x) > 5, "gap at {x}: {}", contrast(x));
         }
         assert!(contrast(120) < contrast(64));
+    }
+
+    #[test]
+    fn shared_corners_draw_every_triangle_in_solid_and_wire_views() {
+        let gpu = Engine::new().expect("Metal adapter");
+        let cam = Camera::ortho(Vec3::Z, Vec3::Y, Vec3::ZERO, 1.);
+        let shot = |list: &[u32], wire| {
+            let mut cv = Canvas::new(64, 64);
+            let mut body = crate::mesh::Surface::default();
+            body.vertices = [[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]].map(|[x, y]| [[x, y, 0., 1.], [0., 0., 1., 0.], [1., 0., 0., 0.6]]).to_vec();
+            body.indices = crate::mesh::Indices { list: list.to_vec(), ..Default::default() }.into();
+            let scene = Scene { body: Some(body.into()), ..Default::default() };
+            gpu.render(&scene, &cam, &Style { wire, ..Default::default() }, &mut cv).unwrap();
+            [(48, 48), (16, 16)].map(|(x, y): (usize, usize)| cv.rgba[(y * 64 + x) * 4])
+        };
+        for wire in [0., 0.3] {
+            let ([low, high], [_, half], [a, b]) = (shot(&[], wire), shot(&[0, 1, 2], wire), shot(&[0, 1, 2, 0, 2, 3], wire));
+            assert!(a > low + 40 && b > high + 40, "{a} {b} over {low} {high}");
+            assert_eq!(half, high);
+        }
     }
 
     #[test]
