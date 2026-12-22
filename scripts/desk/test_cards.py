@@ -5,6 +5,7 @@
 """Run `uv run scripts/desk/test_cards.py`. No network, no money: the image service is a fake."""
 import io
 import json
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -364,6 +365,92 @@ class CardTests(Case, unittest.TestCase):
         self.assertIn('No words on screen', self.desk.words_draft('new', good)['for_owner'])
         self.refused('clip must be', self.desk.words_draft, '../up', good)
 
+    def clip(self, said=('Hello.', 'We won 3-0 and he won.')):
+        """A finished data card, approved words and voice timings: one character every 0.05 s, 1 s between lines."""
+        lines, t = [], .5
+        for text in said:
+            starts = [round(t + i * .05, 3) for i in range(len(text))]
+            lines.append({'text': text, 'starts': starts, 'ends': [round(s + .05, 3) for s in starts]})
+            t = starts[-1] + 1.05
+        saved = self.desk.words_draft('c', [{'text': 'Hello.'}, {'text': 'We won 3-0 and he won.', 'source': 's'}],
+                                      [{'text': ['Blind vote', '3-0'], 'source': 's'}, {'text': ['Rats', '2'], 'source': 's'}])
+        self.desk.words_approve('c', saved['sha256'], 'yes, in the test')
+        self.desk.card_data('c', 'vote', 'Blind vote', '3-0')
+        self.desk.card_data('c', 'rats', 'Rats', '2')
+        self.d = self.root / 'work/c'
+        (self.d / 'timing.json').write_text(json.dumps({'frames': 120, 'lines': lines}))
+        Image.new('RGB', (1920, 1080), (90, 90, 90)).save(self.style / 'shot.png')
+
+    def test_cues_come_from_the_words(self):
+        self.clip()         # line 1 is 0.50 to 0.80 s, line 2 starts at 1.80 s and "3-0" at 2.15 s
+        made = self.desk.card_preview('c', [{'card': 'rats', 'line': 0, 'how': 'slide'}, {'card': 'vote', 'line': 2, 'word': '3-0'}])
+        self.assertEqual(made['show'], [['rats', 0, 63, 'slide'], ['vote', 64, 119, 'cut']])
+        self.assertEqual((made['shot'], made['held_seconds']), ('house still', [2.13, 1.87]))
+        saved = json.loads((self.d / 'cues.json').read_text())
+        self.assertEqual((saved['show'], saved['frames'], saved['fps']), (made['show'], 120, 30))
+        self.assertEqual(saved['overlays']['vote'], json.loads((self.d / 'vote/card.json').read_text())['overlay_sha256'])
+        sheet = np.asarray(Image.open(made['preview'])).astype(int)
+        self.assertEqual(sheet.shape, (2 * 416 + 12, 2 * 652 + 12, 3))
+        self.assertLess(np.abs(sheet[56 + 100, 12 + 100] - 90).max(), 6, 'the shot')
+        self.assertLess(np.abs(sheet[56 + (104 + 172) // 3, 12 + (1180 + 60) // 3] - cards.PINK).max(), 12, 'the card on it')
+        one = self.desk.card_preview('c', [{'card': 'vote', 'line': 2, 'until_line': 2, 'until_word': '3-0', 'extra_seconds': .5}])
+        self.assertEqual(one['show'], [['vote', 54, 83, 'cut']])
+        timing = json.loads((self.d / 'timing.json').read_text())
+        timing['lines'][-1]['ends'][-1] = 9.       # the full stop carries silence, some of it cut off
+        timing['lines'][-1]['ends'][-2] = 2.9      # the last letter
+        (self.d / 'timing.json').write_text(json.dumps(timing))
+        self.assertEqual(self.desk.card_preview('c', [{'card': 'vote', 'line': 2, 'until_line': 2}])['show'][0][2], 86)
+
+    def test_cues_that_cannot_work_are_refused(self):
+        self.clip()
+        good = {'card': 'vote', 'line': 2}
+        for cues, words in (([], 'at least one'), ([{**good, 'line': 3}], 'line must be 1 to 2'), ([{**good, 'word': 'won'}], '2 times'),
+                            ([{**good, 'word': 'lost'}], '0 times'), ([{**good, 'word': '3'}, good], 'must end after'),
+                            ([good, {'card': 'rats', 'line': 1}], 'must end after'), ([{**good, 'until_line': 2, 'extra_seconds': 9}], 'must end after'),
+                            ([{**good, 'until_word': '3-0'}], 'need until_line'), ([{'card': 'rats', 'line': 1}, {**good, 'how': 'slide'}], 'only the first'),
+                            ([{**good, 'card': 'new'}], 'not finished'), ([{**good, 'card': '../up'}], 'card must be')):
+            self.refused(words, self.desk.card_preview, 'c', cues)
+        self.assertFalse((self.d / 'cues.json').exists())
+        (self.d / 'vote/overlay.png').write_bytes(png())
+        self.refused('make the card again', self.desk.card_preview, 'c', [good])
+
+    def test_the_voice_must_say_the_approved_script(self):
+        cue = [{'card': 'vote', 'line': 1}]
+        self.clip(said=('Hello.', 'We won 4-0 and he won.'))
+        self.refused('at line 2', self.desk.card_preview, 'c', cue)
+        self.clip(said=('Hello.',))
+        self.refused("Said: 'nothing'", self.desk.card_preview, 'c', cue)
+        self.clip()
+        good = json.loads((self.d / 'timing.json').read_text())
+        for broken in ({}, {**good, 'frames': 10}, {**good, 'lines': [{**good['lines'][0], 'ends': []}]}, {**good, 'lines': good['lines'][::-1]}):
+            (self.d / 'timing.json').write_text(json.dumps(broken))
+            self.refused('not usable', self.desk.card_preview, 'c', cue)
+        (self.d / 'timing.json').unlink()
+        self.refused('no timing.json', self.desk.card_preview, 'c', cue)
+
+    def test_a_clip_with_a_shot_is_previewed_on_its_own_frames(self):
+        self.clip()
+        ramp = np.repeat(np.arange(120, dtype=np.uint8), 192 * 108 * 3) * 2      # frame n is grey 2n
+        made = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '192x108', '-r', '30', '-i', '-',
+                               '-c:v', 'mjpeg', '-q:v', '2', str(self.d / 'shot.mjpg')], input=ramp.tobytes())
+        self.assertEqual(made.returncode, 0)
+        out = self.desk.card_preview('c', [{'card': 'vote', 'line': 2, 'word': '3-0'}])
+        self.assertEqual((out['shot'], out['show']), ('shot.mjpg', [['vote', 64, 119, 'cut']]))
+        sheet = np.asarray(Image.open(out['preview'])).astype(int)
+        self.assertLess(abs(sheet[150, 100, 1] - 128), 6)
+        self.assertLess(abs(sheet[150, 752, 1] - 238), 6)
+        timing = json.loads((self.d / 'timing.json').read_text())
+        (self.d / 'timing.json').write_text(json.dumps({**timing, 'frames': 130}))
+        self.refused('shorter than', self.desk.card_preview, 'c', [{'card': 'vote', 'line': 2}])
+
+    def test_a_sheet_shows_every_candidate(self):
+        self.desk.card_plan('clip', 'one', **FIRST, caption='peer review')
+        self.refused('no finished render', self.desk.card_sheet, 'clip', 'one')
+        self.desk.card_render('clip', 'one', count=3, send=True)
+        made = self.desk.card_sheet('clip', 'one')
+        with Image.open(made['sheet']) as sheet:
+            self.assertEqual((made['picks'], sheet.size), (3, (2 * 824 + 12, 2 * 536 + 12)))
+
     def test_type_keeps_one_size_floor_two_rows_and_a_drawn_arrow(self):
         font = self.style / 'font.ttf'
         self.assertEqual(cards.layout(font, 'rat')[1], ['RAT'])
@@ -389,7 +476,7 @@ class ServerTests(Case, unittest.IsolatedAsyncioTestCase):
     async def test_mcp_lists_strict_tools_and_reports_refusals(self):
         async with create_connected_server_and_client_session(application(self.desk)) as s:
             tools = {t.name: t for t in (await s.list_tools()).tools}
-            self.assertEqual(sorted(tools), ['card_composite', 'card_data', 'card_plan', 'card_render', 'words_approve', 'words_draft'])
+            self.assertEqual(sorted(tools), ['card_composite', 'card_data', 'card_plan', 'card_preview', 'card_render', 'card_sheet', 'words_approve', 'words_draft'])
             self.assertTrue(all(t.inputSchema['additionalProperties'] is False for t in tools.values()))
             saved = json.loads((await s.call_tool('words_draft', {'clip': 'clip', 'lines': [{'text': 'Hello.'}], 'cards': [
                 {'text': ['Blind vote', '3-0'], 'source': 'the vote log'}]})).content[0].text)

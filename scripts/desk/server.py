@@ -64,6 +64,23 @@ TOOLS = {
         ['clip', 'card'],
         {'clip': NAME, 'card': NAME, 'count': {'type': 'integer', 'minimum': 1, 'maximum': MAX_IMAGES, 'default': MAX_IMAGES},
          'send': {'type': 'boolean', 'default': False}}),
+    'card_sheet': (
+        'Make one picture of all the rendered candidates for a photo card, each framed as it would appear and again at '
+        '160 px wide. Use it to choose a pick. Free.',
+        ['clip', 'card'], {'clip': NAME, 'card': NAME}),
+    'card_preview': (
+        'Turn cues into frame numbers from the voice timings, and show each card on the shot at its first and last frame. '
+        'Refuses if the voice does not match the approved script. Writes preview.jpg and cues.json for the renderer. Free.',
+        ['clip', 'cues'],
+        {'clip': NAME, 'cues': {'type': 'array', 'minItems': 1, 'maxItems': 60, 'items': {
+            'type': 'object', 'additionalProperties': False, 'required': ['card', 'line'], 'properties': {
+                'card': NAME,
+                'line': {'type': 'integer', 'minimum': 0, 'description': 'Spoken line the card arrives on, from 1. 0 is the first frame.'},
+                'word': text(100, 'Word or phrase it lands on. Leave out for the start of the line.'),
+                'until_line': {'type': 'integer', 'minimum': 1, 'description': 'Line it stays through. Leave out to stay until the next card.'},
+                'until_word': text(100, 'Word or phrase in that line it stays through.'),
+                'extra_seconds': {'type': 'number', 'minimum': 0, 'maximum': 10, 'description': 'How long it stays after that.'},
+                'how': {'type': 'string', 'enum': ['cut', 'slide'], 'description': 'Only the first card may slide.'}}}}}),
     'card_composite': (
         'Frame the picked image with the house border, bite, caption and shadow. Writes a transparent 1920x1080 '
         'overlay.png and card.json. Free, and safe to repeat with another pick.',
