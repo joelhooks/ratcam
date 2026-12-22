@@ -29,13 +29,13 @@ impl Setup {
     /// The call is up. Repeat at least every 15 s; the first one starts the clock. A new id
     /// replaces a call whose end was lost. An old id never comes back.
     pub fn up(&mut self, call: &str, now: Instant) -> Result<(), String> {
+        // Refuse before touching anything, so a bad message can't cost the live call its shot.
+        Stage::valid(call)?;
         if call == self.call {
             // A call that lapsed, or that wore a hat, stays spent: nothing to renew.
             let _ = self.stage.beat(call, now);
             return Ok(());
         }
-        // Refuse before ending anything, so a bad message can't cost the live call its shot.
-        Stage::valid(call)?;
         if self.stage.knows(call) {
             return Err("this call is already over".into());
         }
@@ -47,8 +47,10 @@ impl Setup {
     }
 
     /// The call is over. Safe to repeat, and for a call this process never saw.
-    pub fn down(&mut self, call: &str, now: Instant) {
+    pub fn down(&mut self, call: &str, now: Instant) -> Result<(), String> {
+        Stage::valid(call)?;
         let _ = self.stage.end(call, now);
+        Ok(())
     }
 
     /// The framing for the frame scheduled at `tick`; `None` is the plain feed. Switching the
@@ -162,8 +164,8 @@ mod tests {
             let mut c = Call::new();
             let held = c.run(0..150, |f| f >= 90)[149].unwrap().zoom;
             if !off {
-                c.setup.down(A, c.at(150));
-                c.setup.down(A, c.at(150));
+                c.setup.down(A, c.at(150)).unwrap();
+                c.setup.down(A, c.at(150)).unwrap();
             }
             let mut prev = held;
             for f in 150..190 {
@@ -193,7 +195,7 @@ mod tests {
         c.up(B, 100).unwrap();
         assert_eq!(c.setup.program(true, true, c.at(100), true), None, "a new call opens wide");
         assert!(c.up(A, 101).is_err());
-        c.setup.down(A, c.at(102));
+        c.setup.down(A, c.at(102)).unwrap();
         assert_eq!(c.setup.status().phase, "open", "a late end leaves the live call alone");
         assert!(c.run(103..300, |f| f >= 200)[97].is_some());
     }
@@ -203,8 +205,9 @@ mod tests {
         let mut c = Call::new();
         assert!(c.run(0..100, |f| f >= 90)[99].is_some());
         for id in ["", "a", "+1 555 010 0000 000", &"a".repeat(129)] {
+            assert!(Setup::default().up(id, c.start).is_err(), "refused with no call up too");
             assert!(c.up(id, 100).is_err());
-            c.setup.down(id, c.at(100));
+            assert!(c.setup.down(id, c.at(100)).is_err());
         }
         assert_eq!(c.setup.status().phase, "open");
         assert_eq!(c.run(101..200, |_| true)[98].unwrap().zoom, framing(Shot::Medium).zoom);

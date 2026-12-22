@@ -1051,11 +1051,8 @@ fn build() -> Vec<Command> {
         }),
         command("live.call", Live, false, "Call monitor only: a call is up (repeat at least every 15 s) or over. It drives the optional `setup_shot`. Returns the shot's phase and cuts. Not logged in activity.", |s, p: CallParams| {
             let now = std::time::Instant::now();
-            if p.up {
-                s.setup.up(&p.call, now).map_err(|e| CmdError::new("conflict", e))?;
-            } else {
-                s.setup.down(&p.call, now);
-            }
+            let done = if p.up { s.setup.up(&p.call, now) } else { s.setup.down(&p.call, now) };
+            done.map_err(|e| CmdError::new("conflict", e))?;
             Ok(s.setup.status())
         }),
         command("booth.status", Read, false, "The live booth: phase, guard version, refusals and the journal of accepted beats. Needs `ratcam live --booth SOCKET`.", |s, _: NoParams| {
