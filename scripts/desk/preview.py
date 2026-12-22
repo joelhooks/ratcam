@@ -142,6 +142,16 @@ def finished(folder, card):
     return made['overlay_sha256'], np.asarray(Image.open(io.BytesIO(data)))
 
 
+def warnings(folder, source, rows):
+    """What the pictures can't show: a still has no camera moves, and a card may outstay the desk shot."""
+    if source == 'house still':
+        return ['This is a still, so it does not show camera moves. Preview again after desk_render']
+    moves = read(folder / 'shot.json')['moves'] if (folder / 'shot.json').is_file() else []
+    return [f'{card} is up on frame {max(first, a)}, when the camera is on {shot}, so producer_cut will refuse. '
+            'End the card sooner with until_line, or move the camera later'
+            for card, first, last, _ in rows for shot, a, b, _ in moves if shot != 'desk' and first <= b and last >= a]
+
+
 def preview(folder, style, font, frame, cues):
     approved.require(folder)
     frames, lines = timing(folder, approved.load(folder)['lines'])
@@ -160,5 +170,5 @@ def preview(folder, style, font, frame, cues):
     with locked(folder):
         write(folder / 'preview.jpg', jpeg(grid(font, tiles, 2)))
         write(folder / 'cues.json', result)
-    return dict(result, shot=source, preview=str(folder / 'preview.jpg'), cues=str(folder / 'cues.json'),
+    return dict(result, shot=source, preview=str(folder / 'preview.jpg'), cues=str(folder / 'cues.json'), notes=warnings(folder, source, rows),
                 held_seconds=[round((last - first + 1) / FPS, 2) for _, first, last, _ in rows])

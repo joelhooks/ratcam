@@ -69,7 +69,7 @@ It reads these from the clip's folder:
 - `timing.json`, from the voice step: `{"frames": 404, "lines": [{"text": "...", "starts": [...], "ends": [...]}]}`. Times are seconds from the start of the clip, one per character. The text must match the approved script exactly.
 - `shot.mjpg` or `shot.mp4`, at 30 fps, if there is one. Otherwise it uses the style folder's `shot.png`. Previews on a video need `ffmpeg`.
 
-It writes `preview.jpg`, with each card at its first and last frame, and `cues.json` for the renderer. Rows in `show` are `[card, first_frame, last_frame, "cut" | "slide"]`, counted from 0 with both ends included. `overlays` has the hash of each card.
+It writes `preview.jpg`, with each card at its first and last frame, and `cues.json` for the renderer. Rows in `show` are `[card, first_frame, last_frame, "cut" | "slide"]`, counted from 0 with both ends included. `overlays` has the hash of each card. If the reply has `notes`, act on them: they cover what the picture can't show, such as a card still up when the camera moves in.
 
 ## Handing a card to the renderer
 
