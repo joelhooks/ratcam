@@ -1,12 +1,13 @@
 # Desk cards
 
-Three MCP tools that make an over-the-shoulder card for an offline desk clip. They run over stdio, open no port and don't touch the live camera.
+Four MCP tools that make an over-the-shoulder card for an offline desk clip. They run over stdio, open no port and don't touch the live camera.
 
 | Tool | What it does | Cost |
 |---|---|---|
 | `card_plan` | Checks the fields and builds the image prompt from your template | Free |
 | `card_render` | Shows a dry run. With `send: true` it renders up to 4 images | About $0.08 an image, or $0.11 for a callback |
 | `card_composite` | Adds the frame, bite, caption and shadow to the image you pick | Free |
+| `card_data` | Draws a score, vote or count: a title over one big figure | Free |
 
 A callback card reuses the picked image from an earlier card and changes one thing.
 
@@ -38,9 +39,9 @@ After a send, the picture is locked but the caption isn't. To fix a typo, call `
 
 ## Handing a card to the renderer
 
-`card_composite` writes two files next to the art:
+`card_composite` and `card_data` write the same two files in the card's folder:
 
 - `overlay.png`: 1920x1080, clear except for the card and its shadow, already in place. Straight alpha, so lay it with `frame * (1 - a) + colour * a`.
-- `card.json`: caption, whether it changed after the render, pick, box, and the SHA-256 of the art and the overlay.
+- `card.json`: `contract` version, `kind` (`photo` or `data`), every word drawn on the card in `text`, `overlay_sha256`, `alpha`, `frame` and `box`. Photo cards add `pick`, `art_sha256` and `caption_changed_after_render`.
 
-The renderer decides when a card shows and how it moves. The box, bite, colours and shadow are fixed in `cards.py`, so every clip matches. Captions are six words at most on one or two rows, and are refused if the capitals would be under 44 px. `→` is drawn as a pink arrow.
+Check `overlay_sha256` before you lay it. The renderer decides when a card shows and how it moves. The box, bite, colours and shadow are fixed in `cards.py`, so every clip matches. A card has six words at most. Captions and titles take one or two rows and are refused if the capitals would be under 44 px; a figure is refused under 90 px. `→` is drawn as an arrow, and a score like `3-0` gets a proper dash.

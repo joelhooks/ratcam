@@ -32,11 +32,13 @@ MAX_BYTES = 40 << 20
 # House box, in a 1920x1080 picture.
 BOX, AT, FRAME = (640, 480), (1180, 104), (1920, 1080)
 LINE, ROUND, SIDE, BAND, K = 7, 26, 36, .25, 4
-CREAM, TEAL, PINK = (243, 233, 210), (30, 77, 92), (232, 138, 154)
+CREAM, TEAL, PINK, INK = (243, 233, 210), (30, 77, 92), (232, 138, 154), (24, 52, 62)
 # Three tooth marks out of the top right corner: centre and radius in box pixels.
 BITES = [(607, -7, 21), (633, 8, 23), (647, 37, 20)]
 SHADOW = dict(right=6, down=14, blur=16, strength=.42)
 TITLE, MIN_CAPS, TRACK, ROW_GAP = 106, 44, 2, 12
+# A data card is a title over one big figure on a pink panel: left, top, right, bottom in box pixels.
+PANEL, PANEL_ROUND, PANEL_PAD, FIGURE, MIN_FIGURE = (44, 160, 596, 440), 16, 24, 320, 90
 ARROW = '→'
 
 
@@ -112,41 +114,83 @@ class Type:
         mask = self.font.getmask(c)
         return c in (' ', ARROW) or (mask.size, bytes(mask)) != (missing.size, bytes(missing))
 
-    def draw(self, draw, row, cx, cy):
+    def draw(self, draw, row, cx, cy, fill=CREAM, arrow=PINK):
         x = cx - self.width(row) / 2
         for c in row:
             if c == ARROW:
                 s = self.caps
-                draw.rectangle((x, cy - s * .11, x + s * .75, cy + s * .11), PINK)
-                draw.polygon([(x + s * .62, cy - s * .38), (x + s * 1.2, cy), (x + s * .62, cy + s * .38)], PINK)
+                draw.rectangle((x, cy - s * .11, x + s * .75, cy + s * .11), arrow)
+                draw.polygon([(x + s * .62, cy - s * .38), (x + s * 1.2, cy), (x + s * .62, cy + s * .38)], arrow)
             else:
-                draw.text((x, cy - (self.top + self.low) / 2), c, font=self.font, fill=CREAM)
+                draw.text((x, cy - (self.top + self.low) / 2), c, font=self.font, fill=fill)
             x += self.advance(c)
 
 
-def layout(font, caption):
-    """The biggest type that fits: one row if it can stay readable, else the best two rows."""
-    caption = ' '.join(caption.upper().split())
-    parts = caption.split(' ')
-    if len([p for p in parts if p != ARROW]) > 6:
-        raise Refused('a caption is six words at most')
-    probe = Type(font, TITLE)
-    unknown = sorted({c for c in caption if not probe.has(c)})
+def drawn(text):
+    """The words as they appear on a card."""
+    return ' '.join(text.upper().split())
+
+
+def few(*texts):
+    if len([w for t in texts for w in t.split() if w != ARROW]) > 6:
+        raise Refused('a card has six words at most')
+
+
+def fit(font, name, text, width, height, biggest, floor, two_rows=False):
+    """The biggest type that fits: one row if it can stay readable, else the best two rows if allowed."""
+    probe = Type(font, biggest)
+    unknown = sorted({c for c in text if not probe.has(c)})
     if unknown:
-        raise Refused(f'the house font has no {" ".join(unknown)}; reword the caption')
-    room = (BOX[0] - 2 * SIDE) * K
-    height = (BOX[1] * BAND - LINE) * K
+        raise Refused(f'the house font has no {" ".join(unknown)}; reword the {name}')
+    parts = text.split(' ')
+    room, height = width * K, height * K
     pairs = [[' '.join(parts[:i]), ' '.join(parts[i:])] for i in range(1, len(parts))]
     pairs.sort(key=lambda rows: max(map(probe.width, rows)))
-    for rows in [[caption], *pairs[:1]]:
-        for size in range(TITLE, 0, -2):
+    for rows in [[text], *(pairs[:1] if two_rows else [])]:
+        for size in range(biggest, 0, -2):
             t = Type(font, size)
-            if t.caps < MIN_CAPS * K:
+            if t.caps < floor * K:
                 break
             tall = t.caps * len(rows) + ROW_GAP * K * (len(rows) - 1)
             if max(map(t.width, rows)) <= room and tall <= height:
                 return t, rows
-    raise Refused(f'the caption is too long: capitals would be under {MIN_CAPS} px. Shorten it')
+    raise Refused(f'the {name} is too long: capitals would be under {floor} px. Shorten it')
+
+
+def layout(font, text, name='caption'):
+    """One or two rows for the caption band, or the same-sized title space on a data card."""
+    text = drawn(text)
+    few(text)
+    return fit(font, name, text, BOX[0] - 2 * SIDE, BOX[1] * BAND - LINE, TITLE, MIN_CAPS, two_rows=True)
+
+
+def rows_at(draw, t, rows, middle):
+    step = t.caps + ROW_GAP * K
+    for i, row in enumerate(rows):
+        t.draw(draw, row, BOX[0] * K / 2, middle * K + (i - (len(rows) - 1) / 2) * step)
+
+
+def framed(face):
+    """Cut the bite and the round corners, and add the cream line. `face` is K times box size."""
+    out = Image.new('RGB', face.size, CREAM)
+    out.paste(face, (0, 0), shape(LINE))
+    out = out.convert('RGBA')
+    out.putalpha(shape())
+    return out.resize(BOX, Image.LANCZOS)
+
+
+def data_box(font, title, figure):
+    """A flat card: cream title on teal, one big ink figure on a pink panel."""
+    few(title, figure)
+    left, top, right, bottom = PANEL
+    t, rows = layout(font, title, 'title')
+    big, line = fit(font, 'figure', figure, right - left - 2 * PANEL_PAD, bottom - top - 2 * PANEL_PAD, FIGURE, MIN_FIGURE)
+    face = Image.new('RGB', (BOX[0] * K, BOX[1] * K), TEAL)
+    draw = ImageDraw.Draw(face)
+    rows_at(draw, t, rows, (SIDE + top - ROW_GAP) / 2)
+    draw.rounded_rectangle([v * K for v in PANEL], PANEL_ROUND * K, PINK)
+    big.draw(draw, line[0], (left + right) / 2 * K, (top + bottom) / 2 * K, INK, INK)
+    return framed(face)
 
 
 def box(art, font, caption=None):
@@ -160,15 +204,8 @@ def box(art, font, caption=None):
         draw = ImageDraw.Draw(face)
         y = h * (1 - BAND)
         draw.rectangle((0, y * K, w * K, h * K), TEAL)
-        middle = (y + h - LINE) / 2 * K
-        step = t.caps + ROW_GAP * K
-        for i, row in enumerate(rows):
-            t.draw(draw, row, w * K / 2, middle + (i - (len(rows) - 1) / 2) * step)
-    out = Image.new('RGB', face.size, CREAM)
-    out.paste(face, (0, 0), shape(LINE))
-    out = out.convert('RGBA')
-    out.putalpha(shape())
-    return out.resize(BOX, Image.LANCZOS)
+        rows_at(draw, t, rows, (y + h - LINE) / 2)
+    return framed(face)
 
 
 def overlay(card):
@@ -256,7 +293,7 @@ def find(value, key):
     return None
 
 
-# ---------- the three tools ----------
+# ---------- the tools ----------
 
 class Desk:
     """`work` holds one folder per clip. `style` is private: prompt.txt, callback.txt and font.ttf."""
@@ -330,6 +367,8 @@ class Desk:
         plan = dict(clip=clip, card=card, concept=concept, caption=caption, **fields, reference=reference, prompt=prompt)
         d.mkdir(parents=True, exist_ok=True)
         with self.locked(d):
+            if self.is_data(d):
+                raise Refused(f'{clip}/{card} is a data card; use another card id')
             if (d / 'sent.json').exists():
                 # The words are ours to fix for free. The picture is what was paid for.
                 if sha256(prompt.encode()) != read(d / 'sent.json').get('prompt_sha256') or reference != read(d / 'plan.json')['reference']:
@@ -455,12 +494,34 @@ class Desk:
             raise Refused(f'the plan for {clip}/{card} is not the one that was rendered; do not use this card')
         with Image.open(path) as art:
             made = overlay(box(art, self.font, plan['caption']))
+        changed = sha256((plan['caption'] or '').encode()) != sent.get('caption_sha256')
+        with self.locked(d):
+            return self.hand_over(d, made, 'photo', [drawn(plan['caption'])] if plan['caption'] else [],
+                                  pick=pick, art_sha256=digest, caption_changed_after_render=changed)
+
+    def card_data(self, clip, card, title, figure):
+        d = self.folder(clip, card)
+        title, figure = drawn(words('title', title, 60)), drawn(words('figure', figure, 16))
+        if re.fullmatch(r'\d+ ?- ?\d+', figure) and Type(self.font, TITLE).has('–'):
+            figure = re.sub(' ?- ?', '–', figure)       # a score takes an en dash
+        made = overlay(data_box(self.font, title, figure))
+        d.mkdir(parents=True, exist_ok=True)
+        with self.locked(d):
+            if (d / 'plan.json').exists():
+                raise Refused(f'{clip}/{card} is a photo card; use another card id')
+            return self.hand_over(d, made, 'data', [title, figure])
+
+    @staticmethod
+    def is_data(d):
+        return (d / 'card.json').is_file() and read(d / 'card.json').get('kind') == 'data'
+
+    @staticmethod
+    def hand_over(d, made, kind, text, **more):
+        """Write what the renderer reads. README.md holds the contract; raise `contract` if it changes."""
         png = io.BytesIO()
         made.save(png, 'PNG')
         write(d / 'overlay.png', png.getvalue())
-        result = dict(card=card, clip=clip, caption=plan['caption'], pick=pick,
-                      caption_changed_after_render=sha256((plan['caption'] or '').encode()) != sent.get('caption_sha256'), overlay=str(d / 'overlay.png'),
-                      overlay_sha256=sha256(png.getvalue()), art_sha256=digest, alpha='straight',
-                      frame=list(FRAME), box=[*AT, *BOX])
+        result = dict(contract=1, clip=d.parent.name, card=d.name, kind=kind, text=text, overlay='overlay.png',
+                      overlay_sha256=sha256(png.getvalue()), alpha='straight', frame=list(FRAME), box=[*AT, *BOX], **more)
         write(d / 'card.json', result)
-        return result
+        return dict(result, folder=str(d))

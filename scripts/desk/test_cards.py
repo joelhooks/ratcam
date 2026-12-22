@@ -173,7 +173,7 @@ class CardTests(Case, unittest.TestCase):
         self.assertIn('card_composite again', self.desk.card_plan('clip', 'one', **FIRST, caption='peer review')['note'])
         fixed = self.desk.card_composite('clip', 'one', 1)
         self.assertEqual((first['caption_changed_after_render'], fixed['caption_changed_after_render']), (False, True))
-        self.assertEqual((fixed['caption'], fixed['art_sha256']), ('peer review', first['art_sha256']))
+        self.assertEqual((fixed['text'], fixed['art_sha256']), (['PEER REVIEW'], first['art_sha256']))
         self.assertNotEqual(fixed['overlay_sha256'], first['overlay_sha256'])
         for key in ('scene', 'odd_detail', 'accent', 'clear_surface'):
             self.refused('only its caption', self.desk.card_plan, 'clip', 'one', **{**FIRST, key: 'new'})
@@ -253,9 +253,10 @@ class CardTests(Case, unittest.TestCase):
         self.desk.card_plan('clip', 'one', **FIRST, caption='peer review')
         self.desk.card_render('clip', 'one', send=True)
         made = self.desk.card_composite('clip', 'one', 3)
-        self.assertEqual(made['overlay_sha256'], cards.sha256(Path(made['overlay']).read_bytes()))
-        self.assertEqual(json.loads((self.root / 'work/clip/one/card.json').read_text()), made)
-        a = np.asarray(Image.open(made['overlay'])).astype(int)
+        self.assertEqual(made['overlay_sha256'], cards.sha256((Path(made['folder']) / made['overlay']).read_bytes()))
+        self.assertEqual(json.loads((self.root / 'work/clip/one/card.json').read_text()), {k: v for k, v in made.items() if k != 'folder'})
+        self.assertEqual((made['contract'], made['kind'], made['text']), (1, 'photo', ['PEER REVIEW']))
+        a = np.asarray(Image.open(Path(made['folder']) / made['overlay'])).astype(int)
         self.assertEqual(a.shape, (1080, 1920, 4))
         x, y = cards.AT
         self.assertEqual(tuple(a[y + 200, x + 300]), (80, 90, 60, 255), 'the picked art')
@@ -265,6 +266,44 @@ class CardTests(Case, unittest.TestCase):
         self.assertTrue(0 < bitten[3] < 120 and not bitten[:3].any(), 'only shadow in the bite')
         self.assertTrue(0 < corner[3] < 120 and not corner[:3].any(), 'shadow beside the box')
         self.assertFalse(a[:, :1000, 3].any(), 'clear over the rat')
+
+    def test_data_card_draws_a_title_and_a_figure_for_free(self):
+        made = self.desk.card_data('clip', 'vote', 'Blind  vote', '3-0')
+        self.assertEqual((made['kind'], made['text'], self.fake.paid), ('data', ['BLIND VOTE', '3-0'], []))
+        self.assertFalse((self.root / 'work/spend.jsonl').exists())
+        a = np.asarray(Image.open(Path(made['folder']) / made['overlay'])).astype(int)
+        self.assertEqual(made['overlay_sha256'], cards.sha256((Path(made['folder']) / 'overlay.png').read_bytes()))
+        x, y = cards.AT
+        card = a[y:y + 480, x:x + 640]
+        self.assertEqual(tuple(card[440 - 6, 320]), (*cards.PINK, 255), 'the panel')
+        self.assertEqual(tuple(card[460, 320]), (*cards.TEAL, 255), 'teal below it')
+        self.assertTrue(0 < card[6, 632, 3] < 120, 'the same bite')
+
+        def spread(colour, area):
+            hit = np.argwhere(np.abs(area[..., :3] - colour).max(2) < 3)
+            return hit.min(0), hit.max(0)
+        top, bottom = spread(cards.INK, card)
+        self.assertTrue(top[0] >= 184 and top[1] >= 68 and bottom[0] <= 416 and bottom[1] <= 572, 'the figure stays in its panel')
+        top, bottom = spread(cards.CREAM, card[30:158, 36:604])
+        self.assertTrue(top[0] >= 6 and bottom[0] <= 118, 'the title stays in its space')
+        again = self.desk.card_data('clip', 'vote', 'Blind vote', '4-0')
+        self.assertEqual(again['text'][1], '4-0', "Pillow's own font has no en dash")
+        with mock.patch.object(cards.Type, 'has', return_value=True):
+            self.assertEqual(self.desk.card_data('clip', 'n', 'Rats', '4 - 0')['text'][1], '4–0')
+        for figure, want in (('47%', '47%'), ('3 of 4', '3 OF 4'), ('-5', '-5'), ('2 → 9', '2 → 9')):
+            self.assertEqual(self.desk.card_data('clip', 'n', 'Rats', figure)['text'][1], want)
+
+    def test_data_card_refuses_what_it_cannot_draw_or_would_replace(self):
+        for title, figure, words in (('', '3', 'title must be'), ('a', ' ', 'figure must be'), ('a', '3' * 17, 'figure must be'),
+                                     ('a', 'W' * 16, 'figure is too long'), ('a b c d e', '1 of 2', 'six words'),
+                                     ('W' * 40, '3', 'title is too long'), ('鼠', '3', 'reword the title'), ('a', '鼠', 'reword the figure')):
+            self.refused(words, self.desk.card_data, 'clip', 'vote', title, figure)
+        self.assertFalse((self.root / 'work/clip').exists())
+        self.refused('clip must be', self.desk.card_data, '../up', 'vote', 'a', '3')
+        self.desk.card_plan('clip', 'one', **FIRST)
+        self.refused('is a photo card', self.desk.card_data, 'clip', 'one', 'a', '3')
+        self.desk.card_data('clip', 'vote', 'a', '3')
+        self.refused('is a data card', self.desk.card_plan, 'clip', 'vote', **FIRST)
 
     def test_type_keeps_one_size_floor_two_rows_and_a_drawn_arrow(self):
         font = self.style / 'font.ttf'
@@ -288,10 +327,10 @@ class CardTests(Case, unittest.TestCase):
 
 
 class ServerTests(Case, unittest.IsolatedAsyncioTestCase):
-    async def test_mcp_lists_three_strict_tools_and_reports_refusals(self):
+    async def test_mcp_lists_strict_tools_and_reports_refusals(self):
         async with create_connected_server_and_client_session(application(self.desk)) as s:
             tools = {t.name: t for t in (await s.list_tools()).tools}
-            self.assertEqual(sorted(tools), ['card_composite', 'card_plan', 'card_render'])
+            self.assertEqual(sorted(tools), ['card_composite', 'card_data', 'card_plan', 'card_render'])
             self.assertTrue(all(t.inputSchema['additionalProperties'] is False for t in tools.values()))
             bad = await s.call_tool('card_plan', {'clip': 'clip', 'card': 'one', **FIRST, 'path': '/tmp/x'})
             self.assertTrue(bad.isError)
@@ -303,6 +342,8 @@ class ServerTests(Case, unittest.IsolatedAsyncioTestCase):
             await s.call_tool('card_render', {'clip': 'clip', 'card': 'one', 'send': True})
             done = await s.call_tool('card_composite', {'clip': 'clip', 'card': 'one', 'pick': 1})
             self.assertEqual(json.loads(done.content[0].text)['box'], [1180, 104, 640, 480])
+            vote = await s.call_tool('card_data', {'clip': 'clip', 'card': 'vote', 'title': 'Blind vote', 'figure': '3-0'})
+            self.assertEqual(json.loads(vote.content[0].text)['kind'], 'data')
 
 
 if __name__ == '__main__':
