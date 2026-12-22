@@ -234,22 +234,27 @@ class Studio(Desk):
 
     # ---------- picture ----------
 
-    def desk_render(self, clip, moves, eyes_open=None, seed=19, hands=True):
+    def desk_render(self, clip, moves, eyes_open=None, ears=None, seed=19, hands=True):
         d, agreed, words = self.script(clip)
         when = [('line', (int,), 0, 10 ** 6, True), ('extra_seconds', (int, float), -2, 10, False), ('until_line', (int,), 1, 10 ** 6, False)]
         numbers(moves, *when)
         numbers([dict(seed=seed)], ('seed', (int,), 0, 2 ** 31, True))
         if not moves or not all(m.get('shot') in render.SHOTS and m.get('creep_to', 'desk') in render.SHOTS for m in moves):
             raise Refused(f'every move needs a shot, and shots are {", ".join(render.SHOTS)}')
+        if not all(m.get('move') in render.EARS and m.get('ear', 'both') in ('left', 'right', 'both') for m in numbers(ears or [], *when)):
+            raise Refused(f'every ears entry needs a move, one of {", ".join(render.EARS)}; ear is left, right or both')
         with making(d):
             frames, lines = preview.timing(d, words['lines'])
             rows, track = render.camera(moves, frames, lines)
             open_eyes = render.holds(numbers(eyes_open or [], *when), frames, lines)
             settings = read(self.style / 'settings.json') if (self.style / 'settings.json').is_file() else {}
             settings = {**settings, 'setup_shot': False, **({} if hands else {'talking_gestures': False})}
+            if ears and settings.get('new_ears') is not True:
+                raise Refused('only the new ears can move on cue. The style folder\'s settings.json has to say "new_ears": true')
+            ear_rows, ear_track = render.ears(ears, frames, lines) if ears else ([], None)
             if not (d / 'mix.wav').is_file():
                 raise Refused(f'{clip} has no mix.wav; call voice_cut')
-            take = render.take(voice.samples(d / 'mix.wav'), frames, track, open_eyes, seed, settings)
+            take = render.take(voice.samples(d / 'mix.wav'), frames, track, open_eyes, seed, settings, ear_track)
             if self.renderer is None:
                 raise Refused('this server was started without --renderer')
             with tempfile.TemporaryDirectory(dir=d, prefix='.render-') as tmp:
@@ -259,7 +264,8 @@ class Studio(Desk):
                 if not (tmp / 'out/frames.mjpg').is_file() or not (tmp / 'out/trace.jsonl').is_file():
                     raise RuntimeError('the render command left no frames.mjpg and trace.jsonl')
                 blinks, late = render.blinks(tmp / 'out/trace.jsonl', frames, open_eyes)
-                made = dict(contract=1, clip=clip, frames=frames, moves=rows, eyes_open=open_eyes, blinks=blinks, shut_in_hold=late, seed=seed, hands=hands,
+                made = dict(contract=1, clip=clip, frames=frames, moves=rows, eyes_open=open_eyes, blinks=blinks, shut_in_hold=late,
+                            ears=ear_rows, seed=seed, hands=hands,
                             settings=take['settings'], device=device, words_sha256=agreed, mix_sha256=digest(d / 'mix.wav'),
                             timing_sha256=digest(d / 'timing.json'), shot_sha256=digest(tmp / 'out/frames.mjpg'))
                 with locked(d):
@@ -313,6 +319,8 @@ class Studio(Desk):
             looks = {0: 'first', frames - 1: 'last'}
             looks |= {n: f'{shot_} from here' for shot_, n, _, _ in shot['moves'][1:]}
             looks |= {n: 'eyes open, middle' for n in ((a + b) // 2 for a, b in shot['eyes_open'])}
+            ear_moves = shot.get('ears', [])        # a shot from before he had ear moves has none
+            looks |= {n: f'{ear} ear{"s" * (ear == "both")} {move}' for move, ear, _, _, n in ear_moves}
             looks |= {n: f'{name} {word}' for name, a, b, how in show
                       for word, n in (('in', a), *([('sliding', a + 2), ('landed', a + final.SLIDE)] if how == 'slide' else []), ('out', b)) if n <= b}
             fd, tmp = tempfile.mkstemp(dir=d, prefix='.tmp-')
@@ -325,7 +333,7 @@ class Studio(Desk):
                             device=shot['device'], words_sha256=agreed, approval=words['approval']['reference'],
                             cards=[dict(card=name, text=texts[name], first=a, last=b, how=how, overlay_sha256=digests[name]) for name, a, b, how in show],
                             approved_but_not_shown=[c['text'] for c in words['cards'] if c['text'] not in texts.values()],
-                            moves=shot['moves'], blinks=shot['blinks'], shut_in_hold=shot['shut_in_hold'],
+                            moves=shot['moves'], ears=ear_moves, blinks=shot['blinks'], shut_in_hold=shot['shut_in_hold'],
                             listen_for=self.listen_for(words['lines'], said['picks']), shot_sha256=shot['shot_sha256'], mix_sha256=shot['mix_sha256'])
                 with locked(d):         # words_draft and words_approve wait for this lock too
                     approved.still(d, agreed)
