@@ -205,7 +205,7 @@ class Executor:
         """The id of the one fal account with the configured name. Free, and nothing is sent if it's unclear."""
         try:
             spaces = json.loads(self.run(['search', 'fal'], 60))['namespaces']
-            listed = [s['accounts'] for s in spaces if s['app'] == 'fal']
+            listed = [s['accounts'] for s in spaces if s['app'] == 'fal' and 'accounts' in s]
             found = {pair for text in listed for pair in re.findall(r'([\w.-]+): (acc_[\w-]+)', text)}
         except (ValueError, KeyError, TypeError):
             raise Refused('could not read the fal account list, so nothing was sent') from None

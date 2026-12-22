@@ -184,7 +184,9 @@ class CardTests(Case, unittest.TestCase):
 
     def test_the_account_is_chosen_by_name_or_not_at_all(self):
         def listing(*accounts, app='fal'):
-            return json.dumps({'items': [{'input': 'accountId: "acc_99"'}], 'namespaces': [{'app': app, 'accounts': a} for a in accounts]})
+            return json.dumps({'items': [{'input': 'accountId: "acc_99"'}], 'namespaces': [
+                *({'path': 'tools.fal', 'app': app, 'accounts': a} for a in accounts),
+                {'path': 'tools.fal.queue', 'app': 'fal', 'router': 'Fal Queue API'}]})
         service = Executor('false', 'main')
         for text, want in (
                 (listing('main: acc_1 (fal (fleet))'), 'acc_1'),
