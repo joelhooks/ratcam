@@ -34,6 +34,8 @@ impl Setup {
             let _ = self.stage.beat(call, now);
             return Ok(());
         }
+        // Refuse before ending anything, so a bad message can't cost the live call its shot.
+        Stage::valid(call)?;
         if self.stage.knows(call) {
             return Err("this call is already over".into());
         }
@@ -194,6 +196,18 @@ mod tests {
         c.setup.down(A, c.at(102));
         assert_eq!(c.setup.status().phase, "open", "a late end leaves the live call alone");
         assert!(c.run(103..300, |f| f >= 200)[97].is_some());
+    }
+
+    #[test]
+    fn a_malformed_id_leaves_the_shot_alone() {
+        let mut c = Call::new();
+        assert!(c.run(0..100, |f| f >= 90)[99].is_some());
+        for id in ["", "a", "+1 555 010 0000 000", &"a".repeat(129)] {
+            assert!(c.up(id, 100).is_err());
+            c.setup.down(id, c.at(100));
+        }
+        assert_eq!(c.setup.status().phase, "open");
+        assert_eq!(c.run(101..200, |_| true)[98].unwrap().zoom, framing(Shot::Medium).zoom);
     }
 
     #[test]

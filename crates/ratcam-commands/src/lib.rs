@@ -127,9 +127,12 @@ where
         result_schema: || schemars::schema_for!(R),
         run: Box::new(move |s, v| {
             let v = if v.is_null() { Value::Object(Default::default()) } else { v };
-            let p: P = serde_json::from_value(v).map_err(|e| {
-                CmdError::new("invalid_params", format!("{name}: {e}")).hint(format!("ratcam commands describe {name}"))
-            })?;
+            let bad = |e: String| CmdError::new("invalid_params", format!("{name}: {e}")).hint(format!("ratcam commands describe {name}"));
+            // serde would read a list as the fields in order.
+            if !v.is_object() {
+                return Err(bad("params must be an object".into()));
+            }
+            let p: P = serde_json::from_value(v).map_err(|e| bad(e.to_string()))?;
             let r = f(s, p)?;
             serde_json::to_value(r).map_err(|e| CmdError::new("failed", e.to_string()))
         }),

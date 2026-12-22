@@ -78,11 +78,17 @@ impl Recorder {
 }
 
 impl Stage {
-    pub fn open(&mut self, call: &str, now: Instant) -> Result<(), String> {
+    /// Whether `call` could be a call id at all.
+    pub(super) fn valid(call: &str) -> Result<(), String> {
         let ok = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'-';
         if !(16..=128).contains(&call.len()) || !call.bytes().all(ok) {
             return Err("a call id is 16 to 128 letters, digits, _ or -".into());
         }
+        Ok(())
+    }
+
+    pub fn open(&mut self, call: &str, now: Instant) -> Result<(), String> {
+        Self::valid(call)?;
         self.lapse(now);
         if matches!(self.phase, Phase::Open { .. }) {
             return Err("another call is open".into());

@@ -34,6 +34,17 @@ fn unknown_fields_are_rejected_with_a_hint() {
 }
 
 #[test]
+fn params_are_an_object_as_the_schemas_say() {
+    let mut s = s();
+    for (name, params) in [("live.call", json!(["0123456789abcdef", true])), ("rig.get", json!([])), ("rig.get", json!("")), ("rig.get", json!(0))] {
+        assert_eq!(call(&mut s, name, params).unwrap_err().code, "invalid_params", "{name}");
+    }
+    let status = call(&mut s, "live.call", json!({"call": "never-seen-000000", "up": false})).unwrap();
+    assert_eq!(status["phase"], "idle", "the refused call never opened");
+    assert!(call(&mut s, "rig.get", json!(null)).is_ok(), "left out is the same as empty");
+}
+
+#[test]
 fn a_call_signal_is_opaque_repeatable_and_unlogged() {
     let mut s = s();
     let (a, b) = ("0123456789abcdef", "fedcba9876543210");
