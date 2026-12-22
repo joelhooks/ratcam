@@ -252,6 +252,7 @@ class Studio(Desk):
             if ears and settings.get('new_ears') is not True:
                 raise Refused('only the new ears can move on cue. The style folder\'s settings.json has to say "new_ears": true')
             ear_rows, ear_track = render.ears(ears, frames, lines) if ears else ([], None)
+            render.ears_in_shot(ear_rows, rows)
             if not (d / 'mix.wav').is_file():
                 raise Refused(f'{clip} has no mix.wav; call voice_cut')
             take = render.take(voice.samples(d / 'mix.wav'), frames, track, open_eyes, seed, settings, ear_track)
