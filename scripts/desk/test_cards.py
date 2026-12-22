@@ -1,0 +1,309 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["mcp==1.30.0", "numpy>=1.24", "pillow>=10.1"]
+# ///
+"""Run `uv run scripts/desk/test_cards.py`. No network, no money: the image service is a fake."""
+import io
+import json
+import tempfile
+import threading
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+from mcp.shared.memory import create_connected_server_and_client_session
+from PIL import Image, ImageFont
+
+import cards
+from cards import Desk, Executor, Refused
+from server import application
+
+
+def png(colour=(120, 90, 60), size=(800, 600)):
+    out = io.BytesIO()
+    Image.new('RGB', size, colour).save(out, 'PNG')
+    return out.getvalue()
+
+
+class Fake:
+    """Counts paid calls. `fail` and `broken` stand in for a dead call and a dead download."""
+
+    def __init__(self):
+        self.paid, self.fail, self.broken, self.reply = [], None, False, None
+
+    def account(self):
+        return 'acc_00'
+
+    def generate(self, account, endpoint, body):
+        self.paid.append((endpoint, body))
+        if self.fail:
+            raise self.fail
+        if self.reply is not None:
+            return self.reply
+        return json.dumps({'value': {'images': [{'url': f'u{i}'} for i in range(body['num_images'])], 'usage': {'cost': .28}}})
+
+    def fetch(self, url):
+        if self.broken:
+            raise OSError('connection reset')
+        return png((int(url[1:]) * 40, 90, 60))
+
+
+FIRST = dict(concept='blind vote', scene='Three rats at a table.', odd_detail='They wear masks.',
+             accent='the masks', clear_surface='a plain table front')
+
+
+class Case:
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        # Real flushes can stall for a minute on a busy disk, and none of these tests pull the plug.
+        flush = mock.patch.object(cards.os, 'fsync')
+        self.fsync = flush.start()
+        self.addCleanup(flush.stop)
+        self.style = self.root / 'style'
+        self.style.mkdir()
+        (self.style / 'prompt.txt').write_text('Photo. {scene} Odd: {odd_detail} Pink: {accent}. Below: {clear_surface}.')
+        (self.style / 'callback.txt').write_text('Same photo. Change only: {change}')
+        (self.style / 'font.ttf').write_bytes(ImageFont.load_default(20).font_bytes)
+        self.fake = Fake()
+        self.desk = self.make()
+
+    def make(self, **kw):
+        return Desk(self.root / 'work', self.style, self.fake, **kw)
+
+    def refused(self, words, f, *a, **kw):
+        with self.assertRaises(Refused) as e:
+            f(*a, **kw)
+        self.assertIn(words, str(e.exception))
+
+
+class CardTests(Case, unittest.TestCase):
+    def test_plan_fills_the_template_once_and_checks_every_field(self):
+        plan = self.desk.card_plan('clip', 'one', **{**FIRST, 'scene': 'A sign with {accent}.'}, caption='peer review')
+        self.assertIn('A sign with {accent}.', plan['prompt'])
+        self.assertIn('Pink: the masks.', plan['prompt'])
+        for clip in ('../up', 'A', '', 'a/b', '-a', 'a\n', None):
+            self.refused('clip must be', self.desk.card_plan, clip, 'one', **FIRST)
+        self.refused('scene must be', self.desk.card_plan, 'clip', 'one', **{**FIRST, 'scene': None})
+        self.refused('scene must be', self.desk.card_plan, 'clip', 'one', **{**FIRST, 'scene': 'x' * 901})
+        self.refused('six words', self.desk.card_plan, 'clip', 'one', **FIRST, caption='a b c d e f g')
+        self.refused('too long', self.desk.card_plan, 'clip', 'one', **FIRST, caption='W' * 40)
+        self.refused('font has no', self.desk.card_plan, 'clip', 'one', **FIRST, caption='rat 鼠')
+        self.refused('need callback_to', self.desk.card_plan, 'clip', 'one', **FIRST, change='peek')
+
+    def test_dry_run_is_free_and_send_pays_once(self):
+        self.refused('call card_plan first', self.desk.card_render, 'clip', 'one')
+        self.desk.card_plan('clip', 'one', **FIRST)
+        dry = self.desk.card_render('clip', 'one')
+        self.assertEqual((dry['sent'], dry['estimated_usd'], self.fake.paid), (False, .32, []))
+        for count in (0, 5, True, 2.0):
+            self.refused('count must be', self.desk.card_render, 'clip', 'one', count=count, send=True)
+        self.refused('send must be', self.desk.card_render, 'clip', 'one', send='yes')
+        done = self.desk.card_render('clip', 'one', send=True)
+        self.assertEqual((len(done['images']), done['reported_usd'], done['sent']), (4, .28, True))
+        again = self.desk.card_render('clip', 'one', send=True)
+        self.assertEqual((again['sent'], len(self.fake.paid)), (False, 1))
+
+    def test_the_send_is_on_disk_before_any_money_moves(self):
+        self.desk.card_plan('clip', 'one', **FIRST)
+        self.assertEqual(self.fsync.call_count, 0)
+        pay, seen = self.fake.generate, []
+
+        def generate(*a):
+            seen.append((self.fsync.call_count, json.loads((self.root / 'work/clip/one/sent.json').read_text())['count']))
+            return pay(*a)
+        self.fake.generate = generate
+        self.desk.card_render('clip', 'one', send=True)
+        self.assertEqual(seen, [(2, 4)], 'the budget line and the marker')
+
+    def test_an_unknown_outcome_is_never_retried(self):
+        self.desk.card_plan('clip', 'one', **FIRST)
+        self.fake.fail = TimeoutError('timed out for acc_1234')
+        with self.assertRaises(Refused) as e:
+            self.desk.card_render('clip', 'one', send=True)
+        self.assertIn('may still have been charged', str(e.exception))
+        self.assertNotIn('1234', str(e.exception))
+        self.fake.fail = None
+        self.refused('may have been charged', self.make().card_render, 'clip', 'one', send=True)
+        self.assertEqual(len(self.fake.paid), 1)
+
+    def test_a_failed_download_resumes_without_paying(self):
+        self.desk.card_plan('clip', 'one', **FIRST)
+        self.fake.broken = True
+        self.refused('only repeats the download', self.desk.card_render, 'clip', 'one', send=True)
+        self.refused('no finished render', self.desk.card_composite, 'clip', 'one', 1)
+        self.fake.broken = False
+        self.assertEqual(len(self.make().card_render('clip', 'one')['images']), 4)
+        self.assertEqual(len(self.fake.paid), 1)
+
+    def test_an_empty_or_garbled_reply_is_reported(self):
+        for i, reply in enumerate(('{"images": []}', 'not json')):
+            self.desk.card_plan('clip', f'c{i}', **FIRST)
+            self.fake.reply = reply
+            self.refused('returned no image', self.desk.card_render, 'clip', f'c{i}', send=True)
+            self.refused('Check the image service before', self.desk.card_render, 'clip', f'c{i}', send=True)
+        self.assertEqual(len(self.fake.paid), 2)
+
+    def test_a_plan_changed_while_a_render_starts_is_not_sent(self):
+        self.desk.card_plan('clip', 'one', **FIRST)
+
+        def slow_account():
+            self.make().card_plan('clip', 'one', **{**FIRST, 'scene': 'Something else.'})
+            return 'acc_00'
+        self.fake.account = slow_account
+        self.refused('changed while', self.desk.card_render, 'clip', 'one', send=True)
+        self.assertEqual((self.fake.paid, (self.root / 'work/spend.jsonl').exists()), ([], False))
+        self.fake.account = lambda: 'acc_00'
+        self.desk.card_render('clip', 'one', send=True)
+        self.assertIn('Something else.', self.fake.paid[0][1]['prompt'])
+
+    def test_after_a_send_only_the_caption_can_change(self):
+        self.desk.card_plan('clip', 'one', **FIRST, caption='peer reveiw')
+        pay = self.fake.generate
+
+        def generate(*a):       # someone plans again while the paid call is out
+            self.refused('only its caption', self.make().card_plan, 'clip', 'one', **{**FIRST, 'scene': 'Something else.'})
+            return pay(*a)
+        self.fake.generate = generate
+        self.desk.card_render('clip', 'one', send=True)
+        first = self.desk.card_composite('clip', 'one', 1)
+        self.assertIn('card_composite again', self.desk.card_plan('clip', 'one', **FIRST, caption='peer review')['note'])
+        fixed = self.desk.card_composite('clip', 'one', 1)
+        self.assertEqual((first['caption_changed_after_render'], fixed['caption_changed_after_render']), (False, True))
+        self.assertEqual((fixed['caption'], fixed['art_sha256']), ('peer review', first['art_sha256']))
+        self.assertNotEqual(fixed['overlay_sha256'], first['overlay_sha256'])
+        for key in ('scene', 'odd_detail', 'accent', 'clear_surface'):
+            self.refused('only its caption', self.desk.card_plan, 'clip', 'one', **{**FIRST, key: 'new'})
+        self.assertEqual(len(self.fake.paid), 1)
+        path = self.root / 'work/clip/one/plan.json'
+        path.write_text(json.dumps({**json.loads(path.read_text()), 'prompt': 'swapped'}))
+        self.refused('not the one that was rendered', self.desk.card_composite, 'clip', 'one', 1)
+
+    def test_the_account_is_chosen_by_name_or_not_at_all(self):
+        def listing(*accounts, app='fal'):
+            return json.dumps({'items': [{'input': 'accountId: "acc_99"'}], 'namespaces': [
+                *({'path': 'tools.fal', 'app': app, 'accounts': a} for a in accounts),
+                {'path': 'tools.fal.queue', 'app': 'fal', 'router': 'Fal Queue API'}]})
+        service = Executor('false', 'main')
+        for text, want in (
+                (listing('main: acc_1 (fal (fleet))'), 'acc_1'),
+                (listing('other: acc_2 (x), main: acc_1 (y)'), 'acc_1'),
+                (listing('main: acc_1 (x)', 'main: acc_1 (x)'), 'acc_1'),
+                (listing('main: acc_1 (x)', 'main: acc_2 (y)'), 'found 2'),
+                (listing('other: acc_2 (x)'), 'Listed: other'),
+                (listing('not-main: acc_2 (x)'), 'found 0'),
+                (listing('main: acc_1 (x)', app='elsewhere'), 'found 0'),
+                (listing(), 'Listed: none'), ('{}', 'could not read'), ('acc_1', 'could not read')):
+            with mock.patch.object(service, 'run', return_value=text):
+                if want.startswith('acc_'):
+                    self.assertEqual(service.account(), want)
+                else:
+                    self.refused(want, service.account)
+
+    def test_daily_budget_counts_reservations_then_real_cost(self):
+        day = [datetime(2026, 1, 1, tzinfo=timezone.utc)]
+        desk = self.make(daily_usd=.62, now=lambda: day[0])
+        for c in ('a', 'b', 'c'):
+            desk.card_plan('clip', c, **FIRST)
+        desk.card_render('clip', 'a', send=True)            # holds 0.32, settles at 0.28
+        desk.card_render('clip', 'b', send=True)            # 0.60 fits
+        self.refused('daily card budget', desk.card_render, 'clip', 'c', send=True)
+        self.assertEqual(len(self.fake.paid), 2)
+        day[0] = datetime(2026, 1, 2, tzinfo=timezone.utc)
+        desk.card_render('clip', 'c', send=True)            # the refusal didn't burn the card id
+        self.assertEqual(len(self.fake.paid), 3)
+
+    def test_two_callers_at_once_pay_once(self):
+        self.desk.card_plan('clip', 'one', **FIRST)
+        gate = threading.Barrier(8)
+        self.fake.account = lambda: gate.wait() and 'acc_00' or 'acc_00'
+        results = []
+
+        def go():
+            try:
+                results.append(self.make().card_render('clip', 'one', send=True)['sent'])
+            except Refused:
+                results.append('refused')
+        threads = [threading.Thread(target=go) for _ in range(8)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        self.assertEqual((len(self.fake.paid), results.count(True)), (1, 1))
+
+    def test_callback_sends_the_pick_and_nothing_else_new(self):
+        self.refused('call card_plan first', self.desk.card_plan, 'clip', 'two', 'peek', callback_to='one', callback_pick=1, change='x')
+        self.desk.card_plan('clip', 'one', **FIRST)
+        self.desk.card_render('clip', 'one', send=True)
+        self.refused('pick must be', self.desk.card_plan, 'clip', 'two', 'peek', callback_to='one', callback_pick=5, change='x')
+        self.refused('takes only change', self.desk.card_plan, 'clip', 'two', callback_to='one', callback_pick=1, change='x', **FIRST)
+        self.desk.card_plan('clip', 'two', 'peek', callback_to='one', callback_pick=2, change='One rat peeks.')
+        self.desk.card_render('clip', 'two', send=True)
+        endpoint, body = self.fake.paid[-1]
+        self.assertEqual(endpoint, cards.EDIT)
+        self.assertEqual(len(body['image_urls']), 1)
+        self.assertTrue(body['image_urls'][0].startswith('data:image/jpeg;base64,'))
+        self.desk.card_plan('clip', 'three', 'peek', callback_to='one', callback_pick=2, change='Two rats peek.')
+        (self.root / 'work/clip/one/art-2.png').write_bytes(png())
+        self.refused('changed after', self.desk.card_render, 'clip', 'three', send=True)
+        self.assertEqual(len(self.fake.paid), 2)
+
+    def test_composite_places_the_card_the_bite_and_the_shadow(self):
+        self.desk.card_plan('clip', 'one', **FIRST, caption='peer review')
+        self.desk.card_render('clip', 'one', send=True)
+        made = self.desk.card_composite('clip', 'one', 3)
+        self.assertEqual(made['overlay_sha256'], cards.sha256(Path(made['overlay']).read_bytes()))
+        self.assertEqual(json.loads((self.root / 'work/clip/one/card.json').read_text()), made)
+        a = np.asarray(Image.open(made['overlay'])).astype(int)
+        self.assertEqual(a.shape, (1080, 1920, 4))
+        x, y = cards.AT
+        self.assertEqual(tuple(a[y + 200, x + 300]), (80, 90, 60, 255), 'the picked art')
+        self.assertEqual(tuple(a[y + 200, x + 3]), (*cards.CREAM, 255), 'the frame')
+        self.assertEqual(tuple(a[y + 368, x + 20]), (*cards.TEAL, 255), 'the caption band')
+        bitten, corner = a[y + 6, x + 632], a[y + 200, x + 660]
+        self.assertTrue(0 < bitten[3] < 120 and not bitten[:3].any(), 'only shadow in the bite')
+        self.assertTrue(0 < corner[3] < 120 and not corner[:3].any(), 'shadow beside the box')
+        self.assertFalse(a[:, :1000, 3].any(), 'clear over the rat')
+
+    def test_type_keeps_one_size_floor_two_rows_and_a_drawn_arrow(self):
+        font = self.style / 'font.ttf'
+        self.assertEqual(cards.layout(font, 'rat')[1], ['RAT'])
+        t, rows = cards.layout(font, 'one eye → all the wisdom')
+        self.assertEqual(len(rows), 2)
+        self.assertGreaterEqual(t.caps, cards.MIN_CAPS * cards.K)
+        art = Image.new('RGB', (640, 480))
+        self.assertTrue((np.abs(np.asarray(cards.box(art, font, 'a → b'))[..., :3].astype(int) - cards.PINK).max(2) < 3).sum() > 300)
+        self.refused('4:3', cards.box, Image.new('RGB', (640, 640)), font)
+
+    def test_downloads_stay_on_the_image_host(self):
+        for url in ('http://v3.fal.media/a', 'https://fal.media.example.com/a', 'file:///etc/passwd', 'https://example.com/a'):
+            with self.assertRaises(RuntimeError):
+                Executor('false', 'main').fetch(url)
+
+    def test_style_folder_must_be_complete(self):
+        (self.style / 'callback.txt').unlink()
+        with self.assertRaises(ValueError):
+            self.make()
+
+
+class ServerTests(Case, unittest.IsolatedAsyncioTestCase):
+    async def test_mcp_lists_three_strict_tools_and_reports_refusals(self):
+        async with create_connected_server_and_client_session(application(self.desk)) as s:
+            tools = {t.name: t for t in (await s.list_tools()).tools}
+            self.assertEqual(sorted(tools), ['card_composite', 'card_plan', 'card_render'])
+            self.assertTrue(all(t.inputSchema['additionalProperties'] is False for t in tools.values()))
+            bad = await s.call_tool('card_plan', {'clip': 'clip', 'card': 'one', **FIRST, 'path': '/tmp/x'})
+            self.assertTrue(bad.isError)
+            self.assertFalse((await s.call_tool('card_plan', {'clip': 'clip', 'card': 'one', **FIRST})).isError)
+            dry = await s.call_tool('card_render', {'clip': 'clip', 'card': 'one'})
+            self.assertFalse(json.loads(dry.content[0].text)['sent'])
+            early = await s.call_tool('card_composite', {'clip': 'clip', 'card': 'one', 'pick': 1})
+            self.assertTrue(early.isError and 'card_render first' in early.content[0].text)
+            await s.call_tool('card_render', {'clip': 'clip', 'card': 'one', 'send': True})
+            done = await s.call_tool('card_composite', {'clip': 'clip', 'card': 'one', 'pick': 1})
+            self.assertEqual(json.loads(done.content[0].text)['box'], [1180, 104, 640, 480])
+
+
+if __name__ == '__main__':
+    unittest.main()
