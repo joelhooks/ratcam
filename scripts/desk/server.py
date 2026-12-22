@@ -2,9 +2,10 @@
 # requires-python = ">=3.11"
 # dependencies = ["mcp==1.30.0", "numpy>=1.24", "pillow>=10.1"]
 # ///
-"""MCP server for the desk card tools, over stdio. It opens no port.
+"""MCP server for the desk clip tools, over stdio. It opens no port.
 
 uv run scripts/desk/server.py --work DIR --style DIR --executor COMMAND --account NAME [--alarm-usd 5]
+                              [--voice COMMAND] [--renderer COMMAND]
 """
 import argparse
 import asyncio
@@ -14,7 +15,10 @@ from mcp import types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
-from cards import MAX_IMAGES, SLUG, Desk, Executor, Refused
+from cards import MAX_IMAGES, SLUG, Executor, Refused
+from render import SHOTS, Renderer
+from studio import MAX_TAKES, Studio
+from voice import Voice
 
 NAME = {'type': 'string', 'pattern': f'^{SLUG.pattern}$'}
 
@@ -23,6 +27,13 @@ def text(limit, about):
     return {'type': 'string', 'minLength': 1, 'maxLength': limit, 'description': about}
 
 
+LINE = {'type': 'integer', 'minimum': 1}
+SHOT = {'type': 'string', 'enum': list(SHOTS)}
+MOMENT = {
+    'line': {'type': 'integer', 'minimum': 0, 'description': 'Spoken line it starts on, from 1. 0 is the first frame.'},
+    'word': text(100, 'Word or phrase it starts on. Leave out for the start of the line.'),
+    'after': {'type': 'boolean', 'description': 'True to start as that word or line ends.'},
+    'extra_seconds': {'type': 'number', 'minimum': -2, 'maximum': 10, 'description': 'Later than that, or earlier if negative.'}}
 SOURCE = 'Where it comes from. For a joke with no claim in it, say so.'
 TOOLS = {
     'words_draft': (
@@ -93,6 +104,47 @@ TOOLS = {
         ['clip', 'card', 'title', 'figure'],
         {'clip': NAME, 'card': NAME, 'title': text(60, 'What the figure is.'),
          'figure': text(16, 'The score, vote or count, such as 3-0, 47% or 12 OF 14.')}),
+    'voice_take': (
+        'Record takes of approved lines in the house voice. A dry run unless send is true. Sending needs approved words and costs money, '
+        'and every send makes new takes. A take is one file per line in voice/, never edited. Listen before you pick.',
+        ['clip'],
+        {'clip': NAME, 'takes': {'type': 'integer', 'minimum': 1, 'maximum': MAX_TAKES, 'default': 4, 'description': 'Takes of each line.'},
+         'lines': {'type': 'array', 'minItems': 1, 'maxItems': 200, 'items': LINE, 'description': 'Which lines, from 1. Leave out for all.'},
+         'respell': {'type': 'array', 'maxItems': 60, 'description': 'How to say a word the voice gets wrong. The approved text and its timings keep the real word.', 'items': {
+             'type': 'object', 'additionalProperties': False, 'required': ['line', 'word', 'as'],
+             'properties': {'line': LINE, 'word': text(100, 'The word or phrase as approved, same capitals. It must be in the line once.'),
+                            'as': text(200, 'What the voice is given instead.')}}},
+         'send': {'type': 'boolean', 'default': False}}),
+    'voice_cut': (
+        'Put one take of every line on the clip\'s clock, with the silence you choose before each. Trims, levels and adds silence; '
+        'never cuts inside a take. Writes mix.wav and timing.json. A cut that changes anything sets the old cues, shot and film aside as old-*. Free.',
+        ['clip', 'picks'],
+        {'clip': NAME, 'picks': {'type': 'array', 'minItems': 1, 'maxItems': 200, 'description': 'One for each approved line, in order.', 'items': {
+            'type': 'object', 'additionalProperties': False, 'required': ['take', 'gap_seconds'],
+            'properties': {'take': {'type': 'integer', 'minimum': 1},
+                           'gap_seconds': {'type': 'number', 'minimum': 0, 'maximum': 10, 'description': 'Silence before this line.'}}}},
+         'tail_seconds': {'type': 'number', 'minimum': .1, 'maximum': 10, 'default': .47, 'description': 'Silence after the last line.'}}),
+    'desk_render': (
+        'Draw the rat saying the cut, with camera moves and open eyes named by word. Only the desk shot leaves room for a card. '
+        'Reports the frames he blinks on. Writes shot.mjpg and shot.json, so call card_preview again to see the cards on it. '
+        'Slow: about two seconds for each second of clip. Free.',
+        ['clip', 'moves'],
+        {'clip': NAME,
+         'moves': {'type': 'array', 'minItems': 1, 'maxItems': 60, 'description': 'In order. The first is at line 0.', 'items': {
+             'type': 'object', 'additionalProperties': False, 'required': ['shot', 'line'],
+             'properties': {'shot': SHOT, **MOMENT, 'creep_to': {**SHOT, 'description': 'Drift slowly to this framing until the next move.'}}}},
+         'eyes_open': {'type': 'array', 'maxItems': 20, 'description': 'Stretches where he must not blink.', 'items': {
+             'type': 'object', 'additionalProperties': False, 'required': ['line'],
+             'properties': {**MOMENT, 'until_line': {**LINE, 'description': 'Line it lasts through. Leave out for the end of the clip.'},
+                            'until_word': text(100, 'Word or phrase in that line it lasts through.')}}},
+         'seed': {'type': 'integer', 'minimum': 0, 'default': 19, 'description': 'Another number moves his blinks and glances.'},
+         'hands': {'type': 'boolean', 'default': True, 'description': 'False keeps his paws still, for tight shots.'}}),
+    'producer_cut': (
+        'Make the finished film: cards on the shot at their cues, with the sound. Refuses if any part was made from other words, another cut or '
+        'another card, or if a card is up when the camera is off the desk shot. Writes clip.mp4, clip.json and check.jpg, a sheet of the moments '
+        'to look at. Watch the film with sound before anyone else sees it. Free.',
+        ['clip'],
+        {'clip': NAME, 'no_cards': {'type': 'boolean', 'default': False, 'description': 'True only for a clip that has no cards at all.'}}),
 }
 
 
@@ -103,11 +155,11 @@ def application(desk):
     async def tools():
         return [types.Tool(name=name, description=about, inputSchema={
             'type': 'object', 'additionalProperties': False, 'required': required, 'properties': fields,
-        }) for name, (about, required, fields) in TOOLS.items()]
+        }) for name, (about, required, fields) in TOOLS.items() if hasattr(desk, name)]
 
     @server.call_tool()
     async def call(name, arguments):
-        if name not in TOOLS:
+        if name not in TOOLS or not hasattr(desk, name):
             raise ValueError('unknown tool')
         try:
             # A thread keeps the server answering, and finishes saving a paid reply if the caller leaves.
@@ -126,8 +178,11 @@ async def main():
     cli.add_argument('--executor', required=True, help='Executor client command that can reach fal')
     cli.add_argument('--account', required=True, help='name of the fal account in Executor')
     cli.add_argument('--alarm-usd', type=float, default=5., help='note any send that takes a UTC day past this; never blocks')
+    cli.add_argument('--voice', help='command that speaks one line; see README.md')
+    cli.add_argument('--renderer', help='command that runs the replay; see README.md')
     a = cli.parse_args()
-    server = application(Desk(a.work, a.style, Executor(a.executor, a.account), a.alarm_usd))
+    server = application(Studio(a.work, a.style, Executor(a.executor, a.account), a.alarm_usd,
+                                voice=a.voice and Voice(a.voice), renderer=a.renderer and Renderer(a.renderer)))
     async with stdio_server() as (r, w):
         await server.run(r, w, server.create_initialization_options())
 
