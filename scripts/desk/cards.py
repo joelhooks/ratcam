@@ -6,7 +6,6 @@ or a second caller can't pay twice.
 """
 import base64
 import fcntl
-import hashlib
 import io
 import json
 import os
@@ -16,12 +15,14 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
-from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+import approved
+from common import Refused, locked, one_line, read, sha256, write
 
 SLUG = re.compile(r'[a-z0-9][a-z0-9-]{0,40}')
 MAX_IMAGES = 4
@@ -40,45 +41,6 @@ TITLE, MIN_CAPS, TRACK, ROW_GAP = 106, 44, 2, 12
 # A data card is a title over one big figure on a pink panel: left, top, right, bottom in box pixels.
 PANEL, PANEL_ROUND, PANEL_PAD, FIGURE, MIN_FIGURE = (44, 160, 596, 440), 16, 24, 320, 90
 ARROW = '→'
-
-
-class Refused(Exception):
-    """A request the caller can fix. The message says what to do next."""
-
-
-def sha256(data):
-    return hashlib.sha256(data).hexdigest()
-
-
-def write(path, data, durable=False):
-    """Replace `path` whole, so a reader never sees half a file. `durable` also waits for the disk,
-    which can take a while on a busy machine: only for records of money spent."""
-    if not isinstance(data, bytes):
-        data = json.dumps(data, indent=1, ensure_ascii=False).encode()
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix='.tmp-')
-    try:
-        with os.fdopen(fd, 'wb') as f:
-            f.write(data)
-            f.flush()
-            if durable:
-                os.fsync(f.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
-
-
-def read(path):
-    return json.loads(path.read_text())
-
-
-def words(name, value, limit, optional=False):
-    if value is None and optional:
-        return None
-    value = value.strip() if isinstance(value, str) else ''
-    if not value or len(value) > limit or any(ord(c) < 32 for c in value):
-        raise Refused(f'{name} must be one line of 1 to {limit} characters')
-    return value
 
 
 # ---------- drawing ----------
@@ -179,12 +141,17 @@ def framed(face):
     return out.resize(BOX, Image.LANCZOS)
 
 
-def data_box(font, title, figure):
-    """A flat card: cream title on teal, one big ink figure on a pink panel."""
+def data_layout(font, title, figure):
     few(title, figure)
     left, top, right, bottom = PANEL
-    t, rows = layout(font, title, 'title')
-    big, line = fit(font, 'figure', figure, right - left - 2 * PANEL_PAD, bottom - top - 2 * PANEL_PAD, FIGURE, MIN_FIGURE)
+    return (*layout(font, title, 'title'),
+            *fit(font, 'figure', figure, right - left - 2 * PANEL_PAD, bottom - top - 2 * PANEL_PAD, FIGURE, MIN_FIGURE))
+
+
+def data_box(font, title, figure):
+    """A flat card: cream title on teal, one big ink figure on a pink panel."""
+    left, top, right, bottom = PANEL
+    t, rows, big, line = data_layout(font, title, figure)
     face = Image.new('RGB', (BOX[0] * K, BOX[1] * K), TEAL)
     draw = ImageDraw.Draw(face)
     rows_at(draw, t, rows, (SIDE + top - ROW_GAP) / 2)
@@ -298,33 +265,52 @@ def find(value, key):
 class Desk:
     """`work` holds one folder per clip. `style` is private: prompt.txt, callback.txt and font.ttf."""
 
-    def __init__(self, work, style, service, daily_usd=5., now=lambda: datetime.now(timezone.utc)):
+    def __init__(self, work, style, service, alarm_usd=5., now=lambda: datetime.now(timezone.utc)):
         self.work, self.style, self.service = Path(work), Path(style), service
-        self.daily_usd, self.now = daily_usd, now
+        self.alarm_usd, self.now = alarm_usd, now
         missing = [n for n in ('prompt.txt', 'callback.txt', 'font.ttf') if not (self.style / n).is_file()]
         if missing:
             raise ValueError(f'the style folder needs {", ".join(missing)}')
         self.font = self.style / 'font.ttf'
         self.work.mkdir(parents=True, exist_ok=True)
 
-    def folder(self, clip, card):
-        for name, value in (('clip', clip), ('card', card)):
+    def folder(self, clip, *card):
+        for name, value in zip(('clip', 'card'), (clip, *card)):
             if not isinstance(value, str) or not SLUG.fullmatch(value):
                 raise Refused(f'{name} must be lowercase letters, digits and dashes, 41 at most')
-        return self.work / clip / card
+        return self.work.joinpath(clip, *card)
+
+    def card_text(self, text):
+        """A card's words as they will be drawn: [caption], or [title, figure]. Refuses what won't fit."""
+        if not isinstance(text, list) or len(text) not in (1, 2):
+            raise Refused('card text must be [caption] or [title, figure]')
+        if len(text) == 1:
+            caption = drawn(one_line('caption', text[0], 60))
+            layout(self.font, caption)
+            return [caption]
+        title, figure = drawn(one_line('title', text[0], 60)), drawn(one_line('figure', text[1], 16))
+        if re.fullmatch(r'\d+ ?- ?\d+', figure) and Type(self.font, TITLE).has('–'):
+            figure = re.sub(' ?- ?', '–', figure)       # a score takes an en dash
+        data_layout(self.font, title, figure)
+        return [title, figure]
+
+    def words_draft(self, clip, lines, cards=None):
+        d = self.folder(clip)
+        d.mkdir(parents=True, exist_ok=True)
+        with locked(d):
+            return approved.draft(d, lines, cards, self.card_text)
+
+    def words_approve(self, clip, sha256, reference):
+        d = self.folder(clip)
+        approved.load(d)
+        with locked(d):
+            return approved.approve(d, sha256, reference, self.now())
 
     def planned(self, clip, card):
         d = self.folder(clip, card)
         if not (d / 'plan.json').is_file():
             raise Refused(f'no plan for {clip}/{card}; call card_plan first')
         return d, read(d / 'plan.json')
-
-    @contextmanager
-    def locked(self, d):
-        """One change at a time to a card's plan or sent marker, across processes. Never held during a paid call."""
-        with open(d / '.lock', 'a') as f:
-            fcntl.flock(f, fcntl.LOCK_EX)
-            yield
 
     def art(self, clip, card, pick):
         """A rendered image, checked against the hash saved when it was downloaded."""
@@ -342,21 +328,21 @@ class Desk:
     def card_plan(self, clip, card, concept, scene=None, odd_detail=None, accent=None, clear_surface=None,
                   caption=None, callback_to=None, callback_pick=None, change=None):
         d = self.folder(clip, card)
-        concept = words('concept', concept, 300)
-        caption = words('caption', caption, 60, optional=True)
-        if caption:
-            layout(self.font, caption)
+        concept = one_line('concept', concept, 300)
+        if caption is not None:
+            [caption] = self.card_text([caption])
+            approved.require(d.parent, [caption])
         if callback_to is None:
             if callback_pick is not None or change is not None:
                 raise Refused('callback_pick and change need callback_to')
-            fields = dict(scene=words('scene', scene, 900), odd_detail=words('odd_detail', odd_detail, 400),
-                          accent=words('accent', accent, 120), clear_surface=words('clear_surface', clear_surface, 200))
+            fields = dict(scene=one_line('scene', scene, 900), odd_detail=one_line('odd_detail', odd_detail, 400),
+                          accent=one_line('accent', accent, 120), clear_surface=one_line('clear_surface', clear_surface, 200))
             template, reference = 'prompt.txt', None
         else:
             if any(v is not None for v in (scene, odd_detail, accent, clear_surface)):
                 raise Refused('a callback takes only change: everything else comes from the first card')
             _, digest = self.art(clip, callback_to, callback_pick)
-            fields = dict(change=words('change', change, 900))
+            fields = dict(change=one_line('change', change, 900))
             template, reference = 'callback.txt', dict(card=callback_to, pick=callback_pick, sha256=digest)
         text = (self.style / template).read_text().strip()
         slots = set(re.findall(r'\{(\w+)\}', text))
@@ -366,7 +352,7 @@ class Desk:
         prompt = re.sub(r'\{(\w+)\}', lambda m: fields[m[1]], text)
         plan = dict(clip=clip, card=card, concept=concept, caption=caption, **fields, reference=reference, prompt=prompt)
         d.mkdir(parents=True, exist_ok=True)
-        with self.locked(d):
+        with locked(d):
             if self.is_data(d):
                 raise Refused(f'{clip}/{card} is a data card; use another card id')
             if (d / 'sent.json').exists():
@@ -380,18 +366,17 @@ class Desk:
         return plan
 
     def reserve(self, key, usd):
-        """Hold `usd` of today's budget, or refuse. Safe across processes."""
+        """Log the estimate before sending. Returns the day, and a note if today's total passes the alarm line.
+        It never stops a render. A half-made clip costs more than the overrun."""
         day = self.now().strftime('%Y-%m-%d')
         with open(self.work / 'spend.jsonl', 'a+') as f:
             fcntl.flock(f, fcntl.LOCK_EX)
             f.seek(0)
             rows = [json.loads(line) for line in f if line.strip()]
-            spent = sum({r['key']: r['usd'] for r in rows if r['day'] == day}.values())
-            if spent + usd > self.daily_usd + 1e-9:
-                raise Refused(f'this would pass the ${self.daily_usd:.2f} daily card budget (${spent:.2f} used, UTC day). '
-                              'Nothing was sent. Wait for tomorrow or ask the owner to raise it')
-            self.log(f, day, key, usd)
-        return day
+            total = usd + sum({r['key']: r['usd'] for r in rows if r['day'] == day}.values())
+            over = total > self.alarm_usd + 1e-9
+            self.log(f, day, key, usd, alarm_usd=self.alarm_usd, over=over)
+        return day, f'about ${total:.2f} spent on cards today (UTC), past the ${self.alarm_usd:.2f} alarm line. Tell the owner' if over else None
 
     def settle(self, day, key, usd):
         with open(self.work / 'spend.jsonl', 'a') as f:
@@ -399,8 +384,8 @@ class Desk:
             self.log(f, day, key, usd)
 
     @staticmethod
-    def log(f, day, key, usd):
-        f.write(json.dumps(dict(day=day, key=key, usd=round(usd, 4))) + '\n')
+    def log(f, day, key, usd, **more):
+        f.write(json.dumps(dict(day=day, key=key, usd=round(usd, 4), **more)) + '\n')
         f.flush()
         os.fsync(f.fileno())
 
@@ -424,6 +409,7 @@ class Desk:
         if not send:
             return dict(sent=False, endpoint=endpoint, request=request, reference=ref, estimated_usd=round(usd, 2),
                         note='dry run; call again with send true to pay for it')
+        approved.require(d.parent, [plan['caption']] if plan['caption'] else ())
         if ref:
             path, digest = self.art(clip, ref['card'], ref['pick'])
             if digest != ref['sha256']:
@@ -433,16 +419,16 @@ class Desk:
             request['image_urls'] = ['data:image/jpeg;base64,' + base64.b64encode(jpeg.getvalue()).decode()]
         account = self.service.account()
         key = f'{clip}/{card}'
-        with self.locked(d):
+        with locked(d):
             if (d / 'sent.json').exists():
                 raise Refused(f'{clip}/{card} is already being rendered')
             if read(d / 'plan.json') != plan:
                 raise Refused(f'the plan for {clip}/{card} changed while this render was starting. '
                               'Nothing was sent. Check the dry run again')
-            day = self.reserve(key, usd)
+            day, note = self.reserve(key, usd)
             # From here a second caller is turned away and the prompt can't change, whatever happens to this one.
             write(d / 'sent.json', dict(at=self.now().isoformat(), day=day, key=key, endpoint=endpoint, count=count,
-                                        estimated_usd=usd, prompt_sha256=sha256(plan['prompt'].encode()),
+                                        estimated_usd=usd, spend_note=note, prompt_sha256=sha256(plan['prompt'].encode()),
                                         caption_sha256=sha256((plan['caption'] or '').encode())), durable=True)
         start = time.monotonic()
         try:
@@ -482,7 +468,7 @@ class Desk:
             write(d / name, data)
             files.append(dict(pick=i, file=name, sha256=sha256(data), width=size[0], height=size[1]))
         result = dict(folder=str(d), endpoint=sent['endpoint'], render_seconds=saved['seconds'],
-                      estimated_usd=round(sent['estimated_usd'], 4), reported_usd=cost, images=files)
+                      estimated_usd=round(sent['estimated_usd'], 4), reported_usd=cost, spend_note=sent.get('spend_note'), images=files)
         write(d / 'render.json', result)
         return dict(result, sent=True)
 
@@ -492,36 +478,36 @@ class Desk:
         sent = read(d / 'sent.json')
         if sha256(plan['prompt'].encode()) != sent.get('prompt_sha256'):
             raise Refused(f'the plan for {clip}/{card} is not the one that was rendered; do not use this card')
+        text = [plan['caption']] if plan['caption'] else []
+        agreed = approved.require(d.parent, text)
         with Image.open(path) as art:
             made = overlay(box(art, self.font, plan['caption']))
         changed = sha256((plan['caption'] or '').encode()) != sent.get('caption_sha256')
-        with self.locked(d):
-            return self.hand_over(d, made, 'photo', [drawn(plan['caption'])] if plan['caption'] else [],
-                                  pick=pick, art_sha256=digest, caption_changed_after_render=changed)
+        with locked(d):
+            return self.hand_over(d, made, 'photo', text, agreed, pick=pick, art_sha256=digest, caption_changed_after_render=changed)
 
     def card_data(self, clip, card, title, figure):
         d = self.folder(clip, card)
-        title, figure = drawn(words('title', title, 60)), drawn(words('figure', figure, 16))
-        if re.fullmatch(r'\d+ ?- ?\d+', figure) and Type(self.font, TITLE).has('–'):
-            figure = re.sub(' ?- ?', '–', figure)       # a score takes an en dash
-        made = overlay(data_box(self.font, title, figure))
+        text = self.card_text([title, figure])
+        agreed = approved.require(d.parent, text)
+        made = overlay(data_box(self.font, *text))
         d.mkdir(parents=True, exist_ok=True)
-        with self.locked(d):
+        with locked(d):
             if (d / 'plan.json').exists():
                 raise Refused(f'{clip}/{card} is a photo card; use another card id')
-            return self.hand_over(d, made, 'data', [title, figure])
+            return self.hand_over(d, made, 'data', text, agreed)
 
     @staticmethod
     def is_data(d):
         return (d / 'card.json').is_file() and read(d / 'card.json').get('kind') == 'data'
 
     @staticmethod
-    def hand_over(d, made, kind, text, **more):
+    def hand_over(d, made, kind, text, agreed, **more):
         """Write what the renderer reads. README.md holds the contract; raise `contract` if it changes."""
         png = io.BytesIO()
         made.save(png, 'PNG')
         write(d / 'overlay.png', png.getvalue())
-        result = dict(contract=1, clip=d.parent.name, card=d.name, kind=kind, text=text, overlay='overlay.png',
+        result = dict(contract=1, clip=d.parent.name, card=d.name, kind=kind, text=text, words_sha256=agreed, overlay='overlay.png',
                       overlay_sha256=sha256(png.getvalue()), alpha='straight', frame=list(FRAME), box=[*AT, *BOX], **more)
         write(d / 'card.json', result)
         return dict(result, folder=str(d))

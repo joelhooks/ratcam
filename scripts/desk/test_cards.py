@@ -70,6 +70,12 @@ class Case:
         (self.style / 'font.ttf').write_bytes(ImageFont.load_default(20).font_bytes)
         self.fake = Fake()
         self.desk = self.make()
+        self.approve(['peer review'], ['peer reveiw'], ['Blind vote', '3-0'], ['Blind vote', '4-0'], ['a', '3'],
+                     *(['Rats', f] for f in ('47%', '3 of 4', '-5', '2 → 9')))
+
+    def approve(self, *texts, clip='clip'):
+        saved = self.desk.words_draft(clip, [{'text': 'Hello.'}], [{'text': t, 'source': 'a joke'} for t in texts])
+        self.desk.words_approve(clip, saved['sha256'], 'yes, in the test')
 
     def make(self, **kw):
         return Desk(self.root / 'work', self.style, self.fake, **kw)
@@ -203,18 +209,20 @@ class CardTests(Case, unittest.TestCase):
                 else:
                     self.refused(want, service.account)
 
-    def test_daily_budget_counts_reservations_then_real_cost(self):
+    def test_the_daily_alarm_notes_a_send_and_never_stops_it(self):
         day = [datetime(2026, 1, 1, tzinfo=timezone.utc)]
-        desk = self.make(daily_usd=.62, now=lambda: day[0])
-        for c in ('a', 'b', 'c'):
+        desk = self.make(alarm_usd=.62, now=lambda: day[0])
+        for c in ('a', 'b', 'c', 'd'):
             desk.card_plan('clip', c, **FIRST)
-        desk.card_render('clip', 'a', send=True)            # holds 0.32, settles at 0.28
-        desk.card_render('clip', 'b', send=True)            # 0.60 fits
-        self.refused('daily card budget', desk.card_render, 'clip', 'c', send=True)
-        self.assertEqual(len(self.fake.paid), 2)
+        self.assertIsNone(desk.card_render('clip', 'a', send=True)['spend_note'])       # holds 0.32, settles at 0.28
+        self.assertIsNone(desk.card_render('clip', 'b', send=True)['spend_note'])       # 0.60 is under
+        self.assertIn('$0.88', desk.card_render('clip', 'c', send=True)['spend_note'])  # sent, and noted
+        self.assertIn('$0.88', desk.card_render('clip', 'c')['spend_note'])
         day[0] = datetime(2026, 1, 2, tzinfo=timezone.utc)
-        desk.card_render('clip', 'c', send=True)            # the refusal didn't burn the card id
-        self.assertEqual(len(self.fake.paid), 3)
+        self.assertIsNone(desk.card_render('clip', 'd', send=True)['spend_note'])
+        self.assertEqual(len(self.fake.paid), 4)
+        rows = [json.loads(r) for r in (self.root / 'work/spend.jsonl').read_text().splitlines()]
+        self.assertEqual([r['over'] for r in rows if 'over' in r], [False, False, True, False])
 
     def test_two_callers_at_once_pay_once(self):
         self.desk.card_plan('clip', 'one', **FIRST)
@@ -289,6 +297,7 @@ class CardTests(Case, unittest.TestCase):
         again = self.desk.card_data('clip', 'vote', 'Blind vote', '4-0')
         self.assertEqual(again['text'][1], '4-0', "Pillow's own font has no en dash")
         with mock.patch.object(cards.Type, 'has', return_value=True):
+            self.approve(['Rats', '4-0'], ['Rats', '47%'], ['Rats', '3 of 4'], ['Rats', '-5'], ['Rats', '2 → 9'])
             self.assertEqual(self.desk.card_data('clip', 'n', 'Rats', '4 - 0')['text'][1], '4–0')
         for figure, want in (('47%', '47%'), ('3 of 4', '3 OF 4'), ('-5', '-5'), ('2 → 9', '2 → 9')):
             self.assertEqual(self.desk.card_data('clip', 'n', 'Rats', figure)['text'][1], want)
@@ -298,12 +307,62 @@ class CardTests(Case, unittest.TestCase):
                                      ('a', 'W' * 16, 'figure is too long'), ('a b c d e', '1 of 2', 'six words'),
                                      ('W' * 40, '3', 'title is too long'), ('鼠', '3', 'reword the title'), ('a', '鼠', 'reword the figure')):
             self.refused(words, self.desk.card_data, 'clip', 'vote', title, figure)
-        self.assertFalse((self.root / 'work/clip').exists())
+        self.assertFalse((self.root / 'work/clip/vote').exists())
         self.refused('clip must be', self.desk.card_data, '../up', 'vote', 'a', '3')
         self.desk.card_plan('clip', 'one', **FIRST)
         self.refused('is a photo card', self.desk.card_data, 'clip', 'one', 'a', '3')
         self.desk.card_data('clip', 'vote', 'a', '3')
         self.refused('is a data card', self.desk.card_plan, 'clip', 'vote', **FIRST)
+
+    def test_words_need_an_approval_of_the_exact_text(self):
+        d, lines = self.desk, [{'text': 'We won 3-0.', 'source': 'the vote log'}, {'text': 'Only forward.'}]
+        shown = [{'text': ['Blind vote', '3-0'], 'source': 'the vote log'}, {'text': ['the  ratchet'], 'source': 'a joke'}]
+        self.refused('no words file', d.card_data, 'new', 'vote', 'Blind vote', '3-0')
+        self.refused('no words file', d.words_approve, 'new', '0' * 64, 'yes')
+        saved = d.words_draft('new', lines, shown)
+        self.assertFalse(saved['approved'])
+        for words in ('We won 3-0. (source: the vote log)', '2. Only forward.', 'BLIND VOTE / 3-0', 'THE RATCHET (source: a joke)'):
+            self.assertIn(words, saved['for_owner'])
+        self.refused('not approved', d.card_data, 'new', 'vote', 'Blind vote', '3-0')
+        self.refused('not the words', d.words_approve, 'new', '0' * 64, 'yes')
+        self.refused('reference must be', d.words_approve, 'new', saved['sha256'], ' ')
+        d.words_approve('new', saved['sha256'], 'yes')
+        self.assertEqual(d.card_data('new', 'vote', 'blind vote', '3-0')['words_sha256'], saved['sha256'])
+        self.assertTrue(d.words_draft('new', lines, shown)['approved'], 'the same words stay approved')
+        for title, figure in (('Blind vote', '4-0'), ('The ratchet', '3-0'), ('Only', 'one')):
+            self.refused('not in the approved', d.card_data, 'new', 'x', title, figure)
+        self.refused('not in the approved', d.card_plan, 'new', 'one', **FIRST, caption='peer review')
+        self.assertEqual(d.card_plan('new', 'one', **FIRST, caption='The ratchet')['caption'], 'THE RATCHET')
+        path = self.root / 'work/new/words.json'        # someone edits the file by hand
+        path.write_text(path.read_text().replace('Only forward', 'Only backward'))
+        self.refused('changed since', d.card_data, 'new', 'vote', 'Blind vote', '3-0')
+
+    def test_unapproved_words_stop_the_paid_call_and_the_finished_card(self):
+        self.desk.card_plan('new', 'one', **FIRST)
+        self.assertFalse(self.desk.card_render('new', 'one')['sent'], 'a dry run needs no approval')
+        self.refused('no words file', self.desk.card_render, 'new', 'one', send=True)
+        self.approve(['hello'], clip='new')
+        self.desk.card_plan('new', 'one', **FIRST, caption='hello')
+        self.approve(['goodbye'], clip='new')
+        self.refused('not in the approved', self.desk.card_render, 'new', 'one', send=True)
+        self.assertEqual(self.fake.paid, [])
+        self.approve(['hello'], clip='new')
+        self.desk.card_render('new', 'one', send=True)
+        self.approve(['goodbye'], clip='new')
+        self.refused('not in the approved', self.desk.card_composite, 'new', 'one', 1)
+        self.assertEqual([json.loads(r).get('alarm_usd') for r in (self.root / 'work/spend.jsonl').read_text().splitlines()], [5., None])
+
+    def test_a_words_draft_refuses_missing_sources_and_cards_that_will_not_fit(self):
+        good, card = [{'text': 'Hello.'}], {'text': ['hello'], 'source': 's'}
+        for lines, shown, words in (([], [], 'lines must be'), ('Hello.', [], 'lines must be'), ([{'text': 'All 3.'}], [], 'needs a source'),
+                                    ([{'text': 'a\nb'}], [], 'line 1 must be'), (good, [{'text': ['hello']}], 'source for card 1'),
+                                    (good, [{**card, 'text': 'hello'}], 'card text must be'), (good, [{**card, 'text': ['a', 'b', 'c']}], 'card text must be'),
+                                    (good, [{**card, 'text': ['W' * 40]}], 'too long'), (good, [{**card, 'text': ['a', 'W' * 16]}], 'figure is too long'),
+                                    (good, [{**card, 'text': ['a b c d e f g']}], 'six words')):
+            self.refused(words, self.desk.words_draft, 'new', lines, shown)
+        self.assertFalse((self.root / 'work/new/words.json').exists())
+        self.assertIn('No words on screen', self.desk.words_draft('new', good)['for_owner'])
+        self.refused('clip must be', self.desk.words_draft, '../up', good)
 
     def test_type_keeps_one_size_floor_two_rows_and_a_drawn_arrow(self):
         font = self.style / 'font.ttf'
@@ -330,8 +389,13 @@ class ServerTests(Case, unittest.IsolatedAsyncioTestCase):
     async def test_mcp_lists_strict_tools_and_reports_refusals(self):
         async with create_connected_server_and_client_session(application(self.desk)) as s:
             tools = {t.name: t for t in (await s.list_tools()).tools}
-            self.assertEqual(sorted(tools), ['card_composite', 'card_data', 'card_plan', 'card_render'])
+            self.assertEqual(sorted(tools), ['card_composite', 'card_data', 'card_plan', 'card_render', 'words_approve', 'words_draft'])
             self.assertTrue(all(t.inputSchema['additionalProperties'] is False for t in tools.values()))
+            saved = json.loads((await s.call_tool('words_draft', {'clip': 'clip', 'lines': [{'text': 'Hello.'}], 'cards': [
+                {'text': ['Blind vote', '3-0'], 'source': 'the vote log'}]})).content[0].text)
+            early = await s.call_tool('card_data', {'clip': 'clip', 'card': 'vote', 'title': 'Blind vote', 'figure': '3-0'})
+            self.assertTrue(early.isError and 'not approved' in early.content[0].text)
+            await s.call_tool('words_approve', {'clip': 'clip', 'sha256': saved['sha256'], 'reference': 'yes, in the test'})
             bad = await s.call_tool('card_plan', {'clip': 'clip', 'card': 'one', **FIRST, 'path': '/tmp/x'})
             self.assertTrue(bad.isError)
             self.assertFalse((await s.call_tool('card_plan', {'clip': 'clip', 'card': 'one', **FIRST})).isError)
