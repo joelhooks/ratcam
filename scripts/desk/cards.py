@@ -366,9 +366,9 @@ class Desk:
             write(d / 'plan.json', plan)
         return plan
 
-    def reserve(self, key, usd):
+    def reserve(self, key, usd, **more):
         """Log the estimate before sending. Returns the day, and a note if today's total passes the alarm line.
-        It never stops a render. A half-made clip costs more than the overrun."""
+        It never stops a send. A half-made clip costs more than the overrun."""
         day = self.now().strftime('%Y-%m-%d')
         with open(self.work / 'spend.jsonl', 'a+') as f:
             fcntl.flock(f, fcntl.LOCK_EX)
@@ -376,8 +376,8 @@ class Desk:
             rows = [json.loads(line) for line in f if line.strip()]
             total = usd + sum({r['key']: r['usd'] for r in rows if r['day'] == day}.values())
             over = total > self.alarm_usd + 1e-9
-            self.log(f, day, key, usd, alarm_usd=self.alarm_usd, over=over)
-        return day, f'about ${total:.2f} spent on cards today (UTC), past the ${self.alarm_usd:.2f} alarm line. Tell the owner' if over else None
+            self.log(f, day, key, usd, alarm_usd=self.alarm_usd, over=over, **more)
+        return day, f'about ${total:.2f} spent today (UTC), past the ${self.alarm_usd:.2f} alarm line. Tell the owner' if over else None
 
     def settle(self, day, key, usd):
         with open(self.work / 'spend.jsonl', 'a') as f:
@@ -386,7 +386,7 @@ class Desk:
 
     @staticmethod
     def log(f, day, key, usd, **more):
-        f.write(json.dumps(dict(day=day, key=key, usd=round(usd, 4), **more)) + '\n')
+        f.write(json.dumps(dict(day=day, key=key, usd=round(usd, 6), **more)) + '\n')
         f.flush()
         os.fsync(f.fileno())
 

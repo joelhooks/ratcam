@@ -12,7 +12,7 @@ import wave
 
 import numpy as np
 
-from common import Refused, one_line
+from common import Refused, private
 
 RATE, FPS = 48000, 30
 STEP = RATE // FPS
@@ -24,44 +24,24 @@ class Voice:
     """A private command that owns the voice, the model and the credentials.
 
     It reads {"text": "..."} on stdin and prints {"audio": base64, "characters": [...], "starts": [...], "ends": [...]},
-    with seconds from the start of the audio, in any format ffmpeg reads."""
+    with seconds from the start of the audio, in any format ffmpeg reads. `usd` is its price for 1,000 characters."""
 
-    def __init__(self, command):
-        self.command = command
+    def __init__(self, command, usd):
+        self.command, self.usd = command, usd
 
-    def speak(self, text):
-        done = subprocess.run([self.command], input=json.dumps({'text': text}), capture_output=True, text=True, timeout=120)
-        if done.returncode:
-            raise RuntimeError(f'the voice command exited {done.returncode}: {done.stderr.strip()[-300:]}')
-        return json.loads(done.stdout)
-
-
-def respell(text, swaps):
-    """What the voice is given, and which stretch of it stands for which stretch of the approved line."""
-    spots = []
-    for swap in swaps:
-        word, spoken = one_line('word', swap.get('word'), 100), one_line('as', swap.get('as'), 200)
-        hits = [m.start() for m in re.finditer(r'(?<!\w)' + re.escape(word) + r'(?!\w)', text)]
-        if len(hits) != 1:
-            raise Refused(f'"{word}" is in "{text}" {len(hits)} times; respell a word or phrase that appears once, exactly as written')
-        spots.append((hits[0], hits[0] + len(word), spoken))
-    said, spans, at = '', [], 0
-    for a, b, spoken in sorted(spots):
-        if a < at:
-            raise Refused(f'two respellings overlap in "{text}"')
-        said += text[at:a]
-        spans.append((a, b, len(said), len(said) + len(spoken)))
-        said, at = said + spoken, b
-    return said + text[at:], spans
+    def speak(self, text, log):
+        """Paid. Returns what came back, unread: the caller saves it before anything can go wrong with it."""
+        return private('voice', [self.command], log, 120, json.dumps({'text': text}).encode()).decode(errors='replace')
 
 
 def timed(text, said, spans, reply):
     """Seconds for every character of the approved line, from the times of what was said."""
     try:
+        reply = json.loads(reply)
         audio = base64.b64decode(reply['audio'], validate=True)
         starts, ends = [[float(x) for x in reply[k]] for k in ('starts', 'ends')]
         heard = ''.join(reply['characters'])
-        good = audio and len(starts) == len(ends) == len(reply['characters']) and all(map(math.isfinite, starts + ends))
+        good = audio and len(starts) == len(ends) == len(heard) and all(map(math.isfinite, starts + ends))
     except (KeyError, TypeError, ValueError):
         good = False
     if not good:
@@ -70,6 +50,8 @@ def timed(text, said, spans, reply):
         i = next((i for i, (a, b) in enumerate(zip(heard, said)) if a != b), min(len(heard), len(said)))
         word = re.search(r'\S*$', said[:i])[0] + re.match(r'\S*', said[i:])[0]
         raise RuntimeError(f'the voice timed other text than it was given, from "{word}" on')
+    if any(a > b + 1e-6 for a, b in [*zip(starts, starts[1:]), *zip(starts, ends)]):
+        raise RuntimeError('the voice gave character times that run backwards')
     a_out, b_out, seen = [], [], 0
     for a, b, s, e in [*spans, (len(text), len(text), len(said), len(said))]:
         a_out += starts[seen:s]

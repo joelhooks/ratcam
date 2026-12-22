@@ -5,19 +5,21 @@
 """MCP server for the desk clip tools, over stdio. It opens no port.
 
 uv run scripts/desk/server.py --work DIR --style DIR --executor COMMAND --account NAME [--alarm-usd 5]
-                              [--voice COMMAND] [--renderer COMMAND]
+                              [--voice COMMAND --voice-usd PRICE] [--renderer COMMAND --device NAME]
 """
 import argparse
 import asyncio
 import json
+import threading
 
 from mcp import types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
 from cards import MAX_IMAGES, SLUG, Executor, Refused
+from common import LEFT
 from render import SHOTS, Renderer
-from studio import MAX_TAKES, Studio
+from studio import MAX_CALLS, MAX_TAKES, Studio
 from voice import Voice
 
 NAME = {'type': 'string', 'pattern': f'^{SLUG.pattern}$'}
@@ -38,12 +40,17 @@ SOURCE = 'Where it comes from. For a joke with no claim in it, say so.'
 TOOLS = {
     'words_draft': (
         'Save every spoken line and every word that will be on a card, then get the exact text to show the owner and its '
-        'sha256. Any change cancels an earlier approval. Lines with digits and all card words need a source. Free.',
+        'sha256. Any change cancels an earlier approval. Lines with digits and all card words need a source. '
+        'If the voice will get a name or word wrong, respell it here, so the owner sees what the voice is given. Free.',
         ['clip', 'lines'],
         {'clip': NAME,
          'lines': {'type': 'array', 'minItems': 1, 'maxItems': 200, 'items': {
              'type': 'object', 'additionalProperties': False, 'required': ['text'],
-             'properties': {'text': text(600, 'One spoken line, word for word.'), 'source': text(500, SOURCE)}}},
+             'properties': {'text': text(600, 'One spoken line, word for word.'), 'source': text(500, SOURCE),
+                            'respell': {'type': 'array', 'maxItems': 20, 'description': 'How to say a word the voice gets wrong. The line and its timings keep the real word.', 'items': {
+                                'type': 'object', 'additionalProperties': False, 'required': ['word', 'as'],
+                                'properties': {'word': text(100, 'The word or phrase as written in the line, same capitals. It must be there once.'),
+                                               'as': text(200, 'What the voice is given instead.')}}}}}},
          'cards': {'type': 'array', 'maxItems': 60, 'items': {
              'type': 'object', 'additionalProperties': False, 'required': ['text', 'source'],
              'properties': {'text': {'type': 'array', 'minItems': 1, 'maxItems': 2, 'items': text(60, 'Words on the card.'),
@@ -105,15 +112,13 @@ TOOLS = {
         {'clip': NAME, 'card': NAME, 'title': text(60, 'What the figure is.'),
          'figure': text(16, 'The score, vote or count, such as 3-0, 47% or 12 OF 14.')}),
     'voice_take': (
-        'Record takes of approved lines in the house voice. A dry run unless send is true. Sending needs approved words and costs money, '
-        'and every send makes new takes. A take is one file per line in voice/, never edited. Listen before you pick.',
+        'Record takes of approved lines in the house voice. A dry run unless send is true. Sending needs approved words and costs money. '
+        'takes is the number each line ends up with, so calling again buys only what is missing. For fresh takes, ask for a bigger number. '
+        f'One send stops after {MAX_CALLS} calls or about 40 seconds; if still_missing is not empty, call again. '
+        'If the reply has a spend_note, pass it to the owner. A take is one file per line in voice/, never edited. Listen before you pick.',
         ['clip'],
-        {'clip': NAME, 'takes': {'type': 'integer', 'minimum': 1, 'maximum': MAX_TAKES, 'default': 4, 'description': 'Takes of each line.'},
+        {'clip': NAME, 'takes': {'type': 'integer', 'minimum': 1, 'maximum': MAX_TAKES, 'default': 4, 'description': 'How many takes each line should have in all.'},
          'lines': {'type': 'array', 'minItems': 1, 'maxItems': 200, 'items': LINE, 'description': 'Which lines, from 1. Leave out for all.'},
-         'respell': {'type': 'array', 'maxItems': 60, 'description': 'How to say a word the voice gets wrong. The approved text and its timings keep the real word.', 'items': {
-             'type': 'object', 'additionalProperties': False, 'required': ['line', 'word', 'as'],
-             'properties': {'line': LINE, 'word': text(100, 'The word or phrase as approved, same capitals. It must be in the line once.'),
-                            'as': text(200, 'What the voice is given instead.')}}},
          'send': {'type': 'boolean', 'default': False}}),
     'voice_cut': (
         'Put one take of every line on the clip\'s clock, with the silence you choose before each. Trims, levels and adds silence; '
@@ -144,7 +149,7 @@ TOOLS = {
         'another card, or if a card is up when the camera is off the desk shot. Writes clip.mp4, clip.json and check.jpg, a sheet of the moments '
         'to look at. Watch the film with sound before anyone else sees it. Free.',
         ['clip'],
-        {'clip': NAME, 'no_cards': {'type': 'boolean', 'default': False, 'description': 'True only for a clip that has no cards at all.'}}),
+        {'clip': NAME, 'no_cards': {'type': 'boolean', 'default': False, 'description': 'True only for a clip whose approved words have no cards.'}}),
 }
 
 
@@ -161,9 +166,14 @@ def application(desk):
     async def call(name, arguments):
         if name not in TOOLS or not hasattr(desk, name):
             raise ValueError('unknown tool')
+        left = threading.Event()
+        LEFT.set(left)
         try:
             # A thread keeps the server answering, and finishes saving a paid reply if the caller leaves.
             result = await asyncio.to_thread(getattr(desk, name), **arguments)
+        except asyncio.CancelledError:
+            left.set()                  # so nothing more is bought for a caller who has gone
+            raise
         except Refused as e:
             return types.CallToolResult(isError=True, content=[types.TextContent(type='text', text=str(e))])
         return [types.TextContent(type='text', text=json.dumps(result, ensure_ascii=False))]
@@ -179,10 +189,16 @@ async def main():
     cli.add_argument('--account', required=True, help='name of the fal account in Executor')
     cli.add_argument('--alarm-usd', type=float, default=5., help='note any send that takes a UTC day past this; never blocks')
     cli.add_argument('--voice', help='command that speaks one line; see README.md')
+    cli.add_argument('--voice-usd', type=float, help='what that voice costs for 1,000 characters, for the spending log')
     cli.add_argument('--renderer', help='command that runs the replay; see README.md')
+    cli.add_argument('--device', help='the device the renderer must say it drew on')
     a = cli.parse_args()
+    if a.voice and not (a.voice_usd is not None and 0 <= a.voice_usd < float('inf')):
+        cli.error('--voice needs --voice-usd, so its spending can be logged')
+    if a.renderer and not a.device:
+        cli.error('--renderer needs --device, so a shot drawn on anything else is refused')
     server = application(Studio(a.work, a.style, Executor(a.executor, a.account), a.alarm_usd,
-                                voice=a.voice and Voice(a.voice), renderer=a.renderer and Renderer(a.renderer)))
+                                voice=a.voice and Voice(a.voice, a.voice_usd), renderer=a.renderer and Renderer(a.renderer, a.device)))
     async with stdio_server() as (r, w):
         await server.run(r, w, server.create_initialization_options())
 

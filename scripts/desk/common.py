@@ -3,13 +3,51 @@ import fcntl
 import hashlib
 import json
 import os
+import signal
+import subprocess
 import tempfile
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
+
+BUSY = 75                                   # a private command exits with this to say it did nothing, so try again later
+LEFT = ContextVar('LEFT', default=None)     # an Event the server sets when the caller has gone
 
 
 class Refused(Exception):
     """A request the caller can fix. The message says what to do next."""
+
+
+def caller_left():
+    return LEFT.get() is not None and LEFT.get().is_set()
+
+
+def private(name, command, log, timeout, given=None):
+    """Run one of the owner's own commands. What it prints can hold hosts, voice ids or keys, so that goes in `log`
+    and a failure tells the caller only the exit code. With `given` on stdin, what it prints on stdout is returned."""
+    with open(os.open(log, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600), 'wb') as f:
+        os.fchmod(f.fileno(), 0o600)            # an older log may be open to others
+        try:
+            p = subprocess.Popen(command, stdin=subprocess.DEVNULL if given is None else subprocess.PIPE, stdout=f if given is None else subprocess.PIPE,
+                                 stderr=f, start_new_session=True)
+        except OSError as e:
+            raise RuntimeError(f'the {name} command could not be started ({type(e).__name__})') from None
+        try:
+            out, _ = p.communicate(given, timeout)
+        except subprocess.TimeoutExpired:
+            for sign in (signal.SIGTERM, signal.SIGKILL):       # the whole group, and time to stop a job it started elsewhere
+                try:
+                    os.killpg(p.pid, sign)
+                    p.communicate(timeout=10)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+            raise RuntimeError(f'the {name} command took over {timeout} s and was stopped; see {log.name}') from None
+        if p.returncode == BUSY:
+            raise Refused(f'the {name} command is busy and did nothing; see {log.name}, and try again later')
+        if p.returncode:
+            f.write(out or b'')
+            raise RuntimeError(f'the {name} command exited {p.returncode}; see {log.name}')
+    return out
 
 
 def sha256(data):

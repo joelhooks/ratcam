@@ -1,12 +1,13 @@
 """Lay the finished cards on the finished shot, add the sound and check the file."""
 import json
 import subprocess
+from contextlib import suppress
 
 import numpy as np
 from PIL import Image
 
 from common import Refused
-from preview import FPS, TILE
+from preview import FPS, TILE, clashes
 
 SLIDE = 8       # frames the first card takes to arrive
 
@@ -36,11 +37,7 @@ class Card:
 
 def clash(show, moves):
     """The first frame where a card is up and the camera has left the desk shot."""
-    for name, first, last, _ in show:
-        for shot, a, b, creep in moves:
-            if (shot != 'desk' or creep) and first <= b and a <= last:
-                return name, max(first, a), shot
-    return None
+    return next(iter(clashes(show, moves)), None)
 
 
 def assemble(shot, sound, out, log, frames, size, show, cards, wanted):
@@ -56,7 +53,7 @@ def assemble(shot, sound, out, log, frames, size, show, cards, wanted):
                                 '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-preset', 'slow', '-crf', '18',
                                 '-g', str(FPS * 2), '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-f', 'mp4', str(out)],
                                stdin=subprocess.PIPE, stderr=err)
-        n = 0
+        n, codes = 0, None
         try:
             while data := src.stdout.read(w * h * 3):
                 if len(data) < w * h * 3 or n == frames:
@@ -72,20 +69,23 @@ def assemble(shot, sound, out, log, frames, size, show, cards, wanted):
             dst.stdin.close()
             codes = src.wait(60), dst.wait(600)
         except BrokenPipeError:
-            codes = 1, dst.wait(60)
+            pass
         finally:
             for p in (src, dst):
                 p.kill()
                 p.wait()
             src.stdout.close()
-    if n != frames:
-        raise Refused(f'the shot has {n} frames, not {frames}; call desk_render again')
-    if any(codes):
-        raise RuntimeError(f'ffmpeg could not write the film: {log.read_text(errors="replace").strip()[-300:]}')
+            with suppress(BrokenPipeError):
+                dst.stdin.close()
+    # The encoder first: if it died, the frame count is short because of it, and a new shot would not help.
+    if codes is None or codes[1]:
+        raise RuntimeError(f'ffmpeg stopped while writing the film. The shot is fine; see {log.name}, and check there is room on the disk')
+    if n != frames or codes[0]:
+        raise Refused(f'the shot gave {n} readable frames, not {frames}; call desk_render again')
     return tiles
 
 
-def inspect(path, frames, size):
+def inspect(path, log, frames, size):
     """Refuse a file that isn't the film we meant, or that doesn't play to its end."""
     info = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-count_frames', '-show_streams', '-of', 'json', str(path)], timeout=600))['streams']
     video, audio = [next(s for s in info if s['codec_type'] == kind) for kind in ('video', 'audio')]
@@ -96,5 +96,6 @@ def inspect(path, frames, size):
         raise RuntimeError(f'the film came out wrong: {got}, picture and sound {drift:.3f} s apart; wanted {want}')
     done = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-i', str(path), '-f', 'null', '-'], capture_output=True, text=True, timeout=900)
     if done.returncode or done.stderr.strip():
-        raise RuntimeError(f'the film does not play cleanly to the end: {done.stderr.strip()[-300:]}')
+        log.write_text(done.stderr)
+        raise RuntimeError(f'the film does not play cleanly to the end; see {log.name}')
     return round(drift, 3)

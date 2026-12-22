@@ -1,12 +1,11 @@
 """The rat's own picture for a clip: camera moves and open eyes named by word, drawn by the replay renderer."""
 import json
-import subprocess
 import sys
 from pathlib import Path
 
 import numpy as np
 
-from common import Refused
+from common import Refused, private
 from preview import FPS, find
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / 'live'))
@@ -20,20 +19,19 @@ SHUT = .5       # a lid this far down reads as a blink
 class Renderer:
     """A private command that runs the replay: COMMAND TAKE.json NEW_FOLDER WIDTHxHEIGHT.
 
-    It must fail unless it drew on the intended device, and leave frames.mjpg and trace.jsonl in the folder.
-    A line it prints as `device: NAME` goes in the report."""
+    It leaves frames.mjpg and trace.jsonl in the folder, and prints the device it really drew on as `device: NAME`.
+    A software fallback looks different, so anything but `device` is refused."""
 
-    def __init__(self, command):
-        self.command = command
+    def __init__(self, command, device):
+        self.command, self.device = command, device
 
     def draw(self, take, out, size, log, timeout):
-        with open(log, 'wb') as f:
-            code = subprocess.run([self.command, str(take), str(out), 'x'.join(map(str, size))],
-                                  stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=timeout).returncode
-        said = log.read_text(errors='replace')
-        if code:
-            raise RuntimeError(f'the render command exited {code}: {said.strip()[-300:]}')
-        return next((line[7:].strip() for line in said.splitlines() if line.startswith('device:')), 'not reported')
+        private('render', [self.command, str(take), str(out), 'x'.join(map(str, size))], log, timeout)
+        drew = {line[7:].strip() for line in log.read_text(errors='replace').splitlines() if line.startswith('device:')}
+        if drew != {self.device}:
+            raise RuntimeError(f'the render command {"drew on another device" if drew else "did not say which device it drew on"}, '
+                               f'so the shot was not kept. It must be {self.device}; see {log.name}')
+        return self.device
 
 
 def moment(row, lines):
