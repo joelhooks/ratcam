@@ -4,7 +4,7 @@
 # ///
 """MCP server for the desk card tools, over stdio. It opens no port.
 
-uv run scripts/desk/server.py --work DIR --style DIR --executor COMMAND --account NAME [--daily-usd 5]
+uv run scripts/desk/server.py --work DIR --style DIR --executor COMMAND --account NAME [--alarm-usd 5]
 """
 import argparse
 import asyncio
@@ -23,7 +23,26 @@ def text(limit, about):
     return {'type': 'string', 'minLength': 1, 'maxLength': limit, 'description': about}
 
 
+SOURCE = 'Where it comes from. For a joke with no claim in it, say so.'
 TOOLS = {
+    'words_draft': (
+        'Save every spoken line and every word that will be on a card, then get the exact text to show the owner and its '
+        'sha256. Any change cancels an earlier approval. Lines with digits and all card words need a source. Free.',
+        ['clip', 'lines'],
+        {'clip': NAME,
+         'lines': {'type': 'array', 'minItems': 1, 'maxItems': 200, 'items': {
+             'type': 'object', 'additionalProperties': False, 'required': ['text'],
+             'properties': {'text': text(600, 'One spoken line, word for word.'), 'source': text(500, SOURCE)}}},
+         'cards': {'type': 'array', 'maxItems': 60, 'items': {
+             'type': 'object', 'additionalProperties': False, 'required': ['text', 'source'],
+             'properties': {'text': {'type': 'array', 'minItems': 1, 'maxItems': 2, 'items': text(60, 'Words on the card.'),
+                                     'description': '[caption] for a photo card, or [title, figure] for a data card.'},
+                            'source': text(500, SOURCE)}}}}),
+    'words_approve': (
+        'Record that the owner said yes to the exact text words_draft returned. Never call it without that yes.',
+        ['clip', 'sha256', 'reference'],
+        {'clip': NAME, 'sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+         'reference': text(500, "The owner's words, and when and where they said them, so someone can check.")}),
     'card_plan': (
         'Plan one photo card and build its image prompt from the house template. Free. For a first card give scene, '
         'odd_detail, accent and clear_surface. For a callback give callback_to, callback_pick and change. '
@@ -31,7 +50,7 @@ TOOLS = {
         'Text goes to an outside image service: nothing private.',
         ['clip', 'card', 'concept'],
         {'clip': NAME, 'card': NAME, 'concept': text(300, 'The joke in one or two sentences. Not sent.'),
-         'caption': text(60, 'Words on the card, six at most. Leave out for no caption.'),
+         'caption': text(60, 'Words on the card, from the approved words. Leave out for no caption.'),
          'scene': text(900, 'One subject in one setting, described literally.'),
          'odd_detail': text(400, 'The one thing that is wrong.'),
          'accent': text(120, 'The object that carries the pink accent.'),
@@ -39,7 +58,8 @@ TOOLS = {
          'callback_to': NAME, 'callback_pick': {'type': 'integer', 'minimum': 1, 'maximum': MAX_IMAGES},
          'change': text(900, 'The only thing that changes from the first card.')}),
     'card_render': (
-        'Render a planned card. A dry run unless send is true. Sending costs money, and each card id can be sent once. '
+        'Render a planned card. A dry run unless send is true. Sending needs approved words and costs money, and each card id can be sent once. '
+        'If the reply has a spend_note, pass it to the owner. '
         'If a download fails, call again: it repeats only the download.',
         ['clip', 'card'],
         {'clip': NAME, 'card': NAME, 'count': {'type': 'integer', 'minimum': 1, 'maximum': MAX_IMAGES, 'default': MAX_IMAGES},
@@ -52,7 +72,7 @@ TOOLS = {
     'card_data': (
         'Draw a score, vote or count as a flat card: a title over one big figure, such as BLIND VOTE over 3-0. No image '
         'service is used. Writes the same overlay.png and card.json as card_composite. Free, and safe to repeat. '
-        'Six words at most on the whole card. Only use numbers someone has checked.',
+        'Six words at most on the whole card, and only from the approved words.',
         ['clip', 'card', 'title', 'figure'],
         {'clip': NAME, 'card': NAME, 'title': text(60, 'What the figure is.'),
          'figure': text(16, 'The score, vote or count, such as 3-0, 47% or 12 OF 14.')}),
@@ -88,9 +108,9 @@ async def main():
     cli.add_argument('--style', required=True, help='private folder with prompt.txt, callback.txt and font.ttf')
     cli.add_argument('--executor', required=True, help='Executor client command that can reach fal')
     cli.add_argument('--account', required=True, help='name of the fal account in Executor')
-    cli.add_argument('--daily-usd', type=float, default=5.)
+    cli.add_argument('--alarm-usd', type=float, default=5., help='note any send that takes a UTC day past this; never blocks')
     a = cli.parse_args()
-    server = application(Desk(a.work, a.style, Executor(a.executor, a.account), a.daily_usd))
+    server = application(Desk(a.work, a.style, Executor(a.executor, a.account), a.alarm_usd))
     async with stdio_server() as (r, w):
         await server.run(r, w, server.create_initialization_options())
 
