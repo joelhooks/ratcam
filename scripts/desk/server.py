@@ -49,6 +49,13 @@ TOOLS = {
         'overlay.png and card.json. Free, and safe to repeat with another pick.',
         ['clip', 'card', 'pick'],
         {'clip': NAME, 'card': NAME, 'pick': {'type': 'integer', 'minimum': 1, 'maximum': MAX_IMAGES}}),
+    'card_data': (
+        'Draw a score, vote or count as a flat card: a title over one big figure, such as BLIND VOTE over 3-0. No image '
+        'service is used. Writes the same overlay.png and card.json as card_composite. Free, and safe to repeat. '
+        'Six words at most on the whole card. Only use numbers someone has checked.',
+        ['clip', 'card', 'title', 'figure'],
+        {'clip': NAME, 'card': NAME, 'title': text(60, 'What the figure is.'),
+         'figure': text(16, 'The score, vote or count, such as 3-0, 47% or 12 OF 14.')}),
 }
 
 
