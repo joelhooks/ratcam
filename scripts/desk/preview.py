@@ -46,7 +46,10 @@ def timing(folder, script):
     """The voice timings, refused unless the voice says exactly the approved lines."""
     if not (folder / 'timing.json').is_file():
         raise Refused(f'{folder.name} has no timing.json; the voice step writes it')
-    t = read(folder / 'timing.json')
+    return checked(read(folder / 'timing.json'), script)
+
+
+def checked(t, script):
     try:
         frames, lines = t['frames'], t['lines']
         good = type(frames) is int and frames > 0
@@ -131,7 +134,7 @@ def shots(folder, style, wanted, frame):
 
 
 def finished(folder, card):
-    """A card's overlay, checked the way the renderer must check it."""
+    """A card's record and its overlay, checked the way the renderer must check it."""
     if not (folder / card / 'card.json').is_file():
         raise Refused(f'{folder.name}/{card} is not finished; call card_composite or card_data first')
     made = read(folder / card / 'card.json')
@@ -139,7 +142,22 @@ def finished(folder, card):
     if made['contract'] != 1 or sha256(data) != made['overlay_sha256']:
         raise Refused(f'{folder.name}/{card} does not match its card.json; make the card again')
     approved.require(folder, made['text'])
-    return made['overlay_sha256'], np.asarray(Image.open(io.BytesIO(data)))
+    return made, np.asarray(Image.open(io.BytesIO(data)))
+
+
+def clashes(rows, moves):
+    """[card, frame, where the camera is] each time a card is up and the camera is not holding the desk shot."""
+    return [(card, max(first, a), f'{shot}, drifting to {creep}' if creep else shot)
+            for card, first, last, _ in rows for shot, a, b, creep in moves if (shot != 'desk' or creep) and first <= b and a <= last]
+
+
+def warnings(folder, source, rows):
+    """What the pictures can't show: a still has no camera moves, and a card may outstay the desk shot."""
+    if source == 'house still':
+        return ['This is a still, so it does not show camera moves. Preview again after desk_render']
+    moves = read(folder / 'shot.json')['moves'] if (folder / 'shot.json').is_file() else []
+    return [f'{card} is up on frame {n}, when the camera is on {where}, so producer_cut will refuse. '
+            'End the card sooner with until_line, or move the camera later' for card, n, where in clashes(rows, moves)]
 
 
 def preview(folder, style, font, frame, cues):
@@ -156,9 +174,9 @@ def preview(folder, style, font, frame, cues):
             laid = np.clip(pictures[n] * (1 - alpha) + colour * alpha + .5, 0, 255).astype(np.uint8)
             tiles.append((f'{name} {word}: frame {n}, {n / FPS:.2f} s', Image.fromarray(laid).resize(TILE, Image.LANCZOS)))
     result = dict(contract=1, clip=folder.name, fps=FPS, frames=frames, show=rows,
-                  overlays={name: digest for name, (digest, _) in cards.items()})
+                  overlays={name: made['overlay_sha256'] for name, (made, _) in cards.items()})
     with locked(folder):
         write(folder / 'preview.jpg', jpeg(grid(font, tiles, 2)))
         write(folder / 'cues.json', result)
-    return dict(result, shot=source, preview=str(folder / 'preview.jpg'), cues=str(folder / 'cues.json'),
+    return dict(result, shot=source, preview=str(folder / 'preview.jpg'), cues=str(folder / 'cues.json'), notes=warnings(folder, source, rows),
                 held_seconds=[round((last - first + 1) / FPS, 2) for _, first, last, _ in rows])

@@ -58,6 +58,10 @@ Use the trailing 30 ms of mono PCM normalized to ±1. Sum Hann-windowed real FFT
 
 `setup_shot` (default off) cuts to the medium framing on the rat's first phrase of a call, holds for 12 seconds and eases back to wide over one. The phrase must start at least 2 seconds in, so the caller sees the wide shot first and the cut never lands inside a word. It happens once per call. In replay the call comes up at output frame zero, and `setup.json` records the cut as a `director` journal. Replaying that journal with `setup_shot` off gives identical frames. (On Metal, a busy GPU can shift a few pixels between any two runs of the same take; rerun before blaming the camera.) It needs `acting`, `close_frame` and nothing worn, and a take can't also carry a `director` journal.
 
+`camera` (optional, top level) is a camera track for an edited clip: one `[zoom, x, y]` row per output frame. `zoom` scales the field of view against the `close_frame` lens, from 0.2 to 1, and smaller is closer. `x` and `y` place the face in the picture, 0 to 1, y down. It needs the character pack and `close_frame`, and it replaces `director` and `setup_shot`. It never changes the acting.
+
+`no_blink` (optional, top level) is a list of `[first, last]` output frames, both included, where he keeps his eyes open. A hold takes and lets go only while they're open. A blink already under way at `first` finishes, and one under way at `last` stays hidden. `lids` in `trace.jsonl` is what was drawn, so check it for a late blink.
+
 For live timing, compare `/status` snapshots from the same process. `stats.late_frames` counts missed publication deadlines, matching `--trace-frames`. `stats.over_budget_frames` counts frames taking longer than one target period (33⅓ ms at 30 fps), even if the schedule differs. `stats.max_frame_ms` is the longest tick-to-publication time since startup, not a windowed maximum. These include JPEG encoding, not downstream OBS or call latency. `render_ms` and `encode_ms` are averages. Replay cannot measure live timing.
 
 The output is concatenated JPEGs (`frames.mjpg`) and one status row per frame (`trace.jsonl`). For example, mux a matching audio track with:

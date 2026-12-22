@@ -353,5 +353,45 @@ fn booth_replay_draws_the_box_on_the_pack_and_refuses_the_fallback() {
     let (_, by_hand) = take("setup-journal", false, &speech, &format!(r#","director":{journal}"#)).unwrap();
     assert!(cut == by_hand);
     assert!(!root.join("setup-off/setup.json").exists());
+
+    // A camera track: the wide row is the plain picture, a tighter row isn't, and acting never changes.
+    let track = |rows: &[[f32; 3]]| format!(r#","camera":{}"#, serde_json::to_string(rows).unwrap());
+    let [ax, ay] = crate::booth::ANCHOR;
+    let mut rows = vec![[1., ax, ay]; 60];
+    rows[30..].fill([0.6, 0.5, 0.45]);
+    let (trace, tracked) = take("track", false, &levels, &track(&rows)).unwrap();
+    assert_eq!(plain_trace, trace, "a camera track never changes acting");
+    assert!(tracked[..30] == plain[..30] && tracked[30] != plain[30]);
+    for (name, setup, extra, why) in [
+        ("short", false, track(&rows[1..]), "one per output frame"),
+        ("far", false, track(&[[1.2, ax, ay]; 60]), "camera row 0"),
+        ("two", false, format!("{}{show}", track(&rows)), "use one"),
+        ("cuts", true, track(&rows), "use one"),
+        ("late", false, r#","no_blink":[[50,60]]"#.into(), "before frame 60"),
+        ("back", false, r#","no_blink":[[9,8]]"#.into(), "run forward"),
+    ] {
+        let error = take(name, setup, &levels, &extra).unwrap_err();
+        assert!(error.contains(why), "{name}: {error}");
+        assert!(!root.join(name).exists(), "{name}: refused before it wrote anything");
+    }
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_no_blink_hold_never_snaps_a_blink() {
+    let rest = 0.12;
+    // Blinks at frames 9 to 12 (under way as the hold starts), 20 to 23 (inside), 29 to 32 (as it ends).
+    let acted = |f: usize| if [9, 20, 29].iter().any(|b| (*b..b + 4).contains(&f)) { 0.8 } else { rest };
+    let mut stare = replay::Stare::new(vec![[10, 30]]);
+    let drawn: Vec<f32> = (0..40).map(|f| {
+        let mut rig = ratcam_avatar::RigParams { lids: acted(f), ..Default::default() };
+        stare.apply(Some(f), rest, &mut rig);
+        assert_eq!(rig.auto_blink, !(13..33).contains(&f), "frame {f}");
+        rig.lids
+    }).collect();
+    let closed: Vec<usize> = (0..40).filter(|f| drawn[*f] > rest).collect();
+    assert_eq!(closed, [9, 10, 11, 12], "the first blink finishes, and the last never shows half done");
+    let mut warm = ratcam_avatar::RigParams { lids: 0.8, ..Default::default() };
+    replay::Stare::new(vec![[0, 5]]).apply(None, rest, &mut warm);
+    assert_eq!(warm.lids, 0.8, "warm frames are left alone");
 }

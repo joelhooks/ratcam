@@ -1,6 +1,6 @@
-# Desk cards
+# Desk clips
 
-MCP tools that make an over-the-shoulder card for an offline desk clip. They run over stdio, open no port and don't touch the live camera.
+MCP tools that make an offline desk clip: the words, an over-the-shoulder card, the voice, the picture and the finished film. They run over stdio, open no port and don't touch the live camera.
 
 | Tool | What it does | Cost |
 |---|---|---|
@@ -12,14 +12,20 @@ MCP tools that make an over-the-shoulder card for an offline desk clip. They run
 | `card_composite` | Adds the frame, bite, caption and shadow to the image you pick | Free |
 | `card_data` | Draws a score, vote or count: a title over one big figure | Free |
 | `card_preview` | Turns cues into frame numbers and shows each card on the shot | Free |
+| `voice_take` | Shows a dry run. With `send: true` it records takes of the approved lines | `--voice-usd` for each 1,000 characters |
+| `voice_cut` | Puts one take of each line on the clip's clock, with the gaps you choose | Free |
+| `desk_render` | Draws the rat saying the cut, with camera moves named by word | Free, but slow |
+| `producer_cut` | Lays the cards on the shot, adds the sound and checks the film | Free |
 
 A callback card reuses the picked image from an earlier card and changes one thing.
 
 ## Run
 
 ```sh
-uv run scripts/desk/server.py --work DIR --style DIR --executor COMMAND --account NAME --alarm-usd 5
+uv run scripts/desk/server.py --work DIR --style DIR --executor COMMAND --account NAME --alarm-usd 5 \
+                              --voice COMMAND --voice-usd PRICE --renderer COMMAND --device NAME
 uv run scripts/desk/test_cards.py      # no network, no money
+uv run scripts/desk/test_clip.py       # the same, and no renderer
 ```
 
 - **`--work`** holds `<clip>/<card>/` folders and `spend.jsonl`. Keep it out of git.
@@ -28,27 +34,34 @@ uv run scripts/desk/test_cards.py      # no network, no money
   - `callback.txt` uses `{change}`.
   - `font.ttf` is the caption font. The house one is Barlow Condensed ExtraBold (OFL).
   - `shot.png` is optional: a still to preview on before the clip has been rendered.
+  - `settings.json` is optional: replay settings for your rat, laid over the usual ones.
 - **`--executor`** is an Executor client command that can reach fal. It holds the credentials; these tools never see them.
 - **`--account`** is the exact name of the fal account in Executor. If none or several match, nothing is sent.
+- **`--voice`** and **`--renderer`** are your own commands, described below. Leave them out and the other tools still work.
+- **`--voice-usd`** is what that voice costs for 1,000 characters, so its spending is logged with the rest.
+- **`--device`** is the device the renderer must say it drew on. A shot drawn on anything else is refused.
 
 Prompts go to an outside image service, so put nothing private in them.
 
 ## Words
 
-Each clip has one `words.json`: every spoken line, and every word that will be on a card. The owner approves them all at once.
+Each clip has one `words.json`: every spoken line, how the voice is told to say it, and every word that will be on a card. The owner approves them all at once.
 
 1. `words_draft` checks that each card fits, then returns the text to show the owner and its `sha256`. Every card needs a source, and so does every line with digits in it. Numbers spelled out as words aren't caught, so check those yourself.
 2. When the owner says yes, `words_approve` records it with that `sha256` and a reference to where they said it.
 
 `card_plan`, `card_composite` and `card_data` refuse card words that aren't in the approved file. `card_render` won't send without one. If a word changes, the approval stops counting until the owner approves again. The tools can't check who said yes; the reference is there so a person can.
 
+If the voice will get a word wrong, give that line a `respell`, such as `[{"word": "Niko", "as": "Neeko"}]`. The owner sees what the voice is given, and a new respelling needs a new yes, because anything could be said that way. The line itself and its timings keep the real word.
+
 ## Money
 
 - Each card id is sent once, ever. A failed or timed-out call is never retried, because it may have been charged. Check the image service, then plan a new card id.
 - If the server is killed during a render, the card keeps `sent.json` with no `reply.json`. That card id is dead, even if the images were made.
 - A failed download is different: call `card_render` again and it fetches the images already paid for.
-- `--alarm-usd` is a line for a UTC day, not a cap. It never stops a render. A send that takes the day past it comes back with a `spend_note` for you to pass on. Everyone sharing a `--work` folder shares the total.
-- `spend.jsonl` logs each send's estimate and the alarm line it ran with, then the real cost.
+- `voice_take` is different, because a take is cheap and one often isn't enough. `takes` is how many each line ends up with, so calling again after a timeout buys only what is missing. One send stops after 40 calls or about 40 seconds, or when the caller cancels, and lists what is `still_missing`. A reply that can't be used was still paid for, so it is kept and counted.
+- `--alarm-usd` is a line for a UTC day, not a cap. It never stops a send. A send that takes the day past it comes back with a `spend_note` for you to pass on. Everyone sharing a `--work` folder shares the total.
+- `spend.jsonl` logs each send's estimate and the alarm line it ran with, then the real cost. A voice call has only the estimate, unless the voice said it was busy and did nothing.
 
 After a send, the picture is locked but the caption isn't. To fix a typo, get the new words approved, call `card_plan` with the same fields and the new caption, then `card_composite`. Both are free.
 
@@ -61,7 +74,7 @@ It reads these from the clip's folder:
 - `timing.json`, from the voice step: `{"frames": 404, "lines": [{"text": "...", "starts": [...], "ends": [...]}]}`. Times are seconds from the start of the clip, one per character. The text must match the approved script exactly.
 - `shot.mjpg` or `shot.mp4`, at 30 fps, if there is one. Otherwise it uses the style folder's `shot.png`. Previews on a video need `ffmpeg`.
 
-It writes `preview.jpg`, with each card at its first and last frame, and `cues.json` for the renderer. Rows in `show` are `[card, first_frame, last_frame, "cut" | "slide"]`, counted from 0 with both ends included. `overlays` has the hash of each card.
+It writes `preview.jpg`, with each card at its first and last frame, and `cues.json` for the renderer. Rows in `show` are `[card, first_frame, last_frame, "cut" | "slide"]`, counted from 0 with both ends included. `overlays` has the hash of each card. If the reply has `notes`, act on them: they cover what the picture can't show, such as a card still up when the camera moves in.
 
 ## Handing a card to the renderer
 
@@ -71,3 +84,23 @@ It writes `preview.jpg`, with each card at its first and last frame, and `cues.j
 - `card.json`: `contract` version, `kind` (`photo` or `data`), every word drawn on the card in `text`, `words_sha256` for the approved words it was made from, `overlay_sha256`, `alpha`, `frame` and `box`. Photo cards add `pick`, `art_sha256` and `caption_changed_after_render`.
 
 Check `overlay_sha256` before you lay it. The renderer decides when a card shows and how it moves. The box, bite, colours and shadow are fixed in `cards.py`, so every clip matches. A card has six words at most. Captions and titles take one or two rows and are refused if the capitals would be under 44 px; a figure is refused under 90 px. `→` is drawn as an arrow, and a score like `3-0` gets a proper dash.
+
+## Voice, picture and film
+
+The order is `voice_take`, `voice_cut`, then `card_preview` and `desk_render` in either order, then `producer_cut`. These steps need `ffmpeg`.
+
+1. **`voice_take`** says exactly the approved lines, and won't send without an approval. The voice's reply is saved before anything reads it, then kept as `voice/LINE-TAKE.audio` with its timings. A later call never replaces one. A respelled line is listed in `listen_for`, because no tool here can hear whether it came out right.
+2. **`voice_cut`** takes one pick and one gap for each line. It trims the silence, levels each line and never cuts inside a take. It writes `mix.wav` and `timing.json`. If the cut changed, the old cues, shot and film are set aside as `old-*`; only the newest old copy is kept.
+3. **`desk_render`** draws the picture. A move names a shot and the word it starts on, such as `{"shot": "close", "line": 4}`. The shots are `desk`, `wide`, `medium`, `near` and `close`, and only `desk` leaves room for a card. `creep_to` drifts slowly to another framing. `eyes_open` holds off blinks over a stretch. The report lists the frames he blinked on, read from what was drawn.
+4. **`producer_cut`** writes `clip.mp4` (1920x1080, 30 fps), `clip.json` and `check.jpg`, a sheet of every card change, camera move and hold. It refuses if any part was made from other words, another cut or a card that changed since, if a card is up while the camera is off the desk shot, or if other words were approved while it ran. Approved card words that no card shows are listed in `approved_but_not_shown`. `clip.json` records the film's hash, the approval, and where every part came from.
+
+A film that passes is put together correctly. Someone still has to watch it with the sound on before it goes anywhere.
+
+### The two commands
+
+What they print goes to `voice.log` and `render.log` in the clip's folder, readable only by you. The caller is told the exit code and never the output, which could name hosts or voice ids. Exit 75 means busy, and that nothing was done or charged. A command that runs too long is stopped, with everything it started.
+
+- **`--voice COMMAND`** reads `{"text": "..."}` on stdin and prints `{"audio": "<base64>", "characters": [...], "starts": [...], "ends": [...]}`. Times are seconds from the start of the audio, one per character. It owns the voice, the model and the key. These tools never see the key.
+- **`--renderer COMMAND`** is called as `COMMAND TAKE.json NEW_FOLDER 1920x1080`. It runs `ratcam live --replay TAKE.json --out NEW_FOLDER --size 1920x1080 --fps 30` wherever your GPU is, and leaves `frames.mjpg` and `trace.jsonl` in the new folder. It must print `device: NAME` for the device it really drew on. If that isn't `--device`, the shot is refused and the last one stays, because a software fallback looks different.
+
+Frame files are large: about 0.8 MB a frame at `--quality 97`, and 1.9 MB at 100.

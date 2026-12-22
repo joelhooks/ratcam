@@ -386,6 +386,7 @@ class CardTests(Case, unittest.TestCase):
         made = self.desk.card_preview('c', [{'card': 'rats', 'line': 0, 'how': 'slide'}, {'card': 'vote', 'line': 2, 'word': '3-0'}])
         self.assertEqual(made['show'], [['rats', 0, 63, 'slide'], ['vote', 64, 119, 'cut']])
         self.assertEqual((made['shot'], made['held_seconds']), ('house still', [2.13, 1.87]))
+        self.assertIn('does not show camera moves', made['notes'][0])
         saved = json.loads((self.d / 'cues.json').read_text())
         self.assertEqual((saved['show'], saved['frames'], saved['fps']), (made['show'], 120, 30))
         self.assertEqual(saved['overlays']['vote'], json.loads((self.d / 'vote/card.json').read_text())['overlay_sha256'])
@@ -439,6 +440,12 @@ class CardTests(Case, unittest.TestCase):
         sheet = np.asarray(Image.open(out['preview'])).astype(int)
         self.assertLess(abs(sheet[150, 100, 1] - 128), 6)
         self.assertLess(abs(sheet[150, 752, 1] - 238), 6)
+        self.assertEqual(out['notes'], [])
+        (self.d / 'shot.json').write_text(json.dumps({'moves': [['desk', 0, 99, None], ['close', 100, 119, None]]}))
+        long, short = {'card': 'vote', 'line': 2, 'word': '3-0'}, {'until_line': 2, 'until_word': 'he won'}
+        [note] = self.desk.card_preview('c', [long])['notes']
+        self.assertIn('vote is up on frame 100, when the camera is on close', note)
+        self.assertEqual(self.desk.card_preview('c', [{**long, **short}])['notes'], [])
         timing = json.loads((self.d / 'timing.json').read_text())
         (self.d / 'timing.json').write_text(json.dumps({**timing, 'frames': 130}))
         self.refused('shorter than', self.desk.card_preview, 'c', [{'card': 'vote', 'line': 2}])
