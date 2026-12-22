@@ -12,6 +12,7 @@ type Segment = [[f32; 4]; 5];
 #[derive(Default)]
 struct Coat {
     segments: Vec<Segment>,
+    strands: usize,
     /// Linear root, band and tip per pigment. Row 0 is unused: it means the shader's own ramps.
     ramps: Vec<[[f32; 4]; 3]>,
 }
@@ -33,13 +34,16 @@ impl Coat {
                 .to_array()
         };
         let pos = |i: usize| points[i].0.extend(points[i].1).to_array();
+        // Spread evenly, so neighbours in one lock don't all keep the same samples.
+        let pick = (self.strands as f64 * 0.618_033_988_749_894_9).fract() as f32;
+        self.strands += 1;
         for i in 0..end {
             self.segments.push([
                 pos(i),
                 pos(i + 1),
                 tangent(i),
                 tangent(i + 1),
-                [kind, tint, pigment, 0.],
+                [kind, tint, pigment, pick],
             ]);
         }
         Ok(())

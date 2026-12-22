@@ -38,18 +38,40 @@ struct Varying {
     @builtin(position) clip: vec4f,
     @location(0) @interpolate(perspective,centroid) pt: vec4f,
     @location(1) tangent: vec3f,
-    @location(2) @interpolate(flat) material: vec3f,
+    @location(2) @interpolate(flat) material: vec4f,
+    @location(3) @interpolate(perspective,centroid) ink: f32,
 }
+// Half the width drawn, and the share of it that is hair. Most fibres are thinner than a
+// pixel, so 4 samples catch a varying slice of them and they break into dots. A fibre
+// drawn one pixel wide across its minor axis meets every sample once a step; it then
+// keeps only its true share of them.
+fn width(p: vec4f, t: vec4f, perp: vec2f) -> vec2f {
+    let half_width = max(p.w,.030*(1.-smoothstep(.85,1.,t.w)));
+    let drawn = max(half_width,.5*max(abs(perp.x),abs(perp.y))*100./view.y);
+    return vec2f(drawn,half_width/drawn);
+}
+fn across(v: vec3f) -> vec2f {
+    return vec2f(-v.y,v.x)/max(.0001,length(v.xy));
+}
+fn behind(v: vec3f) -> bool { return v.z<0. && dot(v.xy,v.xy)<870.; }
 @vertex fn ribbon(@builtin(vertex_index) i:u32, @location(0) a:vec4f, @location(1) b:vec4f,
                   @location(2) ta:vec4f, @location(3) tb:vec4f, @location(4) mat:vec4f) -> Varying {
-    let p = select(a,b,i>=2u);
-    let t = select(ta,tb,i>=2u);
-    let v = rotate(p.xyz);
-    let d = rotate(t.xyz);
-    let perp = vec2f(-d.y,d.x)/max(.0001,length(d.xy));
-    let fine = 1.-smoothstep(.85,1.,t.w);
-    let offset = select(-1.,1.,(i&1u)==1u)*perp*max(p.w,.030*fine);
-    return Varying(project(v+vec3f(offset,0.)),vec4f(v,t.w),d,mat.xyz);
+    let far = i>=2u;
+    let va = rotate(a.xyz);
+    let vb = rotate(b.xyz);
+    let da = rotate(ta.xyz);
+    let db = rotate(tb.xyz);
+    let wa = width(a,ta,across(da));
+    let wb = width(b,tb,across(db));
+    let v = select(va,vb,far);
+    let d = select(da,db,far);
+    let w = select(wa,wb,far);
+    let t = select(ta.w,tb.w,far);
+    let offset = select(-1.,1.,(i&1u)==1u)*across(d)*w.x;
+    var clip = project(v+vec3f(offset,0.));
+    // Skip what can't show: hidden by the ball, or too thin to keep one sample.
+    if (behind(va) && behind(vb)) || 4.*max(wa.y,wb.y)+mat.w<1. { clip = vec4f(2.,2.,2.,1.); }
+    return Varying(clip,vec4f(v,t),d,mat,w.y);
 }
 // Root, band and tip per pigment row. Row 0 means the constants below.
 @group(0) @binding(2) var<uniform> ramps: array<array<vec4f,3>,64>;
@@ -59,7 +81,8 @@ fn agouti(t:f32) -> vec3f {
 fn banded(t:f32, root:vec3f, straw:vec3f, point:vec3f) -> vec3f {
     return mix(mix(root,straw,smoothstep(.445,.515,t)),point,smoothstep(.755,.825,t));
 }
-@fragment fn fibre(in:Varying) -> @location(0) vec4f {
+struct Fibre { @location(0) color: vec4f, @builtin(sample_mask) samples: u32 }
+@fragment fn fibre(in:Varying) -> Fibre {
     let p = in.pt.xyz;
     let n = normalize(p);
     let t = clamp(in.pt.w,0.,1.);
@@ -89,7 +112,13 @@ fn banded(t:f32, root:vec3f, straw:vec3f, point:vec3f) -> vec3f {
     let radiance = diffuse*vec3f(1.08,.94,.88)+scatter*warm+return_light;
     let window = .70+.42*smoothstep(-.78,.85,n.x+n.y*.48);
     let lit = select(cover*radiance*window, color*(.80+.28*max(n.x,0.)), kind>=3.);
-    return vec4f(display(lit),1.);
+    // One order of samples per strand, opposite corners first, so it thins without flicker.
+    let order = array<u32,4>(0u,3u,1u,2u);
+    let keep = u32(clamp(4.*in.ink+in.material.w,0.,4.));
+    let turn = u32(in.material.w*64.);
+    var samples = 0u;
+    for (var i=0u;i<keep;i++) { samples |= 1u<<order[(i+turn)&3u]; }
+    return Fibre(vec4f(display(lit),1.),samples);
 }
 
 // Small optical footprint after coverage resolve, independent of the turn.
