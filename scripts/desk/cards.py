@@ -22,6 +22,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 import approved
+import preview
 from common import Refused, locked, one_line, read, sha256, write
 
 SLUG = re.compile(r'[a-z0-9][a-z0-9-]{0,40}')
@@ -471,6 +472,31 @@ class Desk:
                       estimated_usd=round(sent['estimated_usd'], 4), reported_usd=cost, spend_note=sent.get('spend_note'), images=files)
         write(d / 'render.json', result)
         return dict(result, sent=True)
+
+    def card_sheet(self, clip, card):
+        """Every candidate as a finished card, and small enough to test the silhouette."""
+        d, plan = self.planned(clip, card)
+        self.art(clip, card, 1)         # refuses if nothing is rendered yet
+        tiles = []
+        for n in range(1, len(read(d / 'render.json')['images']) + 1):
+            path, _ = self.art(clip, card, n)
+            with Image.open(path) as art:
+                made = box(art, self.font, plan['caption'])
+                small = art.convert('RGB').resize((160, 120), Image.LANCZOS)
+            tile = Image.new('RGB', (BOX[0] + 172, BOX[1]), preview.BACK)
+            tile.paste(made, (0, 0), made)
+            tile.paste(small, (BOX[0] + 12, 0))
+            tiles.append((f'pick {n}', tile))
+        write(d / 'sheet.jpg', preview.jpeg(preview.grid(self.font, tiles, 2)))
+        return dict(clip=clip, card=card, picks=len(tiles), sheet=str(d / 'sheet.jpg'))
+
+    def card_preview(self, clip, cues):
+        d = self.folder(clip)
+        if not isinstance(cues, list) or not cues or not all(isinstance(c, dict) for c in cues):
+            raise Refused('cues must be a list with at least one cue')
+        for c in cues:
+            self.folder(clip, c.get('card'))
+        return preview.preview(d, self.style, self.font, FRAME, cues)
 
     def card_composite(self, clip, card, pick):
         path, digest = self.art(clip, card, pick)

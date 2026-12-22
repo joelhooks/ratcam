@@ -8,8 +8,10 @@ MCP tools that make an over-the-shoulder card for an offline desk clip. They run
 | `words_approve` | Records the owner's yes to that exact text | Free |
 | `card_plan` | Checks the fields and builds the image prompt from your template | Free |
 | `card_render` | Shows a dry run. With `send: true` it renders up to 4 images | About $0.08 an image, or $0.11 for a callback |
+| `card_sheet` | Shows all the candidates for a photo card, framed and at 160 px wide | Free |
 | `card_composite` | Adds the frame, bite, caption and shadow to the image you pick | Free |
 | `card_data` | Draws a score, vote or count: a title over one big figure | Free |
+| `card_preview` | Turns cues into frame numbers and shows each card on the shot | Free |
 
 A callback card reuses the picked image from an earlier card and changes one thing.
 
@@ -25,6 +27,7 @@ uv run scripts/desk/test_cards.py      # no network, no money
   - `prompt.txt` uses `{scene}`, `{odd_detail}`, `{accent}` and `{clear_surface}`.
   - `callback.txt` uses `{change}`.
   - `font.ttf` is the caption font. The house one is Barlow Condensed ExtraBold (OFL).
+  - `shot.png` is optional: a still to preview on before the clip has been rendered.
 - **`--executor`** is an Executor client command that can reach fal. It holds the credentials; these tools never see them.
 - **`--account`** is the exact name of the fal account in Executor. If none or several match, nothing is sent.
 
@@ -48,6 +51,17 @@ Each clip has one `words.json`: every spoken line, and every word that will be o
 - `spend.jsonl` logs each send's estimate and the alarm line it ran with, then the real cost.
 
 After a send, the picture is locked but the caption isn't. To fix a typo, get the new words approved, call `card_plan` with the same fields and the new caption, then `card_composite`. Both are free.
+
+## Cues
+
+A cue names a card and the word it lands on, such as `{"card": "vote", "line": 3, "word": "3-0"}`. `card_preview` finds the frame from the voice timings, so nobody works one out by hand. A card stays until the next one, or through `until_line` plus `extra_seconds`.
+
+It reads these from the clip's folder:
+
+- `timing.json`, from the voice step: `{"frames": 404, "lines": [{"text": "...", "starts": [...], "ends": [...]}]}`. Times are seconds from the start of the clip, one per character. The text must match the approved script exactly.
+- `shot.mjpg` or `shot.mp4`, at 30 fps, if there is one. Otherwise it uses the style folder's `shot.png`. Previews on a video need `ffmpeg`.
+
+It writes `preview.jpg`, with each card at its first and last frame, and `cues.json` for the renderer. Rows in `show` are `[card, first_frame, last_frame, "cut" | "slide"]`, counted from 0 with both ends included. `overlays` has the hash of each card.
 
 ## Handing a card to the renderer
 
