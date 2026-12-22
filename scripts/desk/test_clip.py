@@ -341,6 +341,51 @@ class Clip(Case):
         self.assertEqual((got['blinks'], got['shut_in_hold']), ([[3, 4], [hold[1] - 1] * 2], [hold[1] - 1]))
         self.assertIn('another seed', got['note'])
 
+    def listen(self):
+        write(self.style / 'settings.json', {'new_ears': True})
+        return self.cut()
+
+    def test_ears_land_on_the_word_and_one_can_flick_alone(self):
+        cut = self.listen()
+        got = self.studio.desk_render('film', MOVES, ears=[dict(move='up', line=2), dict(move='flick', ear='left', line=3, word='both')])
+        track = self.renderer.takes[0]['ears']
+        word = round(cut['lines'][1]['starts'] * 30)
+        self.assertEqual((len(track), track[word - 2], track[word], track[word + 2]), (cut['frames'], [0, 0, 0], [.5, .5, 0], [1, 1, 0]))
+        self.assertEqual(track[word + 18], [0, 0, 0])
+        (up, flick) = got['ears']
+        self.assertEqual(up, ['up', 'both', word - 2, word + 18, word + 2])
+        self.assertEqual((flick[:2], track[flick[4]]), (['flick', 'left'], [.8, 0, 0]))
+        self.assertEqual(read(self.dir / 'shot.json')['ears'], got['ears'])
+
+    def test_ears_stay_back_as_long_as_asked_and_do_not_lift_while_flat(self):
+        cut = self.listen()
+        got = self.studio.desk_render('film', MOVES, ears=[dict(move='back', line=1, until_line=2), dict(move='up', line=2), dict(move='back', line=3)])
+        track = self.renderer.takes[0]['ears']
+        first, second = [round(cut['lines'][i]['starts'] * 30) for i in (0, 2)]
+        until = got['ears'][0][3] - 11
+        self.assertAlmostEqual(until, cut['lines'][1]['ends'] * 30, delta=2)
+        self.assertEqual((track[first], track[first + 9], track[until], track[until + 11]), ([0, 0, 0], [0, 0, .55], [0, 0, .55], [0, 0, 0]))
+        self.assertEqual(max(max(row[:2]) for row in track), 0)
+        self.assertEqual([track[i] for i in (second + 9, -1)], [[0, 0, .55]] * 2)
+        self.assertEqual(got['ears'][2], ['back', 'both', second, cut['frames'] - 1, second + 9])
+        self.card()
+        self.assertEqual(self.studio.producer_cut('film')['ears'], got['ears'])
+
+    def test_ear_moves_he_cannot_make_are_refused(self):
+        self.cut()
+        up = dict(move='up', line=2)
+        with self.assertRaisesRegex(Refused, 'only the new ears'):
+            self.studio.desk_render('film', MOVES, ears=[up])
+        write(self.style / 'settings.json', {'new_ears': True})
+        for row, why in ((dict(up, move='wiggle'), 'needs a move'), (dict(up, ear='middle'), 'left, right or both'), (dict(up, until_line=3), 'one quick move'),
+                         (dict(move='back', ear='left', line=1), 'both ears'), (dict(up, line=1, extra_seconds=-2), 'outside the'),
+                         (dict(move='back', line=3, until_line=1), 'must run forward'), (dict(up, word='nope'), '0 times')):
+            with self.subTest(why), self.assertRaisesRegex(Refused, why):
+                self.studio.desk_render('film', MOVES, ears=[row])
+        self.assertEqual(self.renderer.takes, [])
+        self.studio.desk_render('film', MOVES)
+        self.assertNotIn('ears', self.renderer.takes[0])        # an older renderer still draws a clip with no ear moves
+
     def test_private_settings_come_from_the_style_folder(self):
         self.cut()
         write(self.style / 'settings.json', {'new_eyes': True, 'setup_shot': True})

@@ -18,7 +18,7 @@ from mcp.server.stdio import stdio_server
 
 from cards import MAX_IMAGES, SLUG, Executor, Refused
 from common import LEFT
-from render import SHOTS, Renderer
+from render import EARS, SHOTS, Renderer
 from studio import MAX_CALLS, MAX_TAKES, Studio
 from voice import Voice
 
@@ -130,7 +130,7 @@ TOOLS = {
                            'gap_seconds': {'type': 'number', 'minimum': 0, 'maximum': 10, 'description': 'Silence before this line.'}}}},
          'tail_seconds': {'type': 'number', 'minimum': .1, 'maximum': 10, 'default': .47, 'description': 'Silence after the last line.'}}),
     'desk_render': (
-        'Draw the rat saying the cut, with camera moves and open eyes named by word. Only the desk shot leaves room for a card. '
+        'Draw the rat saying the cut, with camera moves, open eyes and ear moves named by word. Only the desk shot leaves room for a card. '
         'Reports the frames he blinks on. Writes shot.mjpg and shot.json, so call card_preview again to see the cards on it. '
         'Slow: about two seconds for each second of clip. Free.',
         ['clip', 'moves'],
@@ -142,6 +142,12 @@ TOOLS = {
              'type': 'object', 'additionalProperties': False, 'required': ['line'],
              'properties': {**MOMENT, 'until_line': {**LINE, 'description': 'Line it lasts through. Leave out for the end of the clip.'},
                             'until_word': text(100, 'Word or phrase in that line it lasts through.')}}},
+         'ears': {'type': 'array', 'maxItems': 60, 'description': 'Ear moves, timed to words. A few in a clip is plenty. Only the new ears can do these.', 'items': {
+             'type': 'object', 'additionalProperties': False, 'required': ['move', 'line'],
+             'properties': {'move': {'type': 'string', 'enum': list(EARS), 'description': 'up: they lift on the word, then settle. flick: a quick twitch. back: they flatten and stay there.'},
+                            'ear': {'type': 'string', 'enum': ['left', 'right', 'both'], 'default': 'both', 'description': 'For up and flick. His left ear is on the right of the picture.'},
+                            **MOMENT, 'until_line': {**LINE, 'description': 'For back: the line it lasts through. Leave out for the end of the clip.'},
+                            'until_word': text(100, 'For back: word or phrase in that line it lasts through.')}}},
          'seed': {'type': 'integer', 'minimum': 0, 'default': 19, 'description': 'Another number moves his blinks and glances.'},
          'hands': {'type': 'boolean', 'default': True, 'description': 'False keeps his paws still, for tight shots.'}}),
     'producer_cut': (
