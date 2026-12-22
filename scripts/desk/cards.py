@@ -16,6 +16,7 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -191,8 +192,8 @@ def overlay(card):
 class Executor:
     """fal through an Executor client command. The command owns the credentials."""
 
-    def __init__(self, command):
-        self.command = command
+    def __init__(self, command, name):
+        self.command, self.name = command, name
 
     def run(self, args, timeout):
         done = subprocess.run([self.command, *args], capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
@@ -201,11 +202,19 @@ class Executor:
         return done.stdout
 
     def account(self):
-        """Free. Fails before any money is committed."""
-        found = re.search(r'acc_[0-9a-fA-F-]+', self.run(['search', 'fal'], 60))
-        if not found:
-            raise RuntimeError('the image service lists no fal account')
-        return found[0]
+        """The id of the one fal account with the configured name. Free, and nothing is sent if it's unclear."""
+        try:
+            spaces = json.loads(self.run(['search', 'fal'], 60))['namespaces']
+            listed = [s['accounts'] for s in spaces if s['app'] == 'fal']
+            found = {pair for text in listed for pair in re.findall(r'([\w.-]+): (acc_[\w-]+)', text)}
+        except (ValueError, KeyError, TypeError):
+            raise Refused('could not read the fal account list, so nothing was sent') from None
+        ids = {i for name, i in found if name == self.name}
+        if len(ids) != 1:
+            names = ', '.join(sorted(name for name, _ in found)) or 'none'
+            raise Refused(f'expected one fal account named {self.name}, found {len(ids)}. Listed: {names}. '
+                          'Nothing was sent. Fix --account or the image service setup')
+        return ids.pop()
 
     def generate(self, account, endpoint, body):
         """Paid."""
@@ -273,6 +282,13 @@ class Desk:
             raise Refused(f'no plan for {clip}/{card}; call card_plan first')
         return d, read(d / 'plan.json')
 
+    @contextmanager
+    def locked(self, d):
+        """One change at a time to a card's plan or sent marker, across processes. Never held during a paid call."""
+        with open(d / '.lock', 'a') as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            yield
+
     def art(self, clip, card, pick):
         """A rendered image, checked against the hash saved when it was downloaded."""
         d, _ = self.planned(clip, card)
@@ -289,8 +305,6 @@ class Desk:
     def card_plan(self, clip, card, concept, scene=None, odd_detail=None, accent=None, clear_surface=None,
                   caption=None, callback_to=None, callback_pick=None, change=None):
         d = self.folder(clip, card)
-        if (d / 'sent.json').exists():
-            raise Refused(f'{clip}/{card} was already sent to render; plan the new version under a new card id')
         concept = words('concept', concept, 300)
         caption = words('caption', caption, 60, optional=True)
         if caption:
@@ -315,7 +329,15 @@ class Desk:
         prompt = re.sub(r'\{(\w+)\}', lambda m: fields[m[1]], text)
         plan = dict(clip=clip, card=card, concept=concept, caption=caption, **fields, reference=reference, prompt=prompt)
         d.mkdir(parents=True, exist_ok=True)
-        write(d / 'plan.json', plan)
+        with self.locked(d):
+            if (d / 'sent.json').exists():
+                # The words are ours to fix for free. The picture is what was paid for.
+                if sha256(prompt.encode()) != read(d / 'sent.json').get('prompt_sha256') or reference != read(d / 'plan.json')['reference']:
+                    raise Refused(f'{clip}/{card} was already sent to render, so only its caption can change. '
+                                  'Repeat the other fields exactly, or plan the new picture under a new card id')
+                write(d / 'plan.json', plan)
+                return dict(plan, note='caption saved; call card_composite again to redraw the card')
+            write(d / 'plan.json', plan)
         return plan
 
     def reserve(self, key, usd):
@@ -371,22 +393,18 @@ class Desk:
             Image.open(path).convert('RGB').save(jpeg, 'JPEG', quality=95)
             request['image_urls'] = ['data:image/jpeg;base64,' + base64.b64encode(jpeg.getvalue()).decode()]
         account = self.service.account()
-        # From here a second caller is turned away, whatever happens to this one.
-        try:
-            marker = os.open(d / 'sent.json', os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError:
-            raise Refused(f'{clip}/{card} is already being rendered') from None
         key = f'{clip}/{card}'
-        try:
+        with self.locked(d):
+            if (d / 'sent.json').exists():
+                raise Refused(f'{clip}/{card} is already being rendered')
+            if read(d / 'plan.json') != plan:
+                raise Refused(f'the plan for {clip}/{card} changed while this render was starting. '
+                              'Nothing was sent. Check the dry run again')
             day = self.reserve(key, usd)
-        except BaseException:
-            os.close(marker)
-            (d / 'sent.json').unlink()      # nothing left this machine
-            raise
-        with os.fdopen(marker, 'w') as f:
-            json.dump(dict(at=self.now().isoformat(), day=day, key=key, endpoint=endpoint, count=count, estimated_usd=usd), f)
-            f.flush()
-            os.fsync(f.fileno())
+            # From here a second caller is turned away and the prompt can't change, whatever happens to this one.
+            write(d / 'sent.json', dict(at=self.now().isoformat(), day=day, key=key, endpoint=endpoint, count=count,
+                                        estimated_usd=usd, prompt_sha256=sha256(plan['prompt'].encode()),
+                                        caption_sha256=sha256((plan['caption'] or '').encode())), durable=True)
         start = time.monotonic()
         try:
             reply = self.service.generate(account, endpoint, request)
@@ -405,7 +423,8 @@ class Desk:
             reply = None
         images = [i['url'] for i in find(reply, 'images') or [] if isinstance(i, dict) and isinstance(i.get('url'), str)]
         if not images:
-            raise Refused(f'the image service returned no image: {clean(saved["reply"])}. Plan a new card id to try again')
+            raise Refused(f'the image service returned no image: {clean(saved["reply"])}. '
+                          'It may still have been charged. Check the image service before you plan a new card id')
         cost = find(reply, 'cost')
         cost = float(cost) if type(cost) in (int, float) and cost >= 0 else None
         if cost is not None:
@@ -431,12 +450,16 @@ class Desk:
     def card_composite(self, clip, card, pick):
         path, digest = self.art(clip, card, pick)
         d, plan = self.planned(clip, card)
+        sent = read(d / 'sent.json')
+        if sha256(plan['prompt'].encode()) != sent.get('prompt_sha256'):
+            raise Refused(f'the plan for {clip}/{card} is not the one that was rendered; do not use this card')
         with Image.open(path) as art:
             made = overlay(box(art, self.font, plan['caption']))
         png = io.BytesIO()
         made.save(png, 'PNG')
         write(d / 'overlay.png', png.getvalue())
-        result = dict(card=card, clip=clip, caption=plan['caption'], pick=pick, overlay=str(d / 'overlay.png'),
+        result = dict(card=card, clip=clip, caption=plan['caption'], pick=pick,
+                      caption_changed_after_render=sha256((plan['caption'] or '').encode()) != sent.get('caption_sha256'), overlay=str(d / 'overlay.png'),
                       overlay_sha256=sha256(png.getvalue()), art_sha256=digest, alpha='straight',
                       frame=list(FRAME), box=[*AT, *BOX])
         write(d / 'card.json', result)

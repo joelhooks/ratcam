@@ -4,7 +4,7 @@
 # ///
 """MCP server for the desk card tools, over stdio. It opens no port.
 
-uv run scripts/desk/server.py --work DIR --style DIR --executor COMMAND [--daily-usd 5]
+uv run scripts/desk/server.py --work DIR --style DIR --executor COMMAND --account NAME [--daily-usd 5]
 """
 import argparse
 import asyncio
@@ -27,6 +27,7 @@ TOOLS = {
     'card_plan': (
         'Plan one photo card and build its image prompt from the house template. Free. For a first card give scene, '
         'odd_detail, accent and clear_surface. For a callback give callback_to, callback_pick and change. '
+        'After a send only the caption can change: repeat the other fields exactly. '
         'Text goes to an outside image service: nothing private.',
         ['clip', 'card', 'concept'],
         {'clip': NAME, 'card': NAME, 'concept': text(300, 'The joke in one or two sentences. Not sent.'),
@@ -79,9 +80,10 @@ async def main():
     cli.add_argument('--work', required=True, help='private folder for plans, art and overlays')
     cli.add_argument('--style', required=True, help='private folder with prompt.txt, callback.txt and font.ttf')
     cli.add_argument('--executor', required=True, help='Executor client command that can reach fal')
+    cli.add_argument('--account', required=True, help='name of the fal account in Executor')
     cli.add_argument('--daily-usd', type=float, default=5.)
     a = cli.parse_args()
-    server = application(Desk(a.work, a.style, Executor(a.executor), a.daily_usd))
+    server = application(Desk(a.work, a.style, Executor(a.executor, a.account), a.daily_usd))
     async with stdio_server() as (r, w):
         await server.run(r, w, server.create_initialization_options())
 

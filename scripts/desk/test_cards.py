@@ -106,7 +106,6 @@ class CardTests(Case, unittest.TestCase):
         self.assertEqual((len(done['images']), done['reported_usd'], done['sent']), (4, .28, True))
         again = self.desk.card_render('clip', 'one', send=True)
         self.assertEqual((again['sent'], len(self.fake.paid)), (False, 1))
-        self.refused('new card id', self.desk.card_plan, 'clip', 'one', **FIRST)
 
     def test_the_send_is_on_disk_before_any_money_moves(self):
         self.desk.card_plan('clip', 'one', **FIRST)
@@ -145,6 +144,62 @@ class CardTests(Case, unittest.TestCase):
             self.desk.card_plan('clip', f'c{i}', **FIRST)
             self.fake.reply = reply
             self.refused('returned no image', self.desk.card_render, 'clip', f'c{i}', send=True)
+            self.refused('Check the image service before', self.desk.card_render, 'clip', f'c{i}', send=True)
+        self.assertEqual(len(self.fake.paid), 2)
+
+    def test_a_plan_changed_while_a_render_starts_is_not_sent(self):
+        self.desk.card_plan('clip', 'one', **FIRST)
+
+        def slow_account():
+            self.make().card_plan('clip', 'one', **{**FIRST, 'scene': 'Something else.'})
+            return 'acc_00'
+        self.fake.account = slow_account
+        self.refused('changed while', self.desk.card_render, 'clip', 'one', send=True)
+        self.assertEqual((self.fake.paid, (self.root / 'work/spend.jsonl').exists()), ([], False))
+        self.fake.account = lambda: 'acc_00'
+        self.desk.card_render('clip', 'one', send=True)
+        self.assertIn('Something else.', self.fake.paid[0][1]['prompt'])
+
+    def test_after_a_send_only_the_caption_can_change(self):
+        self.desk.card_plan('clip', 'one', **FIRST, caption='peer reveiw')
+        pay = self.fake.generate
+
+        def generate(*a):       # someone plans again while the paid call is out
+            self.refused('only its caption', self.make().card_plan, 'clip', 'one', **{**FIRST, 'scene': 'Something else.'})
+            return pay(*a)
+        self.fake.generate = generate
+        self.desk.card_render('clip', 'one', send=True)
+        first = self.desk.card_composite('clip', 'one', 1)
+        self.assertIn('card_composite again', self.desk.card_plan('clip', 'one', **FIRST, caption='peer review')['note'])
+        fixed = self.desk.card_composite('clip', 'one', 1)
+        self.assertEqual((first['caption_changed_after_render'], fixed['caption_changed_after_render']), (False, True))
+        self.assertEqual((fixed['caption'], fixed['art_sha256']), ('peer review', first['art_sha256']))
+        self.assertNotEqual(fixed['overlay_sha256'], first['overlay_sha256'])
+        for key in ('scene', 'odd_detail', 'accent', 'clear_surface'):
+            self.refused('only its caption', self.desk.card_plan, 'clip', 'one', **{**FIRST, key: 'new'})
+        self.assertEqual(len(self.fake.paid), 1)
+        path = self.root / 'work/clip/one/plan.json'
+        path.write_text(json.dumps({**json.loads(path.read_text()), 'prompt': 'swapped'}))
+        self.refused('not the one that was rendered', self.desk.card_composite, 'clip', 'one', 1)
+
+    def test_the_account_is_chosen_by_name_or_not_at_all(self):
+        def listing(*accounts, app='fal'):
+            return json.dumps({'items': [{'input': 'accountId: "acc_99"'}], 'namespaces': [{'app': app, 'accounts': a} for a in accounts]})
+        service = Executor('false', 'main')
+        for text, want in (
+                (listing('main: acc_1 (fal (fleet))'), 'acc_1'),
+                (listing('other: acc_2 (x), main: acc_1 (y)'), 'acc_1'),
+                (listing('main: acc_1 (x)', 'main: acc_1 (x)'), 'acc_1'),
+                (listing('main: acc_1 (x)', 'main: acc_2 (y)'), 'found 2'),
+                (listing('other: acc_2 (x)'), 'Listed: other'),
+                (listing('not-main: acc_2 (x)'), 'found 0'),
+                (listing('main: acc_1 (x)', app='elsewhere'), 'found 0'),
+                (listing(), 'Listed: none'), ('{}', 'could not read'), ('acc_1', 'could not read')):
+            with mock.patch.object(service, 'run', return_value=text):
+                if want.startswith('acc_'):
+                    self.assertEqual(service.account(), want)
+                else:
+                    self.refused(want, service.account)
 
     def test_daily_budget_counts_reservations_then_real_cost(self):
         day = [datetime(2026, 1, 1, tzinfo=timezone.utc)]
@@ -222,7 +277,7 @@ class CardTests(Case, unittest.TestCase):
     def test_downloads_stay_on_the_image_host(self):
         for url in ('http://v3.fal.media/a', 'https://fal.media.example.com/a', 'file:///etc/passwd', 'https://example.com/a'):
             with self.assertRaises(RuntimeError):
-                Executor('false').fetch(url)
+                Executor('false', 'main').fetch(url)
 
     def test_style_folder_must_be_complete(self):
         (self.style / 'callback.txt').unlink()

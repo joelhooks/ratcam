@@ -13,7 +13,7 @@ A callback card reuses the picked image from an earlier card and changes one thi
 ## Run
 
 ```sh
-uv run scripts/desk/server.py --work DIR --style DIR --executor COMMAND --daily-usd 5
+uv run scripts/desk/server.py --work DIR --style DIR --executor COMMAND --account NAME --daily-usd 5
 uv run scripts/desk/test_cards.py      # no network, no money
 ```
 
@@ -23,20 +23,24 @@ uv run scripts/desk/test_cards.py      # no network, no money
   - `callback.txt` uses `{change}`.
   - `font.ttf` is the caption font. The house one is Barlow Condensed ExtraBold (OFL).
 - **`--executor`** is an Executor client command that can reach fal. It holds the credentials; these tools never see them.
+- **`--account`** is the exact name of the fal account in Executor. If none or several match, nothing is sent.
 
 Prompts go to an outside image service, so put nothing private in them.
 
 ## Money
 
 - Each card id is sent once, ever. A failed or timed-out call is never retried, because it may have been charged. Check the image service, then plan a new card id.
+- If the server is killed during a render, the card keeps `sent.json` with no `reply.json`. That card id is dead, even if the images were made.
 - A failed download is different: call `card_render` again and it fetches the images already paid for.
 - `--daily-usd` caps a UTC day for everyone sharing the same `--work` folder. Each send reserves its estimated cost, then records the real one.
+
+After a send, the picture is locked but the caption isn't. To fix a typo, call `card_plan` with the same fields and the new caption, then `card_composite`. Both are free.
 
 ## Handing a card to the renderer
 
 `card_composite` writes two files next to the art:
 
 - `overlay.png`: 1920x1080, clear except for the card and its shadow, already in place. Straight alpha, so lay it with `frame * (1 - a) + colour * a`.
-- `card.json`: caption, pick, box, and the SHA-256 of the art and the overlay.
+- `card.json`: caption, whether it changed after the render, pick, box, and the SHA-256 of the art and the overlay.
 
 The renderer decides when a card shows and how it moves. The box, bite, colours and shadow are fixed in `cards.py`, so every clip matches. Captions are six words at most on one or two rows, and are refused if the capitals would be under 44 px. `→` is drawn as a pink arrow.
