@@ -12,7 +12,8 @@ sys.path.append(str(Path(__file__).resolve().parent.parent / 'live'))
 import demo  # noqa: E402  the replay's own level and mouth-shape maths
 
 # Zoom, then where his face sits in the picture. Only `desk` leaves room for a card.
-SHOTS = dict(desk=(.80, .31, .42), wide=(.84, .5, .455), medium=(.70, .5, .44), near=(.63, .5, .435), close=(.52, .5, .41))
+# Every shot keeps a lifted ear inside the top edge. His ears to his chin fill most of the height, so the tight shots can't go tighter.
+SHOTS = dict(desk=(.85, .321, .46), wide=(.98, .5, .403), medium=(.85, .5, .46), near=(.80, .5, .486), close=(.75, .5, .514))
 SHUT = .5       # a lid this far down reads as a blink
 # How far the ears go, and the frames they take to get there and to come back. Up and flick start 2 frames early, so they land on the word.
 EARS = dict(up=(1., 4, 16), flick=(.8, 2, 7), back=(.55, 9, 11))
