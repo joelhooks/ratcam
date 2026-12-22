@@ -11,27 +11,45 @@ pub(super) fn run(path: &Path, mode: &str, coat: &Coat) -> Result<()> {
     });
     let adapter = block_on(instance.request_adapter(&Default::default()))?;
     eprintln!("Metal: {}", adapter.get_info().name);
-    let (device, queue) = block_on(adapter.request_device(&Default::default()))?;
+    // A whole body's coat is bigger than the default 256 MB buffer.
+    let (device, queue) = block_on(adapter.request_device(&w::DeviceDescriptor {
+        required_limits: w::Limits {
+            max_buffer_size: adapter.limits().max_buffer_size,
+            ..Default::default()
+        },
+        ..Default::default()
+    }))?;
     let module = device.create_shader_module(w::include_wgsl!("agouti.wgsl"));
     let format = w::TextureFormat::Rgba8Unorm;
     let z = w::TextureFormat::Depth32Float;
-    let make = |hair: bool| {
-        let layout = [Some(w::VertexBufferLayout {
-            array_stride: size_of::<Segment>() as u64,
-            step_mode: w::VertexStepMode::Instance,
-            attributes: &w::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4,3=>Float32x4,4=>Float32x4],
-        })];
+    let Camera { high, mid, deep } = coat.camera;
+    let ball = f64::from(u8::from(coat.body.is_none()));
+    let constants = [
+        ("ball", ball),
+        ("high", high.into()),
+        ("mid", mid.into()),
+        ("deep", deep.into()),
+    ];
+    let options = || w::PipelineCompilationOptions {
+        constants: &constants,
+        ..Default::default()
+    };
+    let make = |vertex: &str, fragment: &str, layout: &[Option<w::VertexBufferLayout>]| {
+        let topology = match vertex {
+            "body" => w::PrimitiveTopology::TriangleList,
+            _ => w::PrimitiveTopology::TriangleStrip,
+        };
         device.create_render_pipeline(&w::RenderPipelineDescriptor {
             label: None,
             layout: None,
             vertex: w::VertexState {
                 module: &module,
-                entry_point: Some(if hair { "ribbon" } else { "plate" }),
-                compilation_options: Default::default(),
-                buffers: if hair { &layout } else { &[] },
+                entry_point: Some(vertex),
+                compilation_options: options(),
+                buffers: layout,
             },
             primitive: w::PrimitiveState {
-                topology: w::PrimitiveTopology::TriangleStrip,
+                topology,
                 ..Default::default()
             },
             depth_stencil: Some(w::DepthStencilState {
@@ -47,8 +65,8 @@ pub(super) fn run(path: &Path, mode: &str, coat: &Coat) -> Result<()> {
             },
             fragment: Some(w::FragmentState {
                 module: &module,
-                entry_point: Some(if hair { "fibre" } else { "room" }),
-                compilation_options: Default::default(),
+                entry_point: Some(fragment),
+                compilation_options: options(),
                 targets: &[Some(w::ColorTargetState {
                     format,
                     blend: None,
@@ -59,13 +77,27 @@ pub(super) fn run(path: &Path, mode: &str, coat: &Coat) -> Result<()> {
             cache: None,
         })
     };
-    let plate = make(false);
-    let hair = make(true);
-    let buffer = device.create_buffer_init(&w::util::BufferInitDescriptor {
-        label: None,
-        contents: bytemuck::cast_slice(&coat.segments),
-        usage: w::BufferUsages::VERTEX,
-    });
+    let plate = make("plate", "room", &[]);
+    let hair = make(
+        "ribbon",
+        "fibre",
+        &[Some(w::VertexBufferLayout {
+            array_stride: size_of::<Segment>() as u64,
+            step_mode: w::VertexStepMode::Instance,
+            attributes: &w::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4,3=>Float32x4,4=>Float32x4,5=>Float32x4,6=>Float32x4],
+        })],
+    );
+    let upload = |contents: &[u8], usage| {
+        device.create_buffer_init(&w::util::BufferInitDescriptor {
+            label: None,
+            contents,
+            usage,
+        })
+    };
+    let buffer = upload(
+        bytemuck::cast_slice(&coat.segments),
+        w::BufferUsages::VERTEX,
+    );
     let uniform = device.create_buffer(&w::BufferDescriptor {
         label: None,
         size: 16,
@@ -92,6 +124,21 @@ pub(super) fn run(path: &Path, mode: &str, coat: &Coat) -> Result<()> {
     };
     let room_view = bind(&plate, &entries[..1]);
     let hair_view = bind(&hair, &entries);
+    let body = coat.body.as_ref().map(|b| {
+        let pipeline = make(
+            "body",
+            "skin",
+            &[Some(w::VertexBufferLayout {
+                array_stride: size_of::<[f32; 6]>() as u64,
+                step_mode: w::VertexStepMode::Vertex,
+                attributes: &w::vertex_attr_array![0=>Float32x3,1=>Float32x3],
+            })],
+        );
+        let view = bind(&pipeline, &entries[..1]);
+        let points = upload(bytemuck::cast_slice(&b.points), w::BufferUsages::VERTEX);
+        let tris = upload(bytemuck::cast_slice(&b.tris), w::BufferUsages::INDEX);
+        (pipeline, view, points, tris, b.tris.len() as u32 * 3)
+    });
     let (width, height) = if mode == "bench" {
         (1280, 720)
     } else {
@@ -204,6 +251,13 @@ pub(super) fn run(path: &Path, mode: &str, coat: &Coat) -> Result<()> {
             pass.set_pipeline(&plate);
             pass.set_bind_group(0, &room_view, &[]);
             pass.draw(0..4, 0..1);
+            if let Some((pipeline, view, points, tris, count)) = &body {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, view, &[]);
+                pass.set_vertex_buffer(0, points.slice(..));
+                pass.set_index_buffer(tris.slice(..), w::IndexFormat::Uint32);
+                pass.draw_indexed(0..*count, 0, 0..1);
+            }
             pass.set_pipeline(&hair);
             pass.set_bind_group(0, &hair_view, &[]);
             pass.set_vertex_buffer(0, buffer.slice(..));
