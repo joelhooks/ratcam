@@ -13,6 +13,34 @@ struct Take {
     bands: Option<Vec<spectrum::Bands>>,
     /// Booth journal (v1, 30 fps). Absent: the undirected program framing, unchanged.
     director: Option<crate::booth::Journal>,
+    /// A camera of the take's own: one `[zoom, x, y]` per output frame, as in `booth::Program`.
+    camera: Option<Vec<[f32; 3]>>,
+    /// Output frames, first and last included, where he keeps his eyes open.
+    #[serde(default)]
+    no_blink: Vec<[usize; 2]>,
+}
+
+/// Keeps his eyes open over chosen frames. It only takes or lets go while they are open, so a blink
+/// already under way finishes instead of snapping, and one hidden by a hold never shows half done.
+pub(super) struct Stare {
+    holds: Vec<[usize; 2]>,
+    on: bool,
+}
+
+impl Stare {
+    pub(super) fn new(holds: Vec<[usize; 2]>) -> Self {
+        Self { holds, on: false }
+    }
+
+    pub(super) fn apply(&mut self, frame: Option<usize>, rest: f32, rig: &mut ratcam_avatar::RigParams) {
+        if rig.lids <= rest + 0.02 {
+            self.on = frame.is_some_and(|f| self.holds.iter().any(|[a, b]| (*a..=*b).contains(&f)));
+        }
+        if self.on {
+            rig.lids = rig.lids.min(rest);
+            rig.auto_blink = false;
+        }
+    }
 }
 
 pub(super) fn run(
@@ -44,6 +72,23 @@ pub(super) fn run(
             crate::booth::Director::new(j, take.levels.len() as u32)
         })
         .transpose()?;
+    if let Some(camera) = &take.camera {
+        if camera.len() != take.levels.len() {
+            return Err(format!("camera has {} rows; it needs one per output frame, {}", camera.len(), take.levels.len()));
+        }
+        if let Some(i) = camera.iter().position(|[zoom, x, y]| {
+            !(0.2..=1.).contains(zoom) || !(0. ..=1.).contains(x) || !(0. ..=1.).contains(y)
+        }) {
+            return Err(format!("camera row {i} is {:?}; zoom must be 0.2 to 1, and x and y 0 to 1", camera[i]));
+        }
+        if director.is_some() {
+            return Err("a camera track and a director journal both move the camera; use one".into());
+        }
+    }
+    if let Some([a, b]) = take.no_blink.iter().find(|[a, b]| a > b || *b >= take.levels.len()) {
+        return Err(format!("no_blink {a} to {b} must run forward and end before frame {}", take.levels.len()));
+    }
+    let mut stare = Stare::new(take.no_blink);
     let mut s = live_session(w, h);
     s.call(Source::Cli, "live.set", take.settings, &CallOpts::default())
         .map_err(|e| e.message)?;
@@ -51,7 +96,13 @@ pub(super) fn run(
         return Err("a director journal needs the loaded character pack on the close_frame program lens \
             (settings.close_frame: true); the procedural fallback has no booth framing".into());
     }
+    if take.camera.is_some() && (s.avatar.is_none() || !s.live.close_frame) {
+        return Err("a camera track needs the loaded character pack and settings.close_frame: true".into());
+    }
     let setup = s.live.setup_shot;
+    if setup && take.camera.is_some() {
+        return Err("setup_shot and a camera track both cut the camera; use one".into());
+    }
     if setup && director.is_some() {
         return Err("setup_shot and a director journal both cut the camera; use one".into());
     }
@@ -93,6 +144,8 @@ pub(super) fn run(
         s.tick(dt);
         let saved = s.model.rig;
         idle.apply_at(&mut s, t, dt, now);
+        stare.apply(frame.checked_sub(take.warm_frames), saved.lids, &mut s.model.rig);
+        let lids = s.model.rig.lids;
         if let Some(out) = &mut shapes {
             if frame >= take.warm_frames {
                 let m = s.mouth_weights();
@@ -123,7 +176,12 @@ pub(super) fn run(
                 writeln!(out, "{row}").map_err(|e| e.to_string())?;
             }
         }
-        let program = if setup {
+        let program = if let Some(camera) = &take.camera {
+            frame.checked_sub(take.warm_frames).map(|i| {
+                let [zoom, x, y] = camera[i];
+                crate::booth::Program { zoom, at: [x, y], graphic: 0., id: None }
+            }).filter(|p| *p != crate::booth::stage::wide())
+        } else if setup {
             // The call comes up at output frame zero, and its heartbeat never stops.
             if frame >= take.warm_frames {
                 s.setup.up("replay-call-00001", now)?;
@@ -150,7 +208,7 @@ pub(super) fn run(
         let index = frame - take.warm_frames;
         let row = serde_json::json!({"frame":index,"t_rel_talk_onset":index as f64 / fps,
             "voice_src":s.live.stats.voice_src,"mouth":s.live.stats.mouth,
-            "listening":idle.actor.listening,"nod":idle.actor.nod(t as f32)});
+            "listening":idle.actor.listening,"nod":idle.actor.nod(t as f32),"lids":lids});
         writeln!(trace, "{row}").map_err(|e| e.to_string())?;
     }
     if setup {
