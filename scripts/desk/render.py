@@ -12,8 +12,11 @@ sys.path.append(str(Path(__file__).resolve().parent.parent / 'live'))
 import demo  # noqa: E402  the replay's own level and mouth-shape maths
 
 # Zoom, then where his face sits in the picture. Only `desk` leaves room for a card.
-# Every shot keeps a lifted ear inside the top edge. His ears to his chin fill most of the height, so the tight shots can't go tighter.
-SHOTS = dict(desk=(.85, .321, .46), wide=(.98, .5, .403), medium=(.85, .5, .46), near=(.80, .5, .486), close=(.75, .5, .514))
+# Every shot but `tight` keeps a lifted ear inside the top edge. His ears to his chin fill most of the height, so those can't go tighter.
+# `tight` is the punch-in for a reveal. It cuts through both ears on purpose, so his ears can't move while it is up.
+SHOTS = dict(desk=(.85, .321, .46), wide=(.98, .5, .403), medium=(.85, .5, .46), near=(.80, .5, .486), close=(.75, .5, .514),
+             tight=(.54, .5, .42))
+CROPS_EARS = ('tight',)
 SHUT = .5       # a lid this far down reads as a blink
 # How far the ears go, and the frames they take to get there and to come back. Up and flick start 2 frames early, so they land on the word.
 EARS = dict(up=(1., 4, 16), flick=(.8, 2, 7), back=(.55, 9, 11))
@@ -117,6 +120,16 @@ def ears(moves, frames, lines):
         rows.append([m['move'], ear, max(a, 0), min(b + fall, frames - 1), min(a + rise, frames - 1)])
     up *= 1 - back[:, None] / EARS['back'][0]       # ears that lie flat don't lift
     return rows, np.column_stack([up, back]).round(4).tolist()
+
+
+def ears_in_shot(rows, moves):
+    """Refuse an ear move that runs, or is still settling, while the camera is on a shot that crops his ears."""
+    for shot, first, last, creep in moves:
+        crops = next((s for s in (shot, creep) if s in CROPS_EARS), None)
+        for move, _, a, b, _ in rows if crops else ():
+            if a <= last and first <= b:
+                raise Refused(f'the {move} ear move runs over frames {a} to {b}, but the camera is on {crops} for frames {first} to {last}, '
+                              f'which crops his ears. Move one of them, or use close instead of {crops}')
 
 
 def take(sound, frames, track, open_eyes, seed, settings, ears=None):

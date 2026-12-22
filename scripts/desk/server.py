@@ -30,7 +30,8 @@ def text(limit, about):
 
 
 LINE = {'type': 'integer', 'minimum': 1}
-SHOT = {'type': 'string', 'enum': list(SHOTS)}
+SHOT = {'type': 'string', 'enum': list(SHOTS), 'description': 'desk leaves room for a card. wide shows his paws. medium, near and close each go a little '
+        'closer. tight is a hard punch-in for a reveal: it crops his ears, so no ear move can run while it is up.'}
 MOMENT = {
     'line': {'type': 'integer', 'minimum': 0, 'description': 'Spoken line it starts on, from 1. 0 is the first frame.'},
     'word': text(100, 'Word or phrase it starts on. Leave out for the start of the line.'),

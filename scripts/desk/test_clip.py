@@ -318,7 +318,11 @@ class Clip(Case):
         up, side = .3625, .2354     # how far a lifted ear reaches above his face, and a resting one beside it, at zoom 1
         for name, (zoom, x, y) in SHOTS.items():
             with self.subTest(name):
-                self.assertGreaterEqual((y - up / zoom) * 1080, 30)
+                if name in render.CROPS_EARS:       # deep enough into a resting ear to look meant
+                    self.assertLessEqual((y - .35 / zoom) * 1080, -150)
+                else:
+                    self.assertGreaterEqual((y - up / zoom) * 1080, 30)
+        self.assertGreater(SHOTS['near'][0] / SHOTS['tight'][0], 1.4)       # a punch-in he visibly jumps on
         zoom, x, _ = SHOTS['desk']
         self.assertLessEqual((x + side / zoom) * 1920, AT[0] - 30)
 
@@ -378,6 +382,21 @@ class Clip(Case):
         self.assertEqual(got['ears'][2], ['back', 'both', second, cut['frames'] - 1, second + 9])
         self.card()
         self.assertEqual(self.studio.producer_cut('film')['ears'], got['ears'])
+
+    def test_ears_stay_still_while_a_shot_crops_them(self):
+        cut = self.cut()
+        write(self.style / 'settings.json', {'new_ears': True})
+        punch = [MOVES[0], dict(shot='tight', line=3)]
+        at = round(cut['lines'][2]['starts'] * 30)
+        for moves, row in ((punch, dict(move='up', line=3)), (punch, dict(move='back', line=2)),
+                           (punch, dict(move='up', line=3, extra_seconds=-.2)),        # still settling as the camera cuts in
+                           ([MOVES[0], dict(shot='near', line=3, creep_to='tight')], dict(move='up', line=3))):
+            with self.subTest(row=row, moves=moves), self.assertRaisesRegex(Refused, f'on tight for frames {at} to .* or use close'):
+                self.studio.desk_render('film', moves, ears=[row])
+        self.assertEqual(self.renderer.takes, [])
+        got = self.studio.desk_render('film', punch, ears=[dict(move='up', line=1)])
+        self.assertLess(got['ears'][0][3], at)
+        self.assertEqual(self.renderer.takes[0]['camera'][at], list(SHOTS['tight']))
 
     def test_ear_moves_he_cannot_make_are_refused(self):
         self.cut()
