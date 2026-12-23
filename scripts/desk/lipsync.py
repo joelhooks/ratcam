@@ -11,14 +11,16 @@ Every offset is in milliseconds, and positive means the sound is early (audio le
 """
 import argparse
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
 
-import numpy as np
+os.environ.setdefault('OPENBLAS_NUM_THREADS', '4')       # before numpy loads: it would take every core, and barely be faster
+import numpy as np  # noqa: E402
 
-import hear
-from common import Refused, read, sha256, write
+import hear  # noqa: E402
+from common import Refused, read, sha256, write  # noqa: E402
 
 RATE, HOP = 16000, 5            # samples a second for listening, and milliseconds between steps of every track
 WIDE, BLOCK = 640, 8            # the picture is measured this wide, in blocks this big
@@ -27,7 +29,8 @@ DARKS = 35, 50, 70              # brightness, of 255, under which a pixel could 
 SEARCH, NEAR = 1000, 300        # how far out, in ms, the film may be, and how far from that one section may be
 ENOUGH = 3600                   # frames of one shot to look for the mouth in
 SPEECH, OPEN = .3, .3           # how loud counts as speech, and how open counts as open, each from 0 to 1
-LEAST_SPEECH, LEAST_FIT = .6, .4        # a section needs this many seconds of speech, and this good a match, to be measured
+LEAST_SPEECH, LEAST_FIT = .5, .4        # a section needs this many seconds of speech, and this good a match, to be measured
+FAR_FIT, BETTER = .6, .15       # a section found further out than NEAR needs this good a match, and one this much better than any near it
 LONG_OPEN = .3                  # seconds a mouth may hang open in silence
 LIPS_SHUT = .5                  # viseme_m + viseme_b in the driver when the lips meet
 SHAPES = {'viseme_aa': 1., 'viseme_oh': .8, 'viseme_ee': .6}
@@ -39,6 +42,8 @@ def run(*command, timeout=900):
         done = subprocess.run(command, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL)
     except FileNotFoundError:
         raise RuntimeError(f'{command[0]} is not installed') from None
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f'{command[0]} took over {timeout} s and was stopped') from None
     if done.returncode:
         raise Refused(f'{command[0]} could not read the film: {done.stderr.decode(errors="replace").strip()[-300:]}')
     return done.stdout
@@ -54,7 +59,9 @@ def probe(film):
     a, b = map(int, video['avg_frame_rate'].split('/'))
     if not a or not b or a / b > 120:
         raise Refused(f'{film.name} has no usable frame rate')
-    return a / b, video['width'], video['height']
+    # ffmpeg turns a film shot on its side the right way up as it reads it, so the size has to turn too.
+    turned = any(round(float(d.get('rotation', 0))) % 180 for d in video.get('side_data_list', []))
+    return a / b, *(video[k] for k in (('height', 'width') if turned else ('width', 'height')))
 
 
 def heard(delay_ms):
@@ -108,7 +115,8 @@ def look(film, fps, width, height):
 def shots(jumps, fps):
     """[first, last + 1] frames between hard cuts. A mouth has to be found again after each."""
     usual = np.median(jumps[1:]) if len(jumps) > 1 else 0
-    cuts = [i for i in range(1, len(jumps)) if jumps[i] > max(4., 6 * usual)]
+    # A cut is one frame that stands out. A quick move is a run of them.
+    cuts = [i for i in range(1, len(jumps)) if jumps[i] > max(4., 6 * usual, 3 * np.median([*jumps[max(1, i - 3):i], *jumps[i + 1:i + 4], 0]))]
     edges = [0, *cuts, len(jumps)]
     return [[a, b] for a, b in zip(edges, edges[1:]) if b > a]
 
@@ -172,8 +180,9 @@ def find_mouth(dark, guide, fps, box=None):
     if box:
         yy, xx = np.mgrid[:high, :wide]
         allowed = (xx + 1 > box[0] * wide) & (xx < box[2] * wide) & (yy + 1 > box[1] * high) & (yy < box[3] * high)
-    # Far enough round that no real shift is among them. A short shot leaves no room, so it has only LEAST_FIT to pass.
-    wrong = [int(k) for k in np.linspace(3 * reach, n - 3 * reach, 9)] if n > 8 * reach else []
+    # Far enough round that no real shift is among them. A short shot leaves no room for that, so there it is played backwards.
+    wrong = [np.roll(guide, int(k)) for k in np.linspace(3 * reach, n - 3 * reach, 9)] if n > 8 * reach else \
+        [np.roll(guide[::-1], int(k)) for k in np.linspace(0, n, 9, endpoint=False)]
     best, luck = (0.,), 0.
     for size in PATCHES:
         flat = patches(dark, size)
@@ -188,7 +197,7 @@ def find_mouth(dark, guide, fps, box=None):
             g = ((g - g.mean()) / g.std()).astype(np.float32)
             return np.max([np.roll(g, k) @ z / n for k in range(-reach, reach + 1)], 0)
         real = fits(guide)
-        luck = max([luck, *(float(fits(np.roll(guide, k)).max()) for k in wrong)])
+        luck = max([luck, *(float(fits(g).max()) for g in wrong)])
         if real.max() > best[0]:
             at = keep[real.argmax()]
             best = float(real.max()), size, *np.unravel_index(at, (kinds, high, wide))
@@ -207,6 +216,8 @@ def picture(dark, jumps, guide, fps, box=None):
         got = find_mouth(dark[a:b], guide[a:b], fps, box)
         found.append(dict(first=a, last=b - 1, mouth=got and got[1]))
         if got:
+            # Openness is judged against the shot's own narrowest and widest, so say how narrow the narrowest really was.
+            found[-1]['narrowest'] = round(float(got[0].min() / max(np.percentile(got[0], 97), 1e-6)), 2)
             track[a:b], seen[a:b] = level(got[0]), True
     return track, seen, found
 
@@ -270,17 +281,24 @@ def stretches(on, least):
     return [(int(a), int(b)) for a, b in zip(edges[::2], edges[1::2]) if b - a >= least]
 
 
+def line_up(sound, mouth, a, b, middle):
+    """The offset of one section. It should be near the offset of the whole film, but a line that slipped is further out."""
+    near, far = [offset(match(sound, mouth, a, b, reach, middle), reach, middle) for reach in (NEAR, SEARCH)]
+    return far if far and far[1] >= FAR_FIT and (near is None or far[1] > near[1] + BETTER) else near
+
+
 def sections(sound, mouth, usable, seconds, middle):
-    """The offset of each stretch of the film, looked for near the offset of the whole. A last scrap joins the one before it."""
+    """The offset of each stretch of the film. A last scrap joins the one before it."""
     step, rows = round(seconds * 1000 / HOP), []
     starts = [s for s in range(0, len(sound), step) if len(sound) - s >= step / 2] or [0]
     for a, b in zip(starts, [*starts[1:], len(sound)]):
-        row = dict(start=round(a * HOP / 1000, 2), end=round(b * HOP / 1000, 2), offset_ms=None, fit=None)
-        if (sound[a:b] > SPEECH).sum() * HOP / 1000 < LEAST_SPEECH:
+        speech = round(float((sound[a:b] > SPEECH).sum() * HOP / 1000), 2)
+        row = dict(start=round(a * HOP / 1000, 2), end=round(b * HOP / 1000, 2), speech=speech, offset_ms=None, fit=None)
+        if speech < LEAST_SPEECH:
             row['why'] = 'too little speech'
         elif usable[a:b].mean() < .8:
             row['why'] = 'no mouth found'
-        elif got := offset(match(sound, mouth, a, b, NEAR, middle), NEAR, middle):
+        elif got := line_up(sound, mouth, a, b, middle):
             row['offset_ms'], row['fit'] = got
         else:
             row['why'] = 'no clear match'
@@ -328,7 +346,7 @@ def measure(film, timing=None, driver=None, section_seconds=2., mouth=None, limi
     if driver and use == 'picture' and follows and abs(follows[0]) > 1500 / fps:
         notes.append(f'the mouth in the film is {abs(follows[0]):.0f} ms {"behind" if follows[0] > 0 else "ahead of"} the driver, so the film was not put together from it as is')
     if driver and use == 'driver':
-        notes.append('no mouth could be followed in the picture, so this rests on the driver alone. It would miss a fault made after the driver')
+        notes.append('no mouth could be followed in the picture, so this rests on the driver alone and can\'t pass. The mouth in the film may never have moved')
     if found and use == 'picture' and not seen.all():
         notes.append(f'no mouth could be followed in {(~seen).sum() / fps:.1f} s of the film')
 
@@ -357,9 +375,9 @@ def measure(film, timing=None, driver=None, section_seconds=2., mouth=None, limi
         if use and moved:
             lips = []
             for c in closures(said):
-                # The lips may meet a frame either side of the sound's own time, after taking out the offset already reported.
+                # The lips may meet a frame early, after taking out the offset already reported. Rounded outwards, so 1 ms can't make a miss.
                 shift = (late + out['offset_ms']) / 1000
-                a, b = [int(np.clip(round((t + shift) * fps) + k, 0, frames - 1)) for t, k in ((c['at'], -1), (c['until'], 1))]
+                a, b = [int(np.clip(k, 0, frames - 1)) for k in (np.floor((c['at'] + shift) * fps) - 1, np.ceil((c['until'] + shift) * fps))]
                 row = dict(sound=c['sound'], word=c['word'], at=round(c['at'] + late / 1000, 2), first=a, last=b)
                 if shut is not None:
                     row['driver_shut'] = bool(shut[a:b + 1].max() >= LIPS_SHUT)
@@ -367,8 +385,12 @@ def measure(film, timing=None, driver=None, section_seconds=2., mouth=None, limi
                     row['picture_open'] = round(float(drawn[a:b + 1].min()), 2)
                 if len(row) > 5:
                     lips.append(row)
+            narrow = max((s['narrowest'] for s in found if s['mouth']), default=0)
+            if narrow > OPEN:
+                notes.append(f'in one shot the mouth never got narrower than {narrow:.0%} of its widest, so M, B and P there may look more shut than they are')
     # What can be seen counts. The driver only decides where the picture can't.
-    out['closures'] = lips and dict(checked=len(lips), missed=[r for r in lips if (r['picture_open'] >= OPEN if 'picture_open' in r else not r['driver_shut'])])
+    out['closures'] = lips and dict(checked=len(lips), missed=[r for r in lips if (r['picture_open'] >= OPEN if 'picture_open' in r else not r['driver_shut'])],
+                                    conflicts=[r for r in lips if 'driver_shut' in r and 'picture_open' in r and r['driver_shut'] != (r['picture_open'] < OPEN)])
     if lips is None and not said:
         notes.append('no timing.json was given, so M, B and P closures were not checked')
     hangs = []
@@ -377,20 +399,26 @@ def measure(film, timing=None, driver=None, section_seconds=2., mouth=None, limi
         quiet = np.convolve(sound > SPEECH / 2, np.ones(3), 'same') == 0
         hangs = [dict(start=round(a * HOP / 1000, 2), end=round(b * HOP / 1000, 2)) for a, b in stretches(quiet & (m > OPEN) & ok, LONG_OPEN * 1000 / HOP)]
     out['open_in_silence'], out['notes'] = hangs, notes
-    return dict(seconds=round(frames / fps, 2), fps=round(fps, 3), frames=frames, **out)
+    return dict(seconds=round(frames / fps, 2), fps=round(fps, 3), frames=frames, width=width, height=height, **out)
 
 
 def judge(got, limits):
     """Each check with what it rested on. Not being able to tell is never a pass."""
     at, known = got['offset_ms'], [r for r in got['sections'] if r['offset_ms'] is not None]
     spoken = [r for r in got['sections'] if r.get('why') != 'too little speech']
-    checks = [dict(check='offset', result='unclear' if at is None else 'pass' if abs(at) <= limits['offset_ms'] else 'fail', value_ms=at,
+    small = sum(r['speech'] for r in got['sections'] if r.get('why') == 'too little speech')
+    lead_max, lag_max = limits['section_lead_ms'], limits['section_lag_ms']
+    checks = [dict(check='picture', result='pass' if got['measured_from'] == 'picture' else 'unclear', limit='a mouth is seen to move with the voice',
+                   rested_on={'picture': 'the finished film', 'driver': 'nothing seen; only the driver could be measured'}.get(got['measured_from'], 'nothing seen')),
+              dict(check='offset', result='unclear' if at is None else 'pass' if abs(at) <= limits['offset_ms'] else 'fail', value_ms=at,
                    limit=f'within {limits["offset_ms"]:g} ms either way', rested_on=got['measured_from'] or 'no mouth could be followed')]
     lead, lag = max((r['offset_ms'] for r in known), default=None), min((r['offset_ms'] for r in known), default=None)
-    bad = [r for r in known if r['offset_ms'] > limits['section_lead_ms'] or -r['offset_ms'] > limits['section_lag_ms']]
-    checks.append(dict(check='sections', result='fail' if bad else 'pass' if known and len(known) * 2 >= len(spoken) else 'unclear', most_early_ms=lead, most_late_ms=lag,
-                       limit=f'sound at most {limits["section_lead_ms"]:g} ms early and {limits["section_lag_ms"]:g} ms late',
-                       rested_on=f'{len(known)} of {len(spoken)} sections with speech could be measured'))
+    bad = [r for r in known if r['offset_ms'] > lead_max or -r['offset_ms'] > lag_max]
+    checks.append(dict(check='sections', result='fail' if bad else 'pass' if known and len(known) == len(spoken) else 'unclear', most_early_ms=lead, most_late_ms=lag,
+                       limit=f'sound at most {lead_max:g} ms early and {lag_max:g} ms late',
+                       rested_on=f'{len(known)} of {len(spoken)} sections with enough speech could be measured' + (f'; {small:.1f} s of speech was in sections with too little to measure' if small >= .1 else '')))
+    ways = {'sound_early' if at > 0 else 'sound_late'} if at is not None and abs(at) > limits['offset_ms'] else set()
+    got['wrong_way'] = sorted(ways | {'sound_early' if r['offset_ms'] > 0 else 'sound_late' for r in bad})
     results = [c['result'] for c in checks]
     return checks, 'fail' if 'fail' in results else 'unclear' if 'unclear' in results else 'pass'
 
@@ -421,8 +449,14 @@ def words(r):
             why = [f'the driver {"shuts" if x["driver_shut"] else "does not shut"} them'] if 'driver_shut' in x else []
             why += [f'the picture gets down to {x["picture_open"]:.0%} open'] if 'picture_open' in x else []
             out.append(f'  - {x["sound"]} in "{x["word"]}" at {x["at"]:g} s, frames {x["first"]} to {x["last"]}: {", ".join(why)}.')
+        if c['conflicts']:
+            out.append(f'- **Picture against driver:** they disagree on {len(c["conflicts"])}: '
+                       + '; '.join(f'{x["sound"]} in "{x["word"]}" at {x["at"]:g} s, driver {"shut" if x["driver_shut"] else "open"}, picture {x["picture_open"]:.0%} open' for x in c['conflicts']) + '.')
     else:
         out.append('- **M, B and P:** not checked.')
+    seen = [s for s in m['shots'] if s['mouth']]
+    if seen:
+        out.append(f'- **Narrowest the mouth got,** as a share of its widest: {", ".join(f"{s["narrowest"]:.0%} in frames {s["first"]} to {s["last"]}" for s in seen)}.')
     out += [f'- **Open in silence:** {h["start"]:g} to {h["end"]:g} s.' for h in m['open_in_silence']] or ['- **Open in silence:** none.']
     out += [f'- **Note:** {n[0].upper()}{n[1:]}.' for n in m['notes']]
     if r['agree'] is False:
@@ -439,6 +473,10 @@ def review(film, timing=None, driver=None, out=None, section_seconds=2., mouth=N
         raise Refused(f'there is no folder at {out}')
     if mouth is not None and not (len(mouth) == 4 and 0 <= mouth[0] < mouth[2] <= 1 and 0 <= mouth[1] < mouth[3] <= 1):
         raise Refused('mouth is [left, top, right, bottom], each from 0 to 1 of the picture')
+    if not 1 <= section_seconds <= 60:
+        raise Refused('section_seconds must be from 1 to 60')
+    if not all(0 <= v <= SEARCH for v in (limits or {}).values()):
+        raise Refused(f'limits must be from 0 to {SEARCH} ms')
     if not abs(audio_delay_ms) <= SEARCH:
         raise Refused(f'audio_delay_ms must be from -{SEARCH} to {SEARCH}')
     limits = {**LIMITS, **(limits or {})}
@@ -446,15 +484,28 @@ def review(film, timing=None, driver=None, out=None, section_seconds=2., mouth=N
     with open(film, 'rb') as f:
         digest = sha256(f.read())
     result = dict(contract=1, film=film.name, film_sha256=digest, sign='positive is sound early', audio_delay_ms=audio_delay_ms, limits=limits, measured=got,
-                  judge=listener.review(film, digest, got, out, heard(audio_delay_ms)) if listener else dict(status='not asked'))
-    heard_as = {'in_sync': 'pass', 'sound_early': 'fail', 'sound_late': 'fail'}.get(result['judge'].get('overall'))
-    result['agree'] = heard_as == got['verdict'] if heard_as and got['verdict'] != 'unclear' else None
-    write(out / 'lipsync.json', result)
-    write(out / 'lipsync.md', words(result).encode())
+                  judge=dict(status='unfinished', model=hear.MODEL, why='it was still being asked when this was written') if listener else dict(status='not asked'), agree=None)
+
+    def save():
+        write(out / 'lipsync.json', result)
+        write(out / 'lipsync.md', words(result).encode())
+    save()                  # what was measured is kept, whatever becomes of the judge
+    if listener:
+        result['judge'] = listener.review(film, digest, got, out, heard(audio_delay_ms))
+        result['agree'] = agree(got, result['judge'])
+        save()
     return result
 
 
-def main():
+def agree(got, judge):
+    """Whether the judge heard what was measured, and the same way round. None if either couldn't tell."""
+    said = set(judge.get('overalls', [])) & {'in_sync', 'sound_early', 'sound_late'}
+    if not said or got['verdict'] == 'unclear':
+        return None
+    return said == {'in_sync'} if got['verdict'] == 'pass' else bool(said & set(got['wrong_way']))
+
+
+def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     cli.add_argument('film')
     cli.add_argument('--timing', help='timing.json for the voice in this film')
@@ -468,13 +519,16 @@ def main():
     cli.add_argument('--judge', action='store_true', help=f'also send the sound and mouth pictures to {hear.MODEL}')
     cli.add_argument('--judge-url', help='Responses API address, ending in /responses')
     cli.add_argument('--judge-key-command', help='command that prints the key for it')
-    a = cli.parse_args()
+    a = cli.parse_args(argv)
     if a.judge and not a.judge_url:
         cli.error('--judge needs --judge-url')
     try:
-        got = review(a.film, a.timing, a.driver, a.out, a.section_seconds, a.mouth, hear.Listener(a.judge_url, a.judge_key_command) if a.judge else None,
-                     {k: getattr(a, k) for k in LIMITS}, a.audio_delay_ms)
-    except Refused as e:
+        listener = hear.Listener(a.judge_url, a.judge_key_command) if a.judge else None
+    except ValueError as e:
+        cli.error(str(e))
+    try:
+        got = review(a.film, a.timing, a.driver, a.out, a.section_seconds, a.mouth, listener, {k: getattr(a, k) for k in LIMITS}, a.audio_delay_ms)
+    except (Refused, RuntimeError, OSError) as e:
         raise SystemExit(f'refused: {e}') from None
     print(words(got))
 

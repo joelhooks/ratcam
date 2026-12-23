@@ -18,6 +18,7 @@ from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
 import hear
+import lipsync  # noqa: F401  first, because it holds numpy to a few cores
 from cards import MAX_IMAGES, SLUG, Executor, Refused
 from common import LEFT
 from lipsync import LIMITS, SEARCH
@@ -231,9 +232,13 @@ async def main():
         cli.error('--voice needs --voice-usd, so its spending can be logged')
     if a.renderer and not a.device:
         cli.error('--renderer needs --device, so a shot drawn on anything else is refused')
+    try:
+        listener = a.judge_url and hear.Listener(a.judge_url, a.judge_key_command)
+    except ValueError as e:
+        cli.error(str(e))
     server = application(Studio(a.work, a.style, Executor(a.executor, a.account), a.alarm_usd,
                                 voice=a.voice and Voice(a.voice, a.voice_usd), renderer=a.renderer and Renderer(a.renderer, a.device),
-                                listener=a.judge_url and hear.Listener(a.judge_url, a.judge_key_command)))
+                                listener=listener))
     async with stdio_server() as (r, w):
         await server.run(r, w, server.create_initialization_options())
 

@@ -4,16 +4,20 @@
 # ///
 """Run `uv run scripts/desk/test_lipsync.py`. No network: the films are drawn here and the judge is a fake on this machine."""
 import base64
+import contextlib
 import http.server
+import io
 import json
 import subprocess
 import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 from mcp.shared.memory import create_connected_server_and_client_session
+from PIL import Image
 
 import hear
 import lipsync
@@ -43,11 +47,17 @@ def openness(t, talk):
     return np.max([np.where((t > a) & (t < b), np.sin(np.pi * np.clip((t - a) / (b - a), 0, 1)), 0) for a, b in talk], 0)
 
 
-def film(path, early=0., mouth=None, stretch=1., still=False, seed=3):
-    """A face with a mouth that opens for each syllable, and a buzz `early` ms before it. `stretch` makes the sound drift."""
+def film(path, early=0., mouth=None, stretch=1., still=False, seed=3, slip=None, cut=None, turned=False):
+    """A face with a mouth that opens for each syllable, and a buzz `early` ms before it. `stretch` makes the sound drift.
+
+    `slip` is (from, to, ms): the sound in that stretch is that much earlier. `cut` is a second at which the picture jumps to
+    another framing. `turned` stores it on its side with a note to turn it back, as a phone does."""
     talk, n = syllables(seed), FPS * SECONDS
     t = np.arange(RATE * SECONDS) / RATE
-    said = openness((t + early / 1000) * stretch, talk)
+    when = (t + early / 1000) * stretch
+    if slip:
+        when = np.where((t >= slip[0]) & (t < slip[1]), when + slip[2] / 1000, when)
+    said = openness(when, talk)
     noise = np.random.default_rng(1)
     sound = said * (.25 * np.sign(np.sin(2 * np.pi * 140 * t)) + .1 * noise.standard_normal(len(t)))
     raw = path.with_suffix('.pcm')
@@ -59,16 +69,22 @@ def film(path, early=0., mouth=None, stretch=1., still=False, seed=3):
     face = 150 + 25 * np.sin(xx / 9) * np.cos(yy / 7)
     p = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', f'{w}x{h}', '-framerate', str(FPS), '-i', '-',
                           '-f', 's16le', '-ar', str(RATE), '-ac', '1', '-i', str(raw), '-map', '0:v', '-map', '1:a',
-                          '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', str(path)], stdin=subprocess.PIPE)
+                          *(['-vf', 'transpose=clock'] if turned else []), '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', str(path)], stdin=subprocess.PIPE)
     for i in range(n):
         sway = 6 * np.sin(i / 40)
         g = face + noise.normal(0, 3, face.shape)
         g[(xx - 200) ** 2 + (yy - 120) ** 2 < 18 ** 2] = 20                      # an eye that never moves
-        if not still:
+        if still is False or still is not True and i < still * FPS:
             g[((xx - 330 - sway) / 42) ** 2 + ((yy - 250) / (1 + 24 * mouth[i])) ** 2 < 1] = 15
+        if cut and i >= cut * FPS:
+            g = np.roll(g, 160, 1) + 30 * (np.roll(g, 160, 1) > 60)
         p.stdin.write(np.clip(g, 0, 255).astype(np.uint8).tobytes())
     p.stdin.close()
     assert p.wait() == 0
+    if turned:
+        flat = path.with_name('flat-' + path.name)
+        path.rename(flat)
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-display_rotation:v:0', '90', '-i', str(flat), '-c', 'copy', str(path)], check=True)
     return path
 
 
@@ -86,6 +102,8 @@ class Judge(http.server.BaseHTTPRequestHandler):
         self.send_response(status)
         if status == 302:
             self.send_header('Location', '/elsewhere')
+        if self.server.cut_short:
+            self.send_header('Content-Length', '999999')
         self.end_headers()
         self.wfile.write(json.dumps(body).encode())
 
@@ -150,7 +168,7 @@ class LipSync(unittest.TestCase):
         for path, limits, want in ((early, dict(offset_ms=120), ['pass', 'fail']), (early, dict(offset_ms=120, section_lead_ms=125), ['pass', 'pass']),
                                    (late, dict(offset_ms=120), ['pass', 'pass']), (late, dict(offset_ms=120, section_lag_ms=45), ['pass', 'fail'])):
             with self.subTest(path=path.name, limits=limits):       # early sound is held to a tighter limit than late
-                self.assertEqual([c['result'] for c in self.look(path, limits=limits)['checks']], want)
+                self.assertEqual([c['result'] for c in self.look(path, limits=limits)['checks'][1:]], want)
 
     def test_a_face_that_never_moves_is_unclear_not_a_pass(self):
         got = self.look(film(self.films / 'still.mp4', still=True))
@@ -159,6 +177,51 @@ class LipSync(unittest.TestCase):
     def test_a_mouth_saying_something_else_does_not_pass(self):
         got = self.look(film(self.films / 'other.mp4', mouth=openness(np.arange(FPS * SECONDS) / FPS, syllables(8))))
         self.assertNotEqual(got['verdict'], 'pass')
+
+    def test_one_slipped_line_in_a_good_film_never_passes(self):
+        for ms in (400, -400, 250, -250):
+            with self.subTest(ms=ms):
+                got = self.look(film(self.films / 'slip.mp4', slip=(4, 6, ms)))
+                self.assertLess(abs(got['offset_ms']), FRAME)               # the film as a whole looks fine
+                self.assertEqual(got['verdict'], 'fail')
+                self.assertAlmostEqual(next(s['offset_ms'] for s in got['sections'] if s['start'] == 4), ms, delta=FRAME)
+
+    def test_a_line_that_cannot_be_matched_is_unclear(self):
+        t = np.arange(FPS * SECONDS) / FPS
+        got = self.look(film(self.films / 'froze.mp4', mouth=np.where((t >= 4) & (t < 6), 0, openness(t, syllables()))))
+        self.assertEqual(([s.get('why') for s in got['sections'] if s['start'] == 4], got['verdict']), (['no clear match'], 'unclear'))
+
+    def test_the_mouth_is_found_again_after_a_hard_cut(self):
+        got = self.look(film(self.films / 'cut.mp4', cut=5))
+        self.assertEqual([(s['first'], s['last']) for s in got['shots']], [(0, 149), (150, 299)])
+        before, after = [s['mouth'][0] for s in got['shots']]
+        self.assertAlmostEqual(after - before, 160 / 640, delta=.08)
+        self.assertEqual((got['verdict'], abs(got['offset_ms']) < FRAME), ('pass', True))
+        got = self.look(film(self.films / 'cutslip.mp4', cut=5, slip=(5, 10, 200)))
+        self.assertEqual(got['verdict'], 'fail')
+
+    def test_a_short_shot_with_somebody_elses_sound_finds_no_mouth(self):
+        fps, w, h = lipsync.probe(self.good)
+        dark, _ = lipsync.look(self.good, fps, w, h)
+        t = np.arange(4 * FPS) / FPS
+        self.assertIsNotNone(lipsync.find_mouth(dark[:4 * FPS], openness(t, syllables()), fps))
+        for seed in range(20, 32):
+            self.assertIsNone(lipsync.find_mouth(dark[:4 * FPS], openness(t, syllables(seed)), fps), seed)
+
+    def test_a_film_shot_on_its_side(self):
+        path = film(self.films / 'turned.mp4', 80, turned=True)
+        got = self.look(path)
+        self.assertEqual((got['width'], got['height']), SIZE)
+        self.assertLess(abs(got['offset_ms'] - 80), FRAME)
+        self.assertAlmostEqual(got['shots'][0]['mouth'][1], self.look(self.good)['shots'][0]['mouth'][1], delta=.1)
+        # The judge sees it upright too: the same frames as the film stored the usual way.
+        plain, box = film(self.films / 'plain.mp4', 80), got['shots']
+        a, b = [np.asarray(Image.open(io.BytesIO(next(hear.sheets(p, 0, 1, box, FPS, *SIZE))[1])).convert('L')).astype(float) for p in (path, plain)]
+        self.assertLess(np.abs(a - b).mean(), 6)
+
+    def test_a_mouth_box_is_kept_to(self):
+        self.assertEqual(self.look(self.good, mouth=[.4, .55, .65, .85])['verdict'], 'pass')
+        self.assertEqual(self.look(self.good, mouth=[.25, .2, .38, .45])['verdict'], 'unclear')       # the eye
 
     # ---------- the driver ----------
 
@@ -177,10 +240,12 @@ class LipSync(unittest.TestCase):
         self.assertEqual(got['verdict'], 'pass')                    # what is seen decides
         self.assertIn('behind the driver', ' '.join(got['notes']))
 
-    def test_the_driver_stands_in_when_no_mouth_can_be_seen(self):
+    def test_a_frozen_face_never_passes_on_its_driver(self):
         got = self.look(film(self.films / 'still2.mp4', still=True), driver=self.driver())
-        self.assertEqual((got['verdict'], got['measured_from']), ('pass', 'driver'))
+        self.assertEqual((got['verdict'], got['measured_from'], abs(got['offset_ms']) < FRAME), ('unclear', 'driver', True))
         self.assertIn('rests on the driver alone', got['notes'][0])
+        got = self.look(self.films / 'still2.mp4', driver=self.driver(late=200))
+        self.assertEqual(got['verdict'], 'fail')                    # it can still show a fault
 
     # ---------- closures and open holds ----------
 
@@ -206,6 +271,24 @@ class LipSync(unittest.TestCase):
         self.assertLessEqual(len(got['closures']['missed']), 2)
         self.assertEqual(got['verdict'], 'pass')                    # a flag, not a verdict
 
+    def test_a_driver_that_disagrees_with_the_picture_is_reported(self):
+        path, lines = self.timing()
+        rows = [json.loads(r) for r in self.driver().read_text().splitlines()]
+        for r in rows:
+            r['channels']['viseme_b'] = float(any(a - .04 <= r['time'] <= b + .04 for a, b in ((x['starts'][0], x['ends'][0]) for x in lines[1:])))
+        (self.out / 'driver.jsonl').write_text('\n'.join(map(json.dumps, rows)))
+        got = self.look(self.good, timing=path, driver=self.out / 'driver.jsonl')
+        self.assertEqual((got['closures']['missed'], [c['at'] for c in got['closures']['conflicts']]), ([], [round(lines[0]['starts'][0] + got['timing_moved_ms'] / 1000, 2)]))
+        self.assertIn('Picture against driver', (self.out / 'lipsync.md').read_text())
+
+    def test_a_mouth_that_never_shuts_is_pointed_out(self):
+        path, _ = self.timing()
+        t = np.arange(FPS * SECONDS) / FPS
+        got = self.look(film(self.films / 'agape.mp4', mouth=.5 + .5 * openness(t, syllables())), timing=path)
+        self.assertGreater(got['shots'][0]['narrowest'], .4)
+        self.assertIn('never got narrower', ' '.join(got['notes']))
+        self.assertLess(self.look(self.good, timing=path)['shots'][0]['narrowest'], .3)
+
     def test_which_letters_shut_the_lips(self):
         said = [(c, i / 10, (i + 1) / 10, w) for i, (c, w) in enumerate((c, w) for w in ('happy', 'phone', 'climb', 'psalm', 'number') for c in w)]
         self.assertEqual([(c['sound'], c['word']) for c in lipsync.closures(said)],
@@ -226,18 +309,35 @@ class LipSync(unittest.TestCase):
         (self.out / 'junk.jsonl').write_text('{"jaw": 1}')
         for why, path, kw in (('needs both', silent, {}), ('no film', self.out / 'none.mp4', {}), ('driver must be', self.good, dict(driver=self.out / 'junk.jsonl')),
                               ('timing.json needs', self.good, dict(timing=self.out / 'junk.jsonl')), ('mouth is', self.good, dict(mouth=[.5, 0, .2, 1])),
+                              ('section_seconds', self.good, dict(section_seconds=0)), ('limits', self.good, dict(limits=dict(offset_ms=float('nan')))),
                               ('audio_delay_ms', self.good, dict(audio_delay_ms=float('nan')))):
             with self.subTest(why), self.assertRaisesRegex(Refused, why):
                 self.look(path, **kw)
 
     # ---------- the judge ----------
 
-    def judged(self, status, says, path=None, key='printf secret-key'):
+    def test_the_command_line(self):
+        def run(*args):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                try:
+                    lipsync.main([str(self.good), '--out', str(self.out), *args])
+                except SystemExit as e:
+                    return e.code, out.getvalue() + err.getvalue()
+            return 0, out.getvalue()
+        self.assertEqual((run()[0], run()[1][:16]), (0, '# Lip sync: pass'))
+        for why, args in (('must be https', ['--judge', '--judge-url', 'http://example.com/v1']), ('needs --judge-url', ['--judge'])):
+            code, said = run(*args)
+            self.assertEqual((code, why in said), (2, True))
+        for why, args in (('section_seconds must be', ['--section-seconds', '0']), ('refused: driver', ['--driver', 'nowhere']), ('no folder', ['--out', 'nowhere'])):
+            self.assertIn(why.split(': ')[-1], str(run(*args)[0]))
+
+    def judged(self, status, says, path=None, key='printf secret-key', cut_short=False):
         server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Judge)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        server.asked, server.says = [], (status, says)
+        server.asked, server.says, server.cut_short = [], (status, says), cut_short
         listener = hear.Listener(f'http://127.0.0.1:{server.server_port}/v1/responses', key)
         return server, listener, lipsync.review(path or self.good, out=self.out, listener=listener)
 
@@ -283,10 +383,61 @@ class LipSync(unittest.TestCase):
         _, _, got = self.judged(200, seconds, key='exit 1')
         self.assertIn('key command', got['judge']['why'])
 
+    def test_nothing_that_breaks_in_the_judge_loses_the_measurement(self):
+        good = reply(0, SECONDS - 1)
+        slow = subprocess.TimeoutExpired('a secret command', 60)
+        for why, patch, kw in (('ffmpeg could not', mock.patch.object(hear, 'clip_sound', side_effect=RuntimeError('ffmpeg could not cut the sound')), {}),
+                               ('TimeoutExpired', mock.patch.object(hear.Listener, 'key', side_effect=slow), {}), ('IncompleteRead', contextlib.nullcontext(), dict(cut_short=True))):
+            with self.subTest(why), patch:
+                _, _, got = self.judged(200, good, **kw)
+                self.assertEqual((got['judge']['status'], got['measured']['verdict'], read(self.out / 'lipsync.json')['judge']['status']), ('failed', 'pass', 'failed'))
+                self.assertIn(why, got['judge']['why'])
+                self.assertNotIn('secret', got['judge']['why'])
+
+    def test_the_measurement_is_on_disk_before_the_judge_is_asked(self):
+        then = {}
+
+        class Dies:
+            def review(self, *_):
+                then.update(read(out / 'lipsync.json'), text=(out / 'lipsync.md').read_text())
+                raise KeyboardInterrupt
+        out = self.out
+        with self.assertRaises(KeyboardInterrupt):
+            lipsync.review(self.good, out=out, listener=Dies())
+        self.assertEqual((then['measured']['verdict'], then['judge']['status'], then['text'][:16]), ('pass', 'unfinished', '# Lip sync: pass'))
+
+    def test_a_bad_reply_is_asked_again_and_a_good_one_is_not(self):
+        server, listener, got = self.judged(200, reply(0, 3))
+        self.assertEqual((got['judge']['status'], len(server.asked)), ('failed', 1))
+        server.says = 200, reply(0, SECONDS - 1)
+        for _ in range(2):
+            got = lipsync.review(self.good, out=self.out, listener=listener)
+            self.assertEqual((got['judge']['status'], len(server.asked)), ('answered', 2))
+        self.assertEqual(len(list(self.out.glob('old-lipsync-judge-*'))), 1)          # the bad one is kept to look at
+        next(self.out.glob('lipsync-judge-*')).write_text('{half a fi')
+        self.assertEqual((lipsync.review(self.good, out=self.out, listener=listener)['judge']['status'], len(server.asked)), ('answered', 3))
+
+    def test_only_the_mouth_is_ever_sent(self):
+        server, _, got = self.judged(200, reply(0, SECONDS - 1), path=film(self.films / 'still3.mp4', still=True))
+        self.assertEqual((got['judge']['status'], server.asked), ('not sent', []))
+        self.assertIn('no mouth was found', (self.out / 'lipsync.md').read_text())
+        half = film(self.films / 'half.mp4', cut=5, still=5)                # after the cut there is a face, but no mouth
+        server, _, got = self.judged(200, reply(0, SECONDS - 1), path=half)
+        self.assertEqual([bool(s['mouth']) for s in got['measured']['shots']], [True, False])
+        parts = server.asked[0][1]['input'][0]['content']
+        self.assertEqual([p['text'] for p in parts if p.get('text', '').startswith('Second')], [f'Second {n}:' for n in range(5)])
+        self.assertIsNone(hear.around([], 0, *SIZE))
+
     def test_a_judge_that_disagrees_is_pointed_out(self):
         _, _, got = self.judged(200, reply(0, SECONDS - 1, 'sound_late'))
         self.assertEqual((got['measured']['verdict'], got['agree']), ('pass', False))
         self.assertIn('disagrees', (self.out / 'lipsync.md').read_text())
+        early = film(self.films / 'early200.mp4', 200)
+        for said, want in (('sound_early', True), ('sound_late', False), ('in_sync', False), ('cant_tell', None)):
+            with self.subTest(said):                # it has to be wrong the same way round
+                for p in self.out.glob('lipsync-judge-*'):
+                    p.unlink()
+                self.assertIs(self.judged(200, reply(0, SECONDS - 1, said), path=early)[2]['agree'], want)
 
     def test_the_key_never_goes_over_plain_http(self):
         for url in ('http://example.com/v1/responses', 'https://user:pw@example.com/v1/responses', 'file:///etc/passwd'):

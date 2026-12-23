@@ -111,30 +111,33 @@ uv run scripts/desk/lipsync.py FILM.mp4 [--timing timing.json] [--driver driver.
 
 **The sign:** positive means the sound is early, so it leads the mouth. That is the convention in ITU-R BT.1359.
 
-**The number.** It finds the patch of picture that darkens in time with the voice, which is the inside of the mouth. It lines that up with how loud the speech is, for the whole film and for each 2 seconds. After a hard cut it finds the mouth again. The result is always what a viewer sees and hears, so a fault made while putting the film together shows up. Test films with a known shift read back within one frame.
+**The number.** It finds the patch of picture that darkens in time with the voice, which is the inside of the mouth. It lines that up with how loud the speech is, for the whole film and for each 2 seconds. After a hard cut it finds the mouth again. A section that doesn't fit near the rest of the film is looked for up to a second away, so one slipped line is caught. The result is always what a viewer sees and hears, so a fault made while putting the film together shows up. Test films with a known shift read back within one frame.
 
-- A `driver` (one JSON row per frame, with `channels` such as `jaw_open` and `viseme_m`) is measured as well. If the film doesn't follow it, a note says by how much. It decides the verdict only when no mouth can be followed in the picture.
+- A `driver` (one JSON row per frame, with `channels` such as `jaw_open` and `viseme_m`) is measured as well. If the film doesn't follow it, a note says by how much. If no mouth can be followed in the picture, the driver is measured alone, and then the film can fail but never pass.
 - `audio_delay_ms` moves the sound later before anything is measured or heard. Use it for a call, where the sound arrives later than the file has it.
+- A mouth is only accepted if it fits the voice clearly better than chance. Shots of a few seconds often don't, so a clip that ends on a short close shot can come out `unclear`.
 - If the mouth isn't found, give `mouth` as `[left, top, right, bottom]`, from 0 to 1. The inside of the mouth has to be darker than the face.
 
-**The verdict** is `pass`, `fail` or `unclear`. Unclear means it couldn't tell, and is not a pass.
+**The verdict** is `pass`, `fail` or `unclear`. Unclear means it couldn't tell, and is not a pass. One section with half a second of speech or more that can't be measured is enough. Less speech than that is too little to measure, and the report says how much there was.
 
 | Check | Passes when | Argument |
 |---|---|---|
+| Picture | A mouth is seen to move with the voice | |
 | Whole film | The sound is within 45 ms, early or late | `offset_ms` |
 | Each section | The sound is at most 45 ms early | `section_lead_ms` |
 | Each section | The sound is at most 125 ms late | `section_lag_ms` |
 
 The section limits are where BT.1359 says people start to notice: sound about 45 ms early, but not until about 125 ms late.
 
-**Flags** never change the verdict. They are M, B and P sounds where the lips don't shut, and a mouth left open for 0.3 s of silence. The first needs `timing`, which has the time of every letter. Letters aren't sounds, so a silent one can be flagged by mistake; the common ones are left out.
+**Flags** never change the verdict. They are M, B and P sounds where the lips don't shut, and a mouth left open for 0.3 s of silence. The first needs `timing`, which has the time of every letter. Open and shut are judged against how wide and narrow the mouth gets in that shot, so the report gives the narrowest it got. It also lists sounds where the driver and the picture disagree. Letters aren't sounds, so a silent one can be flagged by mistake; the common ones are left out.
 
-**The judge** is off unless `judge` is true, and it is the only part that sends anything off the machine. It sends the sound and 15 stills of the mouth a second to `gpt-6.3-astra`, because the API takes sound and pictures but not video. The model writes down what it hears and when the mouth moves, and gives a verdict for every second.
+**The judge** is off unless `judge` is true, and it is the only part that sends anything off the machine. It sends the sound and 15 stills of the mouth a second to `gpt-6.3-astra`, because the API takes sound and pictures but not video. The stills are cropped close round the mouth. Where no mouth was found, no picture is sent. The model writes down what it hears and when the mouth moves, and gives a verdict for every second.
 
 - No other model is ever used in its place. If it can't answer, the report says why and the number still stands.
-- The raw reply is saved before anything reads it, and every call is logged in `lipsync-calls.jsonl`. The same question is never sent twice, so if your client gives up waiting, call again.
+- The measured report is written before the judge is asked, so nothing that goes wrong there can lose it.
+- The raw reply is saved before anything reads it, and every call is logged in `lipsync-calls.jsonl`. A question that got a usable answer is never sent again, so if your client gives up waiting, call again. An unusable answer is kept as `old-*`, and the question is asked again.
 - In a blind trial on one 13-second clip it caught sound moved 300 ms either way and 120 ms early, but called 120 ms late in sync. Its own times for each phrase were up to 90 ms out. So the measured number is the gate, and the judge is advice.
-- If the two disagree, `agree` is false and the report says so. Someone should watch it.
+- If the two disagree, or say it is wrong in opposite directions, `agree` is false and the report says so. Someone should watch it.
 
 ### The two commands
 
