@@ -316,6 +316,7 @@ class Clip(Case):
 
     def test_every_shot_keeps_his_ears_in_the_picture_and_off_the_card(self):
         up, side = .3625, .2354     # how far a lifted ear reaches above his face, and a resting one beside it, at zoom 1
+        far_left, far_right = .282, .278    # the furthest each ear swings from his face in two minutes of body life
         for name, (zoom, x, y) in SHOTS.items():
             with self.subTest(name):
                 if name in render.CROPS_EARS:       # deep enough into a resting ear to look meant
@@ -325,6 +326,8 @@ class Clip(Case):
         self.assertGreater(SHOTS['near'][0] / SHOTS['tight'][0], 1.4)       # a punch-in he visibly jumps on
         zoom, x, _ = SHOTS['desk']
         self.assertLessEqual((x + side / zoom) * 1920, AT[0] - 30)
+        self.assertGreaterEqual((x - far_left / zoom) * 1920, 10)
+        self.assertLessEqual((x + far_right / zoom) * 1920, AT[0] - 30)
 
     def test_a_creep_starts_and_ends_softly(self):
         _, track = render.camera([dict(shot='wide', line=0, creep_to='close')], 60, [])
