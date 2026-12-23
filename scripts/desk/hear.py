@@ -5,9 +5,9 @@ not video, so the film goes as a WAV and one sheet of frames for each second.
 """
 import base64
 import io
+import itertools
 import json
 import math
-import os
 import re
 import statistics
 import subprocess
@@ -94,7 +94,7 @@ class Listener:
     def review(self, film, digest, measured, out, sound):
         """The verdict, second by second. A judge that fails leaves the measured half standing, and says why."""
         calls, answers = max(1, math.ceil(measured['seconds'] / AT_ONCE - .1)), []
-        name = f'lipsync-judge-{digest[:12]}'
+        name, raw = f'lipsync-judge-{digest[:12]}', []
         boxes = [s for s in measured['shots'] if s['mouth']]
         if not boxes:
             return dict(status='not sent', model=MODEL, why='no mouth was found in the picture, and pictures of anything else are never sent')
@@ -104,7 +104,9 @@ class Listener:
                 return dict(status='failed', model=MODEL, why=f'the caller left after {i} of {calls} calls; call again for the rest')
             try:
                 body = json.dumps(question(film, a, b, boxes, measured, sound)).encode()
-                answers.append(self.ask(body, out / f'{name}-{i + 1}.json', out, dict(film=film.name, film_sha256=digest, starts=a, ends=b)))
+                said, saved = self.ask(body, f'{name}-{i + 1}', out, dict(film=film.name, film_sha256=digest, starts=a, ends=b))
+                answers.append(said)
+                raw.append(saved)
             except Exception as e:          # whatever goes wrong here, the measurement still stands. Others' messages can hold the key command
                 return dict(status='failed', model=MODEL, why=str(e) if type(e) is RuntimeError else f'the call did not go through ({type(e).__name__})')
         seconds = [s for x in answers for s in x['seconds']]
@@ -115,19 +117,20 @@ class Listener:
         return dict(status='answered', model=MODEL, overall=overall[0] if len(set(overall)) == 1 else 'mixed', overalls=sorted(set(overall)),
                     sound_early_ms=round(statistics.median(gaps)) if gaps else None, summary=' '.join(x['summary'] for x in answers),
                     count=count, seconds=seconds, worst=[w for x in answers for w in x['worst']], heard=[h for x in answers for h in x['heard']],
-                    raw=[f'{name}-{i + 1}.json' for i in range(calls)])
+                    raw=raw)
 
-    def ask(self, body, saved, out, about):
-        """The verdicts. The raw reply is saved before anyone reads it, and a question that was answered is never sent again."""
+    def ask(self, body, name, out, about):
+        """The verdicts, and the file the raw reply is in. It is saved before anyone reads it. The file is named for the question, so
+        one that was answered is never sent again, and every try has its own file, so no reply is ever written over."""
         asked = sha256(body)
-        if saved.is_file():
+        name, saved = f'{name}-{asked[:12]}', None
+        for old in sorted(out.glob(f'{name}-*.json')):
             try:
-                old = read(saved)
-                if old['asked_sha256'] == asked:
-                    return answer(old['reply'], about['starts'], about['ends'])
+                kept = read(old)
+                if kept['asked_sha256'] == asked:
+                    return answer(kept['reply'], about['starts'], about['ends']), old.name
             except (RuntimeError, ValueError, KeyError, TypeError):
-                pass
-            os.replace(saved, saved.with_name(f'old-{saved.name}'))      # another question, or an answer nobody could use
+                pass                    # an answer nobody could use stays where it is, and the question is asked again
         begun, status, reply = time.monotonic(), None, b''
         try:
             status, reply = self.send(body)
@@ -137,8 +140,10 @@ class Listener:
                 text = json.loads(text)
             except ValueError:
                 pass
+            if status is not None:
+                saved = unused(out, name)
             row = dict(at=datetime.now(timezone.utc).isoformat(timespec='seconds'), model=MODEL, **about, sent_bytes=len(body), status=status,
-                       took_seconds=round(time.monotonic() - begun, 1), usage=text.get('usage') if isinstance(text, dict) else None)
+                       took_seconds=round(time.monotonic() - begun, 1), usage=text.get('usage') if isinstance(text, dict) else None, saved=saved and saved.name)
             with open(out / 'lipsync-calls.jsonl', 'a') as f:
                 f.write(json.dumps(row) + '\n')
         write(saved, dict(asked_sha256=asked, **row, reply=text), durable=True)
@@ -146,7 +151,17 @@ class Listener:
             said = text.get('error', '') if isinstance(text, dict) else ''
             said = said.get('message', '') if isinstance(said, dict) else said
             raise RuntimeError(f'{MODEL} answered {status}: {str(said)[:200] or "no reason given"}. No other model was tried; the reply is in {saved.name}')
-        return answer(text, about['starts'], about['ends'])
+        return answer(text, about['starts'], about['ends']), saved.name
+
+
+def unused(out, name):
+    """A new file for one more reply, taken so that nobody else can have it."""
+    for n in itertools.count(1):
+        try:
+            open(out / f'{name}-{n}.json', 'x').close()
+            return out / f'{name}-{n}.json'
+        except FileExistsError:
+            pass
 
 
 def answer(reply, a, b):
@@ -189,23 +204,49 @@ def clip_sound(film, a, b, sound):
     return bytes(wav)
 
 
-def sheets(film, a, b, boxes, fps, w, h):
-    """(second, JPEG) for each second with a mouth in it: frames of the mouth and what is close round it, with the time on each."""
-    type_, each = ImageFont.load_default(20), ACROSS * DOWN
-    wanted = [round((s + i / each) * fps) for s in range(int(a), math.ceil(b - .05)) for i in range(each)]
+def frames(film, wanted, fps, w, h):
+    """(number, picture) for each of these frames."""
     p = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-i', str(film), '-map', '0:v:0', '-vf',
-                          f"fps={fps}:start_time=0,select='between(n,{wanted[0]},{wanted[-1]})',scale={w}:{h}", '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+                          f"fps={fps}:start_time=0,select='between(n,{min(wanted)},{max(wanted)})',scale={w}:{h}", '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    tiles, n, need = {}, wanted[0], set(wanted)
+    n, need = min(wanted), set(wanted)
     try:
         while len(data := p.stdout.read(w * h * 3)) == w * h * 3:
-            if n in need and (spot := around(boxes, n, w, h)):
-                tiles[n] = Image.frombytes('RGB', (w, h), data).crop(spot).resize(TILE, Image.LANCZOS)
+            if n in need:
+                yield n, Image.frombytes('RGB', (w, h), data)
             n += 1
     finally:
         p.stdout.close()
         p.kill()
         p.wait()
+
+
+def close_up(film, boxes, fps, w, h):
+    """A JPEG to check by eye that what was followed is a mouth: for each shot, the patch at its narrowest and at its widest."""
+    boxes = sorted(sorted(boxes, key=lambda s: s['first'] - s['last'])[:6], key=lambda s: s['first'])
+    sheet, type_ = Image.new('RGB', (2 * TILE[0], len(boxes) * (TILE[1] + 26))), ImageFont.load_default(20)
+    draw = ImageDraw.Draw(sheet)
+    for row, s in enumerate(boxes):
+        got = dict(frames(film, s['shown'], fps, w, h))
+        left, top, right, bottom = around([s], s['first'], w, h, 5)
+        kx, ky = TILE[0] / (right - left), TILE[1] / (bottom - top)
+        for column, n in enumerate(s['shown']):
+            if n in got:
+                x, y = column * TILE[0], row * (TILE[1] + 26)
+                sheet.paste(got[n].crop((left, top, right, bottom)).resize(TILE, Image.LANCZOS), (x, y + 26))
+                a, b, c, d = s['mouth']
+                draw.rectangle((x + (a * w - left) * kx, y + 26 + (b * h - top) * ky, x + (c * w - left) * kx, y + 26 + (d * h - top) * ky), outline=(255, 0, 255), width=2)
+                draw.text((x + 6, y + 2), f'{("narrowest", "widest")[column]}, {n / fps:.2f} s', font=type_, fill=(255, 255, 255))
+    out = io.BytesIO()
+    sheet.save(out, 'JPEG', quality=88)
+    return out.getvalue()
+
+
+def sheets(film, a, b, boxes, fps, w, h):
+    """(second, JPEG) for each second with a mouth in it: frames of the mouth and what is close round it, with the time on each."""
+    type_, each = ImageFont.load_default(20), ACROSS * DOWN
+    wanted = [round((s + i / each) * fps) for s in range(int(a), math.ceil(b - .05)) for i in range(each)]
+    tiles = {n: whole.crop(spot).resize(TILE, Image.LANCZOS) for n, whole in frames(film, wanted, fps, w, h) if (spot := around(boxes, n, w, h))}
     for i in range(0, len(wanted), each):
         if not tiles.keys() & set(wanted[i:i + each]):
             continue
@@ -221,13 +262,13 @@ def sheets(film, a, b, boxes, fps, w, h):
         yield int(a) + i // each, out.getvalue()
 
 
-def around(boxes, n, w, h):
+def around(boxes, n, w, h, room=2.2):
     """The mouth with a little room round it. None where no mouth was found: the rest of a picture is nobody's business."""
     box = next((s['mouth'] for s in boxes if s['first'] <= n <= s['last']), None)
     if box is None:
         return None
     x, y = (box[0] + box[2]) / 2 * w, (box[1] + box[3]) / 2 * h
-    wide = min(w, h * TILE[0] / TILE[1], max((box[2] - box[0]) * w, (box[3] - box[1]) * h * TILE[0] / TILE[1]) * 2.2)
+    wide = min(w, h * TILE[0] / TILE[1], max((box[2] - box[0]) * w, (box[3] - box[1]) * h * TILE[0] / TILE[1]) * room)
     high = wide * TILE[1] / TILE[0]
     left, top = min(max(0, x - wide / 2), w - wide), min(max(0, y - high / 2), h - high)
     return round(left), round(top), round(left + wide), round(top + high)
@@ -243,6 +284,8 @@ def words(j):
     out = [f'## Heard by {j["model"]}: {j["overall"].replace("_", " ")}', '', j['summary'], '',
            *([f'By its own times for each phrase, the sound is about {abs(j["sound_early_ms"])} ms {"early" if j["sound_early_ms"] > 0 else "late"}, give or take 100.', '']
              if j['sound_early_ms'] is not None else []), '| Second | Verdict | Why |', '|---|---|---|']
-    out += [f'| {s["second"]} | {s["verdict"].replace("_", " ")} | {re.sub(r"[|\s]+", " ", s["why"])} |' for s in j['seconds']]
+    for s in j['seconds']:
+        why = re.sub(r'[|\s]+', ' ', s['why'])         # Python 3.11 allows no backslash inside an f-string's braces
+        out.append(f'| {s["second"]} | {s["verdict"].replace("_", " ")} | {why} |')
     out += ['', 'Worst moments:', ''] + ([f'- {w["at"]:g} s: {w["what"]}' for w in j['worst']] or ['- none']) if j['worst'] else []
     return out + ['', f'It judged from the sound and {ACROSS * DOWN} still frames a second, so it can miss a shift under about 0.15 s. The raw reply is in {", ".join(j["raw"])}.']

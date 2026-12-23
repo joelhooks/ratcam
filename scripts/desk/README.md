@@ -102,7 +102,7 @@ A film that passes is put together correctly. Someone still has to watch it with
 
 ## Lip sync
 
-`review_lipsync` takes a `clip` made here, or a `film` path with optional `timing` and `driver` paths. It writes `lipsync.json` and a short `lipsync.md` beside the film, or in `out`. Without the server:
+`review_lipsync` takes a `clip` made here, or a `film` path with optional `timing` and `driver` paths. It writes three files beside the film, or in `out`: a short report (`.md`), every number (`.json`) and a picture of what it took for the mouth (`.jpg`). They are called `lipsync-FILM-HASH`, so two films in one folder keep their own. Without the server:
 
 ```sh
 uv run scripts/desk/lipsync.py FILM.mp4 [--timing timing.json] [--driver driver.jsonl] [--out FOLDER] \
@@ -117,8 +117,9 @@ uv run scripts/desk/lipsync.py FILM.mp4 [--timing timing.json] [--driver driver.
 - `audio_delay_ms` moves the sound later before anything is measured or heard. Use it for a call, where the sound arrives later than the file has it.
 - A mouth is only accepted if it fits the voice clearly better than chance. Shots of a few seconds often don't, so a clip that ends on a short close shot can come out `unclear`.
 - If the mouth isn't found, give `mouth` as `[left, top, right, bottom]`, from 0 to 1. The inside of the mouth has to be darker than the face.
+- **Look at the picture it saves.** It follows whatever darkens in time with the voice. A chin shadow or a paw that moves on each word would do, and then a still mouth could pass.
 
-**The verdict** is `pass`, `fail` or `unclear`. Unclear means it couldn't tell, and is not a pass. One section or phrase with half a second of speech or more that can't be measured is enough. A phrase is the speech between two pauses. A shorter one, such as a single word, is too little to measure by itself, so one that slipped can be missed. The report says how much speech that was. In trials on two real clips, moving one phrase at a time by 150 to 400 ms, all but two of the longer ones were caught or came out unclear. At 600 and 800 ms, 7 of 84 longer ones still passed. The settings were tuned on those same clips, so expect a little worse on new ones.
+**The verdict** is `pass`, `fail` or `unclear`. Unclear means it couldn't tell, and is not a pass. One section or phrase with half a second of speech or more that can't be measured is enough. A phrase is the speech between two pauses. A shorter one, such as a single word, is too little to measure by itself, so one that slipped can be missed. The report says how much speech that was.
 
 | Check | Passes when | Argument |
 |---|---|---|
@@ -127,16 +128,24 @@ uv run scripts/desk/lipsync.py FILM.mp4 [--timing timing.json] [--driver driver.
 | Each section | The sound is at most 45 ms early | `section_lead_ms` |
 | Each section | The sound is at most 125 ms late | `section_lag_ms` |
 | Each phrase | It is within 100 ms of the rest of the film | `phrase_slip_ms` |
+| Silence | The mouth opens for less than 0.2 s in any second when nothing is heard. If it opens for longer, the film is `unclear`: a line may have been lost, or have slipped | |
 
 The section limits are where BT.1359 says people start to notice: sound about 45 ms early, but not until about 125 ms late.
 
-**Flags** never change the verdict. They are M, B and P sounds where the lips don't shut, and a mouth left open for 0.3 s of silence. The first needs `timing`, which has the time of every letter. Open and shut are judged against how wide and narrow the mouth gets in that shot, so the report gives the narrowest it got. It also lists sounds where the driver and the picture disagree. Letters aren't sounds, so a silent one can be flagged by mistake; the common ones are left out.
+**What a pass doesn't prove:**
+
+- **That no line slipped.** In trials on two real clips, one phrase at a time was moved by 150 to 800 ms. Of the phrases with half a second of speech or more, 3 of 210 still passed. Of the shorter ones, 13 of 40 did.
+- **That no line was lost.** With the sound of one phrase taken out, 1 of 25 passed, a short word. The settings were chosen on these same clips, so expect a little worse on new ones.
+- **Much at all, over steady noise.** Phrases are found by the pauses between them, and a pause has to be about 31 dB quieter than the loud parts. With room noise or music above that, the whole film can count as one phrase. Then only overlapping pieces of 1.3 s are left to catch a slip, up to 500 ms, and a piece that doesn't match well is dropped without a word. The silence check has nothing to watch either. If the report says "1 of 1 phrases" or "0 s of silence" for a film with several lines, don't lean on the pass.
+- **That 0 ms looks right.** Known shifts are read back correctly, but nobody has checked by eye where zero is on real footage. A mouth often opens a little before the sound, so the number could be out by a steady 20 or 30 ms.
+
+**Flags** never change the verdict. They are M, B and P sounds where the lips don't shut, and a mouth left open for 0.3 s after the last word. The first needs `timing`, which has the time of every letter. Open and shut are judged against how wide and narrow the mouth gets in that shot, so the report gives the narrowest it got. It also lists sounds where the driver and the picture disagree. Letters aren't sounds, so a silent one can be flagged by mistake; the common ones are left out. The check is a lenient one: under 30% open counts as shut, and so does a dip a frame or so to either side. Sounds said while no mouth can be seen are not checked, and the report counts them.
 
 **The judge** is off unless `judge` is true, and it is the only part that sends anything off the machine. It sends the sound and 15 stills of the mouth a second to `gpt-6.3-astra`, because the API takes sound and pictures but not video. The stills are cropped close round the mouth. Where no mouth was found, no picture is sent. The model writes down what it hears and when the mouth moves, and gives a verdict for every second.
 
 - No other model is ever used in its place. If it can't answer, the report says why and the number still stands.
 - The measured report is written before the judge is asked, so nothing that goes wrong there can lose it.
-- The raw reply is saved before anything reads it, and every call is logged in `lipsync-calls.jsonl`. A question that got a usable answer is never sent again, so if your client gives up waiting, call again. An unusable answer is kept as `old-*`, and the question is asked again.
+- The raw reply is saved before anything reads it, and every call is logged in `lipsync-calls.jsonl`. Each reply has its own file, named for the film and the exact question, and none is ever written over. A question that got a usable answer is never sent again, so if your client gives up waiting, call again. After an unusable answer the question is asked again.
 - In a blind trial on one 13-second clip it caught sound moved 300 ms either way and 120 ms early, but called 120 ms late in sync. Its own times for each phrase were up to 90 ms out. So the measured number is the gate, and the judge is advice.
 - If the two disagree, or say it is wrong in opposite directions, `agree` is false and the report says so. Someone should watch it.
 

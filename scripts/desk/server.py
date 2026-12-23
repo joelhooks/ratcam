@@ -165,9 +165,9 @@ TOOLS = {
         {'clip': NAME, 'no_cards': {'type': 'boolean', 'default': False, 'description': 'True only for a clip whose approved words have no cards.'}}),
     'review_lipsync': (
         'Check that the mouth keeps time with the voice, on a clip made here or any film with a talking face. Measures how early or late the sound is, '
-        'for the whole film and for each section, from the picture and the sound. Flags M, B and P said with open lips, and a mouth that hangs open in silence. '
+        'for the whole film and for each section, from the picture and the sound. A mouth that talks while nothing is heard makes it unclear. Flags M, B and P said with open lips, and a mouth that hangs open in silence. '
         f'With judge true it also sends the sound and pictures of the mouth to {hear.MODEL}, which listens and gives a verdict for every second; that leaves this machine and can take '
-        'a minute or two, and calling again picks up a saved reply. Positive is sound early. unclear means it could not tell, and is not a pass. Writes lipsync.json and lipsync.md. Free without the judge.',
+        'a minute or two, and calling again picks up a saved reply. Positive is sound early. unclear means it could not tell, and is not a pass. Writes a report, all the numbers, and a picture of what it took for the mouth: look at that one. Free without the judge.',
         [],
         {'clip': {**NAME, 'description': 'A clip made here. Or give film.'},
          'film': {**PATH, 'description': 'Path of any other film with sound.'},

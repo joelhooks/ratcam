@@ -372,4 +372,5 @@ class Studio(Desk):
                 raise Refused(f'{clip} has no clip.mp4; call producer_cut')
             with making(d):
                 got = lipsync.review(d / 'clip.mp4', timing or (own if own.is_file() else None), driver, folder, **rest)
-        return dict(got, report=str(folder / 'lipsync.md'), full=str(folder / 'lipsync.json'))
+        files = got.pop('files')
+        return dict(got, **{k: name and str(folder / name) for k, name in files.items()})
