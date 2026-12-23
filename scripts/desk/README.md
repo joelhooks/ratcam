@@ -111,14 +111,14 @@ uv run scripts/desk/lipsync.py FILM.mp4 [--timing timing.json] [--driver driver.
 
 **The sign:** positive means the sound is early, so it leads the mouth. That is the convention in ITU-R BT.1359.
 
-**The number.** It finds the patch of picture that darkens in time with the voice, which is the inside of the mouth. It lines that up with how loud the speech is, for the whole film and for each 2 seconds. After a hard cut it finds the mouth again. A section that doesn't fit near the rest of the film is looked for up to a second away, so one slipped line is caught. The result is always what a viewer sees and hears, so a fault made while putting the film together shows up. Test films with a known shift read back within one frame.
+**The number.** It finds the patch of picture that darkens in time with the voice, which is the inside of the mouth. It lines that up with how loud the speech is, for the whole film and for each 2 seconds. After a hard cut it finds the mouth again. It also measures each phrase by itself, and looks up to a second away, so one slipped line isn't outvoted by the good ones round it. The result is always what a viewer sees and hears, so a fault made while putting the film together shows up. Test films with a known shift read back within one frame.
 
 - A `driver` (one JSON row per frame, with `channels` such as `jaw_open` and `viseme_m`) is measured as well. If the film doesn't follow it, a note says by how much. If no mouth can be followed in the picture, the driver is measured alone, and then the film can fail but never pass.
 - `audio_delay_ms` moves the sound later before anything is measured or heard. Use it for a call, where the sound arrives later than the file has it.
 - A mouth is only accepted if it fits the voice clearly better than chance. Shots of a few seconds often don't, so a clip that ends on a short close shot can come out `unclear`.
 - If the mouth isn't found, give `mouth` as `[left, top, right, bottom]`, from 0 to 1. The inside of the mouth has to be darker than the face.
 
-**The verdict** is `pass`, `fail` or `unclear`. Unclear means it couldn't tell, and is not a pass. One section with half a second of speech or more that can't be measured is enough. Less speech than that is too little to measure, and the report says how much there was.
+**The verdict** is `pass`, `fail` or `unclear`. Unclear means it couldn't tell, and is not a pass. One section or phrase with half a second of speech or more that can't be measured is enough. A phrase is the speech between two pauses. A shorter one, such as a single word, is too little to measure by itself, so one that slipped can be missed. The report says how much speech that was. In trials on two real clips, moving one phrase at a time by 150 to 400 ms, all but two of the longer ones were caught or came out unclear.
 
 | Check | Passes when | Argument |
 |---|---|---|
@@ -126,6 +126,7 @@ uv run scripts/desk/lipsync.py FILM.mp4 [--timing timing.json] [--driver driver.
 | Whole film | The sound is within 45 ms, early or late | `offset_ms` |
 | Each section | The sound is at most 45 ms early | `section_lead_ms` |
 | Each section | The sound is at most 125 ms late | `section_lag_ms` |
+| Each phrase | It is within 100 ms of the rest of the film | `phrase_slip_ms` |
 
 The section limits are where BT.1359 says people start to notice: sound about 45 ms early, but not until about 125 ms late.
 

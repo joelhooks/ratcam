@@ -31,10 +31,12 @@ ENOUGH = 3600                   # frames of one shot to look for the mouth in
 SPEECH, OPEN = .3, .3           # how loud counts as speech, and how open counts as open, each from 0 to 1
 LEAST_SPEECH, LEAST_FIT = .5, .4        # a section needs this many seconds of speech, and this good a match, to be measured
 FAR_FIT, BETTER = .6, .15       # a section found further out than NEAR needs this good a match, and one this much better than any near it
+HUSH, PAUSE = .1, .125          # this quiet for this many seconds is a gap between two phrases
+PIECE, PIECE_SEARCH = 1.3, 500  # seconds in a piece of a longer run of speech, and how far to look for it: further out, rhythm alone can match
 LONG_OPEN = .3                  # seconds a mouth may hang open in silence
 LIPS_SHUT = .5                  # viseme_m + viseme_b in the driver when the lips meet
 SHAPES = {'viseme_aa': 1., 'viseme_oh': .8, 'viseme_ee': .6}
-LIMITS = dict(offset_ms=45., section_lead_ms=45., section_lag_ms=125.)      # people notice early sound far sooner than late, as BT.1359 found
+LIMITS = dict(offset_ms=45., section_lead_ms=45., section_lag_ms=125., phrase_slip_ms=100.)      # people notice early sound far sooner than late, as BT.1359 found
 
 
 def run(*command, timeout=900):
@@ -281,42 +283,47 @@ def stretches(on, least):
     return [(int(a), int(b)) for a, b in zip(edges[::2], edges[1::2]) if b - a >= least]
 
 
-def line_up(sound, mouth, a, b, middle):
+def line_up(sound, mouth, a, b, middle, search=SEARCH):
     """The offset of one section. It should be near the offset of the whole film, but a line that slipped is further out."""
-    near, far = [offset(match(sound, mouth, a, b, reach, middle), reach, middle) for reach in (NEAR, SEARCH)]
+    near, far = [offset(match(sound, mouth, a, b, reach, middle), reach, middle) for reach in (NEAR, search)]
     return far if far and far[1] >= FAR_FIT and (near is None or far[1] > near[1] + BETTER) else near
 
 
-def sections(sound, mouth, usable, seconds, middle):
-    """The offset of each stretch of the film. A last scrap joins the one before it."""
-    step, rows = round(seconds * 1000 / HOP), []
-    starts = [s for s in range(0, len(sound), step) if len(sound) - s >= step / 2] or [0]
-    for a, b in zip(starts, [*starts[1:], len(sound)]):
-        speech = round(float((sound[a:b] > SPEECH).sum() * HOP / 1000), 2)
-        row = dict(start=round(a * HOP / 1000, 2), end=round(b * HOP / 1000, 2), speech=speech, offset_ms=None, fit=None)
-        if speech < LEAST_SPEECH:
-            row['why'] = 'too little speech'
-        elif usable[a:b].mean() < .8:
-            row['why'] = 'no mouth found'
-        elif got := line_up(sound, mouth, a, b, middle):
-            row['offset_ms'], row['fit'] = got
-        else:
-            row['why'] = 'no clear match'
-        rows.append(row)
-    return rows
+def timed(sound, mouth, usable, a, b, middle, search=SEARCH):
+    """One row of the report: how early or late the sound is from step a to step b."""
+    speech = round(float((sound[a:b] > SPEECH).sum() * HOP / 1000), 2)
+    row = dict(start=round(a * HOP / 1000, 2), end=round(b * HOP / 1000, 2), speech=speech, offset_ms=None, fit=None)
+    if speech < LEAST_SPEECH:
+        row['why'] = 'too little speech'
+    elif usable[a:b].mean() < .8:
+        row['why'] = 'no mouth found'
+    elif got := line_up(sound, mouth, a, b, middle, search):
+        row['offset_ms'], row['fit'] = got
+    else:
+        row['why'] = 'no clear match'
+    return row
 
 
-def phrases(sound, mouth, usable):
-    """When each phrase is first heard and when the mouth starts to open for it."""
-    quiet, rows = round(250 / HOP), []
-    for a, b in stretches(sound > SPEECH, 40 / HOP):
-        if a < quiet or (sound[a - quiet:a] > SPEECH).any() or not usable[max(0, a - quiet):b].all():
-            continue
-        from_, to = max(0, a - quiet), min(len(mouth), a + quiet)
-        up = np.flatnonzero(mouth[from_:to] > .15)
-        if len(up) and up[0]:           # already open before it is no start
-            rows.append(dict(heard=round(a * HOP / 1000, 3), opens=round(int(from_ + up[0]) * HOP / 1000, 3), sound_early_ms=int(from_ + up[0] - a) * HOP))
-    return rows
+def sections(seconds, steps):
+    """[first, last + 1] steps of each stretch of the film. A last scrap joins the one before it."""
+    step = round(seconds * 1000 / HOP)
+    starts = [s for s in range(0, steps, step) if steps - s >= step / 2] or [0]
+    return list(zip(starts, [*starts[1:], steps]))
+
+
+def phrases(sound):
+    """[first, last + 1] steps of each run of speech between pauses, with a little quiet at each end to line up on.
+    One that slipped can sit across two sections and be outvoted in both, so each is measured by itself as well."""
+    pauses = stretches(sound <= HUSH, PAUSE * 1000 / HOP)
+    edges = [0, *[b for _, b in pauses]], [*[a for a, _ in pauses], len(sound)]
+    pad = round(150 / HOP)
+    return [(max(0, a - pad), min(len(sound), b + pad)) for a, b in zip(*edges) if b > a and (sound[a:b] > SPEECH).any()]
+
+
+def pieces(runs):
+    """Overlapping pieces of each long run. A phrase that slipped right up against another leaves no pause to find it by."""
+    size = round(PIECE * 1000 / HOP)
+    return [(s, s + size) for a, b in runs if b - a > 1.5 * size for s in (*range(a, b - size, size // 4), b - size)]
 
 
 def measure(film, timing=None, driver=None, section_seconds=2., mouth=None, limits=LIMITS, audio_delay_ms=0):
@@ -350,13 +357,16 @@ def measure(film, timing=None, driver=None, section_seconds=2., mouth=None, limi
     if found and use == 'picture' and not seen.all():
         notes.append(f'no mouth could be followed in {(~seen).sum() / fps:.1f} s of the film')
 
-    parts = sections(sound, *ways[use], section_seconds, whole[use][0]) if use else []
+    parts = [timed(sound, *ways[use], a, b, whole[use][0]) for a, b in sections(section_seconds, steps)] if use else []
+    runs = [timed(sound, *ways[use], a, b, whole[use][0]) for a, b in phrases(sound)] if use else []
+    # A piece starts and stops mid-word, so only a strong match counts, and one that can't be measured means nothing.
+    strong = [r for r in (timed(sound, *ways[use], a, b, whole[use][0], PIECE_SEARCH) for a, b in pieces(phrases(sound))) if (r['fit'] or 0) >= FAR_FIT] if use else []
     known = [r for r in parts if r['offset_ms'] is not None]
     drift = round(float(np.polyfit([(r['start'] + r['end']) / 2 for r in known], [r['offset_ms'] for r in known], 1)[0]) * (known[-1]['start'] - known[0]['start']), 1) \
         if len(known) > 2 else None
     out = dict(offset_ms=whole[use][0] if use else None, fit=whole[use][1] if use else None, measured_from=use,
                driver_offset_ms=whole['driver'][0] if whole.get('driver') else None, picture_behind_driver_ms=follows and follows[0],
-               sections=parts, drift_ms=drift, phrases=phrases(sound, *ways[use]) if use else [], shots=found)
+               sections=parts, drift_ms=drift, phrases=runs, pieces=strong, shots=found)
     out['checks'], out['verdict'] = judge(out, limits)
 
     # Flags: worth a look, but they never decide the verdict.
@@ -406,7 +416,6 @@ def judge(got, limits):
     """Each check with what it rested on. Not being able to tell is never a pass."""
     at, known = got['offset_ms'], [r for r in got['sections'] if r['offset_ms'] is not None]
     spoken = [r for r in got['sections'] if r.get('why') != 'too little speech']
-    small = sum(r['speech'] for r in got['sections'] if r.get('why') == 'too little speech')
     lead_max, lag_max = limits['section_lead_ms'], limits['section_lag_ms']
     checks = [dict(check='picture', result='pass' if got['measured_from'] == 'picture' else 'unclear', limit='a mouth is seen to move with the voice',
                    rested_on={'picture': 'the finished film', 'driver': 'nothing seen; only the driver could be measured'}.get(got['measured_from'], 'nothing seen')),
@@ -416,9 +425,19 @@ def judge(got, limits):
     bad = [r for r in known if r['offset_ms'] > lead_max or -r['offset_ms'] > lag_max]
     checks.append(dict(check='sections', result='fail' if bad else 'pass' if known and len(known) == len(spoken) else 'unclear', most_early_ms=lead, most_late_ms=lag,
                        limit=f'sound at most {lead_max:g} ms early and {lag_max:g} ms late',
-                       rested_on=f'{len(known)} of {len(spoken)} sections with enough speech could be measured' + (f'; {small:.1f} s of speech was in sections with too little to measure' if small >= .1 else '')))
+                       rested_on=f'{len(known)} of {len(spoken)} sections with enough speech could be measured'))
+    whole = [r for r in got['phrases'] if r.get('why') != 'too little speech']
+    done = [r for r in whole if r['offset_ms'] is not None]
+    slipped = []
+    for r in [*done, *sorted(got['pieces'], key=lambda r: -r['fit'])]:      # the best piece stands for those that overlap it
+        if abs(r['offset_ms'] - at) > limits['phrase_slip_ms'] and not any(r['start'] < s['end'] and s['start'] < r['end'] for s in slipped):
+            slipped.append(r)
+    scraps = sum(r['speech'] for r in got['phrases'] if r not in whole)
+    checks.append(dict(check='phrases', result='fail' if slipped else 'pass' if whole and len(done) == len(whole) else 'unclear', slipped=slipped,
+                       limit=f'no phrase more than {limits["phrase_slip_ms"]:g} ms from the rest of the film',
+                       rested_on=f'{len(done)} of {len(whole)} phrases long enough to measure' + (f'; {scraps:.1f} s of speech was in shorter ones, which are not checked' if scraps >= .1 else '')))
     ways = {'sound_early' if at > 0 else 'sound_late'} if at is not None and abs(at) > limits['offset_ms'] else set()
-    got['wrong_way'] = sorted(ways | {'sound_early' if r['offset_ms'] > 0 else 'sound_late' for r in bad})
+    got['wrong_way'] = sorted(ways | {'sound_early' if r['offset_ms'] > 0 else 'sound_late' for r in bad} | {'sound_early' if r['offset_ms'] > at else 'sound_late' for r in slipped})
     results = [c['result'] for c in checks]
     return checks, 'fail' if 'fail' in results else 'unclear' if 'unclear' in results else 'pass'
 
@@ -441,6 +460,11 @@ def words(r):
         out.append(f'- **Drift:** {m["drift_ms"]:+.0f} ms from the first section to the last.')
     out += ['', '| Section | Sound | Fit |', '|---|---|---|']
     out += [f'| {s["start"]:g} to {s["end"]:g} s | {way(s["offset_ms"]) if s["offset_ms"] is not None else s["why"]} | {s["fit"] or ""} |' for s in m['sections']]
+    odd = [p for p in m['phrases'] if p['offset_ms'] is None and p['why'] != 'too little speech'] + [p for c in m['checks'] for p in c.get('slipped', [])]
+    odd.sort(key=lambda p: p['start'])
+    if odd:
+        out += ['', 'Phrases that slipped or could not be measured:', '']
+        out += [f'- {p["start"]:g} to {p["end"]:g} s: {way(p["offset_ms"]) if p["offset_ms"] is not None else p["why"]}.' for p in odd]
     out += ['', '## Flags', '', 'These are for a person to look at. They do not change the verdict.', '']
     c = m['closures']
     if c:

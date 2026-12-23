@@ -182,7 +182,8 @@ TOOLS = {
                    'description': "[left, top, right, bottom] from 0 to 1, if the mouth can't be found."},
          'offset_ms': {**LIMIT, 'default': LIMITS['offset_ms'], 'description': 'The whole film passes within this, early or late.'},
          'section_lead_ms': {**LIMIT, 'default': LIMITS['section_lead_ms'], 'description': 'No section may have the sound earlier than this.'},
-         'section_lag_ms': {**LIMIT, 'default': LIMITS['section_lag_ms'], 'description': 'No section may have the sound later than this.'}}),
+         'section_lag_ms': {**LIMIT, 'default': LIMITS['section_lag_ms'], 'description': 'No section may have the sound later than this.'},
+         'phrase_slip_ms': {**LIMIT, 'default': LIMITS['phrase_slip_ms'], 'description': 'No spoken phrase may be further than this from the rest of the film.'}}),
 }
 
 

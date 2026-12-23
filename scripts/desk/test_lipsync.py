@@ -141,7 +141,7 @@ class LipSync(unittest.TestCase):
             with self.subTest(early=early):
                 got = self.look(film(self.films / 'shift.mp4', early))
                 self.assertLess(abs(got['offset_ms'] - early), FRAME)
-                self.assertEqual(got['verdict'], 'fail')
+                self.assertEqual((got['verdict'], got['checks'][3]['result']), ('fail', 'pass'))       # it is all out, but nothing slipped
 
     def test_a_shift_made_when_muxing_is_seen(self):
         for late in (.12, -.12):
@@ -168,7 +168,7 @@ class LipSync(unittest.TestCase):
         for path, limits, want in ((early, dict(offset_ms=120), ['pass', 'fail']), (early, dict(offset_ms=120, section_lead_ms=125), ['pass', 'pass']),
                                    (late, dict(offset_ms=120), ['pass', 'pass']), (late, dict(offset_ms=120, section_lag_ms=45), ['pass', 'fail'])):
             with self.subTest(path=path.name, limits=limits):       # early sound is held to a tighter limit than late
-                self.assertEqual([c['result'] for c in self.look(path, limits=limits)['checks'][1:]], want)
+                self.assertEqual([c['result'] for c in self.look(path, limits=limits)['checks'][1:3]], want)
 
     def test_a_face_that_never_moves_is_unclear_not_a_pass(self):
         got = self.look(film(self.films / 'still.mp4', still=True))
@@ -185,6 +185,28 @@ class LipSync(unittest.TestCase):
                 self.assertLess(abs(got['offset_ms']), FRAME)               # the film as a whole looks fine
                 self.assertEqual(got['verdict'], 'fail')
                 self.assertAlmostEqual(next(s['offset_ms'] for s in got['sections'] if s['start'] == 4), ms, delta=FRAME)
+
+    def test_a_slipped_phrase_across_two_sections_never_passes(self):
+        good = self.look(self.good)
+        long = [p for p in good['phrases'] if p['offset_ms'] is not None]
+        self.assertGreater(len(long), 2)
+        for p in long:
+            for ms in (250, -250):
+                with self.subTest(start=p['start'], ms=ms):
+                    got = self.look(film(self.films / 'phrase.mp4', slip=(p['start'], p['end'], ms)), section_seconds=5)
+                    self.assertNotEqual((got['verdict'], got['checks'][3]['result']), ('pass', 'pass'))
+                    self.assertNotEqual(got['checks'][3]['result'], 'pass')
+        self.assertIn('Phrases that slipped', (self.out / 'lipsync.md').read_text())
+
+    def test_a_phrase_that_slipped_up_against_another_is_caught(self):
+        longs = np.random.default_rng(5).uniform(.09, .34, 60)
+        run = [(a, a + n) for a, n in zip(.5 + np.cumsum([0, *(longs[:-1] + .04)]), longs) if a < 9]
+        with mock.patch(f'{__name__}.syllables', return_value=run):         # one long run with no pause in it
+            good = self.look(film(self.films / 'run.mp4'))
+            bad = self.look(film(self.films / 'run2.mp4', slip=(4.2, 5.8, 300)), section_seconds=5)
+        self.assertEqual((len(good['phrases']), good['verdict']), (1, 'pass'))
+        self.assertEqual((len(bad['phrases']), bad['checks'][3]['result']), (1, 'fail'))
+        self.assertAlmostEqual(bad['checks'][3]['slipped'][0]['offset_ms'], 300, delta=2 * FRAME)
 
     def test_a_line_that_cannot_be_matched_is_unclear(self):
         t = np.arange(FPS * SECONDS) / FPS
