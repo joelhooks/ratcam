@@ -6,6 +6,7 @@
 
 uv run scripts/desk/server.py --work DIR --style DIR --executor COMMAND --account NAME [--alarm-usd 5]
                               [--voice COMMAND --voice-usd PRICE] [--renderer COMMAND --device NAME]
+                              [--judge-url URL --judge-key-command COMMAND]
 """
 import argparse
 import asyncio
@@ -16,8 +17,11 @@ from mcp import types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
+import hear
+import lipsync  # noqa: F401  first, because it holds numpy to a few cores
 from cards import MAX_IMAGES, SLUG, Executor, Refused
 from common import LEFT
+from lipsync import LIMITS, SEARCH
 from render import EARS, SHOTS, Renderer
 from studio import MAX_CALLS, MAX_TAKES, Studio
 from voice import Voice
@@ -37,6 +41,8 @@ MOMENT = {
     'word': text(100, 'Word or phrase it starts on. Leave out for the start of the line.'),
     'after': {'type': 'boolean', 'description': 'True to start as that word or line ends.'},
     'extra_seconds': {'type': 'number', 'minimum': -2, 'maximum': 10, 'description': 'Later than that, or earlier if negative.'}}
+LIMIT = {'type': 'number', 'minimum': 0, 'maximum': SEARCH}
+PATH = text(1000, 'Path on this machine.')
 SOURCE = 'Where it comes from. For a joke with no claim in it, say so.'
 TOOLS = {
     'words_draft': (
@@ -157,6 +163,27 @@ TOOLS = {
         'to look at. Watch the film with sound before anyone else sees it. Free.',
         ['clip'],
         {'clip': NAME, 'no_cards': {'type': 'boolean', 'default': False, 'description': 'True only for a clip whose approved words have no cards.'}}),
+    'review_lipsync': (
+        'Check that the mouth keeps time with the voice, on a clip made here or any film with a talking face. Measures how early or late the sound is, '
+        'for the whole film and for each section, from the picture and the sound. A mouth that talks while nothing is heard makes it unclear. Flags M, B and P said with open lips, and a mouth that hangs open in silence. '
+        f'With judge true it also sends the sound and pictures of the mouth to {hear.MODEL}, which listens and gives a verdict for every second; that leaves this machine and can take '
+        'a minute or two, and calling again picks up a saved reply. Positive is sound early. unclear means it could not tell, and is not a pass. Writes a report, all the numbers, and a picture of what it took for the mouth: look at that one. Free without the judge.',
+        [],
+        {'clip': {**NAME, 'description': 'A clip made here. Or give film.'},
+         'film': {**PATH, 'description': 'Path of any other film with sound.'},
+         'timing': {**PATH, 'description': 'timing.json for the voice, needed to check M, B and P. A clip made here has its own.'},
+         'driver': {**PATH, 'description': 'JSON lines with one row of jaw and viseme channels for each frame, if the film was made from one.'},
+         'out': {**PATH, 'description': "Folder for the report. Leave out for the film's own folder."},
+         'judge': {'type': 'boolean', 'default': False},
+         'audio_delay_ms': {'type': 'number', 'minimum': -SEARCH, 'maximum': SEARCH, 'default': 0,
+                            'description': 'How much later the sound reaches people than the file has it, such as the extra delay on a call.'},
+         'section_seconds': {'type': 'number', 'minimum': 1, 'maximum': 60, 'default': 2},
+         'mouth': {'type': 'array', 'minItems': 4, 'maxItems': 4, 'items': {'type': 'number', 'minimum': 0, 'maximum': 1},
+                   'description': "[left, top, right, bottom] from 0 to 1, if the mouth can't be found."},
+         'offset_ms': {**LIMIT, 'default': LIMITS['offset_ms'], 'description': 'The whole film passes within this, early or late.'},
+         'section_lead_ms': {**LIMIT, 'default': LIMITS['section_lead_ms'], 'description': 'No section may have the sound earlier than this.'},
+         'section_lag_ms': {**LIMIT, 'default': LIMITS['section_lag_ms'], 'description': 'No section may have the sound later than this.'},
+         'phrase_slip_ms': {**LIMIT, 'default': LIMITS['phrase_slip_ms'], 'description': 'No spoken phrase may be further than this from the rest of the film.'}}),
 }
 
 
@@ -199,13 +226,20 @@ async def main():
     cli.add_argument('--voice-usd', type=float, help='what that voice costs for 1,000 characters, for the spending log')
     cli.add_argument('--renderer', help='command that runs the replay; see README.md')
     cli.add_argument('--device', help='the device the renderer must say it drew on')
+    cli.add_argument('--judge-url', help=f'Responses API address that reaches {hear.MODEL}, for review_lipsync')
+    cli.add_argument('--judge-key-command', help='command that prints the key for it')
     a = cli.parse_args()
     if a.voice and not (a.voice_usd is not None and 0 <= a.voice_usd < float('inf')):
         cli.error('--voice needs --voice-usd, so its spending can be logged')
     if a.renderer and not a.device:
         cli.error('--renderer needs --device, so a shot drawn on anything else is refused')
+    try:
+        listener = a.judge_url and hear.Listener(a.judge_url, a.judge_key_command)
+    except ValueError as e:
+        cli.error(str(e))
     server = application(Studio(a.work, a.style, Executor(a.executor, a.account), a.alarm_usd,
-                                voice=a.voice and Voice(a.voice, a.voice_usd), renderer=a.renderer and Renderer(a.renderer, a.device)))
+                                voice=a.voice and Voice(a.voice, a.voice_usd), renderer=a.renderer and Renderer(a.renderer, a.device),
+                                listener=listener))
     async with stdio_server() as (r, w):
         await server.run(r, w, server.create_initialization_options())
 

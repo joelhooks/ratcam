@@ -16,6 +16,7 @@ MCP tools that make an offline desk clip: the words, an over-the-shoulder card, 
 | `voice_cut` | Puts one take of each line on the clip's clock, with the gaps you choose | Free |
 | `desk_render` | Draws the rat saying the cut, with camera moves named by word | Free, but slow |
 | `producer_cut` | Lays the cards on the shot, adds the sound and checks the film | Free |
+| `review_lipsync` | Measures whether the mouth keeps time with the voice, on this clip or any film. With `judge: true` a model that can hear checks it too | Free, or model calls with the judge |
 
 A callback card reuses the picked image from an earlier card and changes one thing.
 
@@ -23,9 +24,11 @@ A callback card reuses the picked image from an earlier card and changes one thi
 
 ```sh
 uv run scripts/desk/server.py --work DIR --style DIR --executor COMMAND --account NAME --alarm-usd 5 \
-                              --voice COMMAND --voice-usd PRICE --renderer COMMAND --device NAME
+                              --voice COMMAND --voice-usd PRICE --renderer COMMAND --device NAME \
+                              --judge-url URL --judge-key-command COMMAND
 uv run scripts/desk/test_cards.py      # no network, no money
 uv run scripts/desk/test_clip.py       # the same, and no renderer
+uv run scripts/desk/test_lipsync.py    # the same, on films it draws itself
 ```
 
 - **`--work`** holds `<clip>/<card>/` folders and `spend.jsonl`. Keep it out of git.
@@ -39,6 +42,7 @@ uv run scripts/desk/test_clip.py       # the same, and no renderer
 - **`--account`** is the exact name of the fal account in Executor. If none or several match, nothing is sent.
 - **`--voice`** and **`--renderer`** are your own commands, described below. Leave them out and the other tools still work.
 - **`--voice-usd`** is what that voice costs for 1,000 characters, so its spending is logged with the rest.
+- **`--judge-url`** and **`--judge-key-command`** are for `review_lipsync` with `judge: true`: a Responses API address, and a command that prints its key.
 - **`--device`** is the device the renderer must say it drew on. A shot drawn on anything else is refused.
 
 Prompts go to an outside image service, so put nothing private in them.
@@ -95,6 +99,55 @@ The order is `voice_take`, `voice_cut`, then `card_preview` and `desk_render` in
 4. **`producer_cut`** writes `clip.mp4` (1920x1080, 30 fps), `clip.json` and `check.jpg`, a sheet of every card change, camera move, hold and ear move. It refuses if any part was made from other words, another cut or a card that changed since, if a card is up while the camera is off the desk shot, or if other words were approved while it ran. Approved card words that no card shows are listed in `approved_but_not_shown`. `clip.json` records the film's hash, the approval, and where every part came from.
 
 A film that passes is put together correctly. Someone still has to watch it with the sound on before it goes anywhere.
+
+## Lip sync
+
+`review_lipsync` takes a `clip` made here, or a `film` path with optional `timing` and `driver` paths. It writes three files beside the film, or in `out`: a short report (`.md`), every number (`.json`) and a picture of what it took for the mouth (`.jpg`). They are called `lipsync-FILM-HASH`, so two films in one folder keep their own. Without the server:
+
+```sh
+uv run scripts/desk/lipsync.py FILM.mp4 [--timing timing.json] [--driver driver.jsonl] [--out FOLDER] \
+                                        [--judge --judge-url URL --judge-key-command COMMAND]
+```
+
+**The sign:** positive means the sound is early, so it leads the mouth. That is the convention in ITU-R BT.1359.
+
+**The number.** It finds the patch of picture that darkens in time with the voice, which is the inside of the mouth. It lines that up with how loud the speech is, for the whole film and for each 2 seconds. After a hard cut it finds the mouth again. It also measures each phrase by itself, and looks up to a second away, so one slipped line isn't outvoted by the good ones round it. The result is always what a viewer sees and hears, so a fault made while putting the film together shows up. Test films with a known shift read back within one frame.
+
+- A `driver` (one JSON row per frame, with `channels` such as `jaw_open` and `viseme_m`) is measured as well. If the film doesn't follow it, a note says by how much. If no mouth can be followed in the picture, the driver is measured alone, and then the film can fail but never pass.
+- `audio_delay_ms` moves the sound later before anything is measured or heard. Use it for a call, where the sound arrives later than the file has it.
+- A mouth is only accepted if it fits the voice clearly better than chance. Shots of a few seconds often don't, so a clip that ends on a short close shot can come out `unclear`.
+- If the mouth isn't found, give `mouth` as `[left, top, right, bottom]`, from 0 to 1. The inside of the mouth has to be darker than the face.
+- **Look at the picture it saves.** It follows whatever darkens in time with the voice. A chin shadow or a paw that moves on each word would do, and then a still mouth could pass.
+
+**The verdict** is `pass`, `fail` or `unclear`. Unclear means it couldn't tell, and is not a pass. One section or phrase with half a second of speech or more that can't be measured is enough. A phrase is the speech between two pauses. A shorter one, such as a single word, is too little to measure by itself, so one that slipped can be missed. The report says how much speech that was.
+
+| Check | Passes when | Argument |
+|---|---|---|
+| Picture | A mouth is seen to move with the voice | |
+| Whole film | The sound is within 45 ms, early or late | `offset_ms` |
+| Each section | The sound is at most 45 ms early | `section_lead_ms` |
+| Each section | The sound is at most 125 ms late | `section_lag_ms` |
+| Each phrase | It is within 100 ms of the rest of the film | `phrase_slip_ms` |
+| Silence | The mouth opens for less than 0.2 s in any second when nothing is heard. If it opens for longer, the film is `unclear`: a line may have been lost, or have slipped | |
+
+The section limits are where BT.1359 says people start to notice: sound about 45 ms early, but not until about 125 ms late.
+
+**What a pass doesn't prove:**
+
+- **That no line slipped.** In trials on two real clips, one phrase at a time was moved by 150 to 800 ms. Of the phrases with half a second of speech or more, 3 of 210 still passed. Of the shorter ones, 13 of 40 did.
+- **That no line was lost.** With the sound of one phrase taken out, 1 of 25 passed, a short word. The settings were chosen on these same clips, so expect a little worse on new ones.
+- **Much at all, over steady noise.** Phrases are found by the pauses between them, and a pause has to be about 31 dB quieter than the loud parts. With room noise or music above that, the whole film can count as one phrase. Then only overlapping pieces of 1.3 s are left to catch a slip, up to 500 ms, and a piece that doesn't match well is dropped without a word. The silence check has nothing to watch either. If the report says "1 of 1 phrases" or "0 s of silence" for a film with several lines, don't lean on the pass.
+- **That 0 ms looks right.** Known shifts are read back correctly, but nobody has checked by eye where zero is on real footage. A mouth often opens a little before the sound, so the number could be out by a steady 20 or 30 ms.
+
+**Flags** never change the verdict. They are M, B and P sounds where the lips don't shut, and a mouth left open for 0.3 s after the last word. The first needs `timing`, which has the time of every letter. Open and shut are judged against how wide and narrow the mouth gets in that shot, so the report gives the narrowest it got. It also lists sounds where the driver and the picture disagree. Letters aren't sounds, so a silent one can be flagged by mistake; the common ones are left out. The check is a lenient one: under 30% open counts as shut, and so does a dip a frame or so to either side. Sounds said while no mouth can be seen are not checked, and the report counts them.
+
+**The judge** is off unless `judge` is true, and it is the only part that sends anything off the machine. It sends the sound and 15 stills of the mouth a second to `gpt-6.3-astra`, because the API takes sound and pictures but not video. The stills are cropped close round the mouth. Where no mouth was found, no picture is sent. The model writes down what it hears and when the mouth moves, and gives a verdict for every second.
+
+- No other model is ever used in its place. If it can't answer, the report says why and the number still stands.
+- The measured report is written before the judge is asked, so nothing that goes wrong there can lose it.
+- The raw reply is saved before anything reads it, and every call is logged in `lipsync-calls.jsonl`. Each reply has its own file, named for the film and the exact question, and none is ever written over. A question that got a usable answer is never sent again, so if your client gives up waiting, call again. After an unusable answer the question is asked again.
+- In a blind trial on one 13-second clip it caught sound moved 300 ms either way and 120 ms early, but called 120 ms late in sync. Its own times for each phrase were up to 90 ms out. So the measured number is the gate, and the judge is advice.
+- If the two disagree, or say it is wrong in opposite directions, `agree` is false and the report says so. Someone should watch it.
 
 ### The two commands
 

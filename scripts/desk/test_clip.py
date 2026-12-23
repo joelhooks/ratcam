@@ -641,7 +641,7 @@ class Server(Clip, unittest.IsolatedAsyncioTestCase):
     async def test_the_studio_lists_every_tool_and_the_card_desk_only_its_own(self):
         async with create_connected_server_and_client_session(application(self.studio)) as s:
             tools = {t.name: t for t in (await s.list_tools()).tools}
-            self.assertEqual(len(tools), 12)
+            self.assertEqual(len(tools), 13)
             self.assertTrue(all(t.inputSchema['additionalProperties'] is False for t in tools.values()))
             got = await s.call_tool('voice_take', {'clip': 'film', 'takes': 1})
             self.assertFalse(json.loads(got.content[0].text)['sent'])
