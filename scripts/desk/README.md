@@ -118,7 +118,7 @@ uv run scripts/desk/lipsync.py FILM.mp4 [--timing timing.json] [--driver driver.
 - A mouth is only accepted if it fits the voice clearly better than chance. Shots of a few seconds often don't, so a clip that ends on a short close shot can come out `unclear`.
 - If the mouth isn't found, give `mouth` as `[left, top, right, bottom]`, from 0 to 1. The inside of the mouth has to be darker than the face.
 
-**The verdict** is `pass`, `fail` or `unclear`. Unclear means it couldn't tell, and is not a pass. One section or phrase with half a second of speech or more that can't be measured is enough. A phrase is the speech between two pauses. A shorter one, such as a single word, is too little to measure by itself, so one that slipped can be missed. The report says how much speech that was. In trials on two real clips, moving one phrase at a time by 150 to 400 ms, all but two of the longer ones were caught or came out unclear.
+**The verdict** is `pass`, `fail` or `unclear`. Unclear means it couldn't tell, and is not a pass. One section or phrase with half a second of speech or more that can't be measured is enough. A phrase is the speech between two pauses. A shorter one, such as a single word, is too little to measure by itself, so one that slipped can be missed. The report says how much speech that was. In trials on two real clips, moving one phrase at a time by 150 to 400 ms, all but two of the longer ones were caught or came out unclear. At 600 and 800 ms, 7 of 84 longer ones still passed. The settings were tuned on those same clips, so expect a little worse on new ones.
 
 | Check | Passes when | Argument |
 |---|---|---|
