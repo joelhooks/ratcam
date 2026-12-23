@@ -16,6 +16,7 @@ from pathlib import Path
 
 import approved
 import final
+import lipsync
 import preview
 import render
 import voice
@@ -67,9 +68,9 @@ def numbers(rows, *fields):
 
 
 class Studio(Desk):
-    def __init__(self, *args, voice=None, renderer=None, **more):
+    def __init__(self, *args, voice=None, renderer=None, listener=None, **more):
         super().__init__(*args, **more)
-        self.voice, self.renderer = voice, renderer
+        self.voice, self.renderer, self.listener = voice, renderer, listener
 
     def script(self, clip):
         """The clip's folder and its approved words, with their hash."""
@@ -345,3 +346,30 @@ class Studio(Desk):
             finally:
                 Path(tmp).unlink(missing_ok=True)
         return dict(made, film=str(d / 'clip.mp4'), check=str(d / 'check.jpg'))
+
+    # ---------- does the mouth keep time ----------
+
+    def review_lipsync(self, clip=None, film=None, timing=None, driver=None, out=None, judge=False, audio_delay_ms=0, section_seconds=2, mouth=None, **limits):
+        """A clip made here, or any film by its path."""
+        if (clip is None) == (film is None):
+            raise Refused('give a clip name or the path of a film, not both')
+        if type(judge) is not bool:
+            raise Refused('judge must be true or false')
+        if not set(limits) <= set(lipsync.LIMITS):
+            raise Refused(f'limits are {", ".join(lipsync.LIMITS)}')
+        numbers([dict(limits, audio_delay_ms=audio_delay_ms, section_seconds=section_seconds)], ('audio_delay_ms', (int, float), -lipsync.SEARCH, lipsync.SEARCH, True),
+                ('section_seconds', (int, float), 1, 60, True), *((k, (int, float), 0, lipsync.SEARCH, False) for k in lipsync.LIMITS))
+        if judge and self.listener is None:
+            raise Refused('this server was started without --judge-url')
+        rest = dict(section_seconds=section_seconds, mouth=mouth, listener=self.listener if judge else None, limits=limits, audio_delay_ms=audio_delay_ms)
+        if film is not None:
+            folder = Path(out or Path(film).parent)
+            got = lipsync.review(film, timing, driver, folder, **rest)
+        else:
+            d = self.folder(clip)
+            folder, own = Path(out or d), d / 'timing.json'
+            if not (d / 'clip.mp4').is_file():
+                raise Refused(f'{clip} has no clip.mp4; call producer_cut')
+            with making(d):
+                got = lipsync.review(d / 'clip.mp4', timing or (own if own.is_file() else None), driver, folder, **rest)
+        return dict(got, report=str(folder / 'lipsync.md'), full=str(folder / 'lipsync.json'))

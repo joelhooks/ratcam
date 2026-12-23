@@ -16,6 +16,7 @@ MCP tools that make an offline desk clip: the words, an over-the-shoulder card, 
 | `voice_cut` | Puts one take of each line on the clip's clock, with the gaps you choose | Free |
 | `desk_render` | Draws the rat saying the cut, with camera moves named by word | Free, but slow |
 | `producer_cut` | Lays the cards on the shot, adds the sound and checks the film | Free |
+| `review_lipsync` | Measures whether the mouth keeps time with the voice, on this clip or any film. With `judge: true` a model that can hear checks it too | Free, or model calls with the judge |
 
 A callback card reuses the picked image from an earlier card and changes one thing.
 
@@ -23,9 +24,11 @@ A callback card reuses the picked image from an earlier card and changes one thi
 
 ```sh
 uv run scripts/desk/server.py --work DIR --style DIR --executor COMMAND --account NAME --alarm-usd 5 \
-                              --voice COMMAND --voice-usd PRICE --renderer COMMAND --device NAME
+                              --voice COMMAND --voice-usd PRICE --renderer COMMAND --device NAME \
+                              --judge-url URL --judge-key-command COMMAND
 uv run scripts/desk/test_cards.py      # no network, no money
 uv run scripts/desk/test_clip.py       # the same, and no renderer
+uv run scripts/desk/test_lipsync.py    # the same, on films it draws itself
 ```
 
 - **`--work`** holds `<clip>/<card>/` folders and `spend.jsonl`. Keep it out of git.
@@ -39,6 +42,7 @@ uv run scripts/desk/test_clip.py       # the same, and no renderer
 - **`--account`** is the exact name of the fal account in Executor. If none or several match, nothing is sent.
 - **`--voice`** and **`--renderer`** are your own commands, described below. Leave them out and the other tools still work.
 - **`--voice-usd`** is what that voice costs for 1,000 characters, so its spending is logged with the rest.
+- **`--judge-url`** and **`--judge-key-command`** are for `review_lipsync` with `judge: true`: a Responses API address, and a command that prints its key.
 - **`--device`** is the device the renderer must say it drew on. A shot drawn on anything else is refused.
 
 Prompts go to an outside image service, so put nothing private in them.
@@ -95,6 +99,42 @@ The order is `voice_take`, `voice_cut`, then `card_preview` and `desk_render` in
 4. **`producer_cut`** writes `clip.mp4` (1920x1080, 30 fps), `clip.json` and `check.jpg`, a sheet of every card change, camera move, hold and ear move. It refuses if any part was made from other words, another cut or a card that changed since, if a card is up while the camera is off the desk shot, or if other words were approved while it ran. Approved card words that no card shows are listed in `approved_but_not_shown`. `clip.json` records the film's hash, the approval, and where every part came from.
 
 A film that passes is put together correctly. Someone still has to watch it with the sound on before it goes anywhere.
+
+## Lip sync
+
+`review_lipsync` takes a `clip` made here, or a `film` path with optional `timing` and `driver` paths. It writes `lipsync.json` and a short `lipsync.md` beside the film, or in `out`. Without the server:
+
+```sh
+uv run scripts/desk/lipsync.py FILM.mp4 [--timing timing.json] [--driver driver.jsonl] [--out FOLDER] \
+                                        [--judge --judge-url URL --judge-key-command COMMAND]
+```
+
+**The sign:** positive means the sound is early, so it leads the mouth. That is the convention in ITU-R BT.1359.
+
+**The number.** It finds the patch of picture that darkens in time with the voice, which is the inside of the mouth. It lines that up with how loud the speech is, for the whole film and for each 2 seconds. After a hard cut it finds the mouth again. The result is always what a viewer sees and hears, so a fault made while putting the film together shows up. Test films with a known shift read back within one frame.
+
+- A `driver` (one JSON row per frame, with `channels` such as `jaw_open` and `viseme_m`) is measured as well. If the film doesn't follow it, a note says by how much. It decides the verdict only when no mouth can be followed in the picture.
+- `audio_delay_ms` moves the sound later before anything is measured or heard. Use it for a call, where the sound arrives later than the file has it.
+- If the mouth isn't found, give `mouth` as `[left, top, right, bottom]`, from 0 to 1. The inside of the mouth has to be darker than the face.
+
+**The verdict** is `pass`, `fail` or `unclear`. Unclear means it couldn't tell, and is not a pass.
+
+| Check | Passes when | Argument |
+|---|---|---|
+| Whole film | The sound is within 45 ms, early or late | `offset_ms` |
+| Each section | The sound is at most 125 ms early | `section_lead_ms` |
+| Each section | The sound is at most 125 ms late | `section_lag_ms` |
+
+BT.1359 says people notice sound about 45 ms early but not until about 125 ms late. So a section 100 ms early passes here but can be seen. Set `section_lead_ms` to 45 for a stricter check.
+
+**Flags** never change the verdict. They are M, B and P sounds where the lips don't shut, and a mouth left open for 0.3 s of silence. The first needs `timing`, which has the time of every letter. Letters aren't sounds, so a silent one can be flagged by mistake; the common ones are left out.
+
+**The judge** is off unless `judge` is true, and it is the only part that sends anything off the machine. It sends the sound and 15 stills of the mouth a second to `gpt-6.3-astra`, because the API takes sound and pictures but not video. The model writes down what it hears and when the mouth moves, and gives a verdict for every second.
+
+- No other model is ever used in its place. If it can't answer, the report says why and the number still stands.
+- The raw reply is saved before anything reads it, and every call is logged in `lipsync-calls.jsonl`. The same question is never sent twice, so if your client gives up waiting, call again.
+- In a blind trial on one 13-second clip it caught sound moved 300 ms either way and 120 ms early, but called 120 ms late in sync. Its own times for each phrase were up to 90 ms out. Trust the number for small shifts, and the judge for whether it looks right.
+- If the two disagree, `agree` is false and the report says so. Someone should watch it.
 
 ### The two commands
 
