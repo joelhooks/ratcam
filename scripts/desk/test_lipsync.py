@@ -146,10 +146,11 @@ class LipSync(unittest.TestCase):
         self.assertGreater(got['drift_ms'], 80)
 
     def test_the_limits_are_arguments(self):
-        got = self.look(film(self.films / 'wide.mp4', 80), limits=dict(offset_ms=120))
-        self.assertEqual(got['verdict'], 'pass')
-        got = self.look(self.films / 'wide.mp4', limits=dict(offset_ms=120, section_lead_ms=50))
-        self.assertEqual([c['result'] for c in got['checks']], ['pass', 'fail'])
+        early, late = film(self.films / 'early80.mp4', 80), film(self.films / 'late80.mp4', -80)
+        for path, limits, want in ((early, dict(offset_ms=120), ['pass', 'fail']), (early, dict(offset_ms=120, section_lead_ms=125), ['pass', 'pass']),
+                                   (late, dict(offset_ms=120), ['pass', 'pass']), (late, dict(offset_ms=120, section_lag_ms=45), ['pass', 'fail'])):
+            with self.subTest(path=path.name, limits=limits):       # early sound is held to a tighter limit than late
+                self.assertEqual([c['result'] for c in self.look(path, limits=limits)['checks']], want)
 
     def test_a_face_that_never_moves_is_unclear_not_a_pass(self):
         got = self.look(film(self.films / 'still.mp4', still=True))

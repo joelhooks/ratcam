@@ -31,7 +31,7 @@ LEAST_SPEECH, LEAST_FIT = .6, .4        # a section needs this many seconds of s
 LONG_OPEN = .3                  # seconds a mouth may hang open in silence
 LIPS_SHUT = .5                  # viseme_m + viseme_b in the driver when the lips meet
 SHAPES = {'viseme_aa': 1., 'viseme_oh': .8, 'viseme_ee': .6}
-LIMITS = dict(offset_ms=45., section_lead_ms=125., section_lag_ms=125.)
+LIMITS = dict(offset_ms=45., section_lead_ms=45., section_lag_ms=125.)      # people notice early sound far sooner than late, as BT.1359 found
 
 
 def run(*command, timeout=900):

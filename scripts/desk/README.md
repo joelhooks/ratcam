@@ -122,10 +122,10 @@ uv run scripts/desk/lipsync.py FILM.mp4 [--timing timing.json] [--driver driver.
 | Check | Passes when | Argument |
 |---|---|---|
 | Whole film | The sound is within 45 ms, early or late | `offset_ms` |
-| Each section | The sound is at most 125 ms early | `section_lead_ms` |
+| Each section | The sound is at most 45 ms early | `section_lead_ms` |
 | Each section | The sound is at most 125 ms late | `section_lag_ms` |
 
-BT.1359 says people notice sound about 45 ms early but not until about 125 ms late. So a section 100 ms early passes here but can be seen. Set `section_lead_ms` to 45 for a stricter check.
+The section limits are where BT.1359 says people start to notice: sound about 45 ms early, but not until about 125 ms late.
 
 **Flags** never change the verdict. They are M, B and P sounds where the lips don't shut, and a mouth left open for 0.3 s of silence. The first needs `timing`, which has the time of every letter. Letters aren't sounds, so a silent one can be flagged by mistake; the common ones are left out.
 
@@ -133,7 +133,7 @@ BT.1359 says people notice sound about 45 ms early but not until about 125 ms la
 
 - No other model is ever used in its place. If it can't answer, the report says why and the number still stands.
 - The raw reply is saved before anything reads it, and every call is logged in `lipsync-calls.jsonl`. The same question is never sent twice, so if your client gives up waiting, call again.
-- In a blind trial on one 13-second clip it caught sound moved 300 ms either way and 120 ms early, but called 120 ms late in sync. Its own times for each phrase were up to 90 ms out. Trust the number for small shifts, and the judge for whether it looks right.
+- In a blind trial on one 13-second clip it caught sound moved 300 ms either way and 120 ms early, but called 120 ms late in sync. Its own times for each phrase were up to 90 ms out. So the measured number is the gate, and the judge is advice.
 - If the two disagree, `agree` is false and the report says so. Someone should watch it.
 
 ### The two commands
