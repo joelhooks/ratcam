@@ -1,5 +1,7 @@
 # Fixed-step acting comparisons
 
+With a fresh checkout, start with [Replaying a take](#replaying-a-take). The built-in rat can replay a take without a character pack. The bundled demo below needs a separate character bundle that isn't in this repository.
+
 ## Scripted webcam clips
 
 Put dry WAVs beside a JSON cue sheet. `start_ms` is absolute, not a gap after the last line. Overlap is allowed. Optional `text` is for the reader, not a timing signal.

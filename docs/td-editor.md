@@ -25,7 +25,7 @@ target/release/ratcam-td --list-scenes
 ```
 
 Scenes: `default`, `throne`, `wizard`, `dapper`, `studio`, `happy-bruxing`, `ears-back-annoyed`,
-`curious-whisking`, `smug-crown-adjust`.
+`curious-whisking`, `rig-sheet`, `eval-editor`, `smug-crown-adjust`.
 
 Rig-only renders without the editor: `cargo run -p ratcam-avatar --example snap -- out.png Throne`.
 
@@ -38,7 +38,8 @@ scene format won't change.
 
 ## Data
 
-Fits, characters and performances load from the data root (see the main README). An empty
+Fits, characters and performances load from the data root selected by `--data-dir`,
+then `RATCAM_DATA`, then the platform default. An empty
 root falls back to `examples/data/fits`, and `ratcam run data.init` seeds it. The root
 `characters` and `performances` symlinks point into `examples/data/` so `ratcam-cli` and
 `tools/` defaults keep working until they resolve the data root themselves.

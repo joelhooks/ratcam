@@ -4,6 +4,13 @@ Everything the TD editor can do is a command in one catalogue (`crates/ratcam-co
 The UI is one client of it. The CLI, the control socket and (later) the rat-stack cartridge are
 others. Whatever a human can click, an agent can call, with the same result.
 
+From the repository root, build the command line and the editor together. The `--editor-png` option needs both binaries in the same directory. Don't substitute `ratcam-cli`: it builds a different program also named `ratcam`.
+
+```sh
+cargo build -p ratcam-agent -p ratcam-td
+export PATH="$PWD/target/debug:$PATH"
+```
+
 ## Discover
 
 ```sh
@@ -13,8 +20,7 @@ ratcam commands describe rig.set
 ```
 
 Effects: `read` (query or render), `edit` (changes editor state; undoable unless
-`undoable: false`), `files` (reads or writes fits/outfits on disk), `live` (camera output,
-reserved). Params reject unknown fields, so typos fail loudly and come with a hint.
+`undoable: false`), `files` (reads or writes fits/outfits on disk), `live` (controls for the live feed). Params reject unknown fields, so typos fail loudly and come with a hint.
 
 ## Act
 
@@ -26,7 +32,7 @@ ratcam run performance.play --params '{"path": "examples/data/performances/hello
 ```
 
 `--target auto` (the default) uses the running editor's socket if there is one, else a headless
-session. Force it with `--target live` or `--target headless`. Every reply names its target.
+session. Force it with `--target live` or `--target headless`. Replies to `run`, `batch` and `eval` name their target.
 
 ## Verify (no window needed)
 
