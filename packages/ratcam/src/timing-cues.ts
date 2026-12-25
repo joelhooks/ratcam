@@ -2,11 +2,11 @@ import type { TimingPlan, Word } from "./timing.js";
 
 const rest = { raise: 0, out: 0, turn: 0, bend: 0, curl: 0 };
 const poses = [
-  { raise: 0.29, out: -0.67, turn: 0.55, bend: -0.16, curl: 0.12 },
-  { raise: 0.08, out: -0.12, turn: -0.35, bend: -0.32, curl: 0.65 },
-  { raise: 0.14, out: -0.48, turn: -0.22, bend: 0.17, curl: 0.14 },
-  { raise: 0.17, out: -0.32, turn: 0.72, bend: 0.1, curl: 0.05 },
-  { raise: 0.12, out: -0.84, turn: 0.15, bend: -0.16, curl: 0.45 },
+  { raise: 0.02, out: 0.56, turn: 0.05, bend: -0.06, curl: 0 },
+  { raise: 0.12, out: -0.23, turn: 0.35, bend: -0.18, curl: 0.38 },
+  { raise: 0.21, out: -0.54, turn: 0.45, bend: 0.14, curl: 0.09 },
+  { raise: 0.01, out: 0.37, turn: -0.03, bend: -0.08, curl: 0.01 },
+  { raise: 0.09, out: -0.43, turn: -0.18, bend: -0.15, curl: 0.22 },
 ];
 
 function ease(u: number) {
@@ -57,7 +57,9 @@ export function timingCues(plan: TimingPlan, words: readonly Word[], speaking: b
         raise: value("raise"), out: value("out"), turn: value("turn"), bend: value("bend"), curl: value("curl"),
       });
     }
-    return { t, command: "rig.set", params: {
+    // The live clock fires cues on the next tick. Put each sample halfway
+    // between ticks so small scheduling jitter won't skip a smoothing target.
+    return { t: Math.max(0, t - 0.5 / 30), command: "rig.set", params: {
       ...paw(0), ...paw(1), head_yaw: at(plan.head, yaw => yaw),
       ...(speaking ? {} : { jaw_open: Math.round(mouth(words, t) * 1000) / 1000 }),
     } };

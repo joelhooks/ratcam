@@ -100,6 +100,7 @@ With the public `ratcam live` running as above, run `pnpm ratcam timing` and
 open the printed address. Press **Play line** or change a slider to replay.
 This replaces the current performance. The default `perform` grant is enough.
 **Robot** moves on every word. **Eye** is our taste, not a measurement.
+Playback aims for 30 pictures a second. In our tests, 100 ms moves landed up to one picture (33 ms) late.
 
 - **Words that get a move** (`wordShare`): choose the strongest words first.
 - **Time one move takes** (`moveMs`): how long a hand travels.

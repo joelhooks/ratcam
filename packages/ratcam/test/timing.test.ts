@@ -69,6 +69,37 @@ it("only cues bounded rig moves, respects voice and finishes at rest", () => {
   }
 });
 
+it("keeps the wide crown gesture on time through jitter at 30 fps, even at 100 ms", () => {
+  for (const preset of [robot, eye]) {
+    for (const moveMs of [preset.moveMs, 100]) {
+      const plan = planTiming({ ...preset, moveMs });
+      const cues = timingCues(plan, line, false);
+      expect(cues[0]?.t).toBe(0);
+      // Each tick gets precisely one new sample, even when early or late.
+      for (const [frame, cue] of cues.entries()) {
+        if (frame === 0) continue;
+        expect(cue.t).toBeGreaterThan((frame - 1) / 30 + 0.01);
+        expect(cue.t).toBeLessThan(frame / 30 - 0.01);
+      }
+      const crown = plan.hands.find(m => m.w === 4);
+      if (!crown || crown.h !== 0) throw new Error("Expected his left paw on crown");
+      const landing = Math.ceil(crown.t * 30);
+      let drawn = 0;
+      const positions = cues.map(({ params }) => {
+        const rig: Record<string, number> = params;
+        drawn += ((rig.arm_l_out ?? 0) - drawn) * (1 - Math.exp(-14 / 30));
+        return drawn;
+      });
+      const atWord = positions[landing] ?? 0;
+      expect(atWord).toBeGreaterThan(0.35);
+      const departure = Math.floor((crown.t - crown.d) * 30);
+      expect(atWord - (positions[departure] ?? 0)).toBeGreaterThan(0.5);
+      expect(atWord).toBeCloseTo(positions[landing + 8] ?? 0, 2);
+      expect(positions.at(-1)).toBeCloseTo(0, 2);
+    }
+  }
+});
+
 it("requires this host and this origin before the page can move the rat", async () => {
   let plays = 0;
   const { server, url } = await serveTiming({
