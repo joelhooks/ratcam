@@ -1,8 +1,9 @@
 import { request } from "node:http";
 import { expect, it } from "@effect/vitest";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
+import { Endpoint } from "../src/rpc.js";
 import { timingCues } from "../src/timing-cues.js";
-import { serveTiming } from "../src/timing-server.js";
+import { serveTiming, timingCommand } from "../src/timing-server.js";
 import { eye, line, planTiming, robot, sliders, Timing, Words } from "../src/timing.js";
 
 it("matches the sketch's word index, landing and travel in milliseconds", () => {
@@ -97,6 +98,44 @@ it("keeps the wide crown gesture on time through jitter at 30 fps, even at 100 m
       expect(atWord).toBeCloseTo(positions[landing + 8] ?? 0, 2);
       expect(positions.at(-1)).toBeCloseTo(0, 2);
     }
+  }
+});
+
+it("starts a clipped head turn at rest without delaying its landing", () => {
+  const words = [{ word: "Hi", start: 0.1, weight: 1 }];
+  const plan = planTiming({ ...robot, headFromHandMs: -100 }, words);
+  const cues = timingCues(plan, words, false);
+  expect(plan.head[0]).toMatchObject({ t: 0.1, d: 0.3 });
+  expect(cues[0]?.params.head_yaw).toBe(0);
+  expect(cues[3]?.params.head_yaw).toBe(plan.head[0]?.to);
+});
+
+it("keeps timing local, treats words as text and rejects extra fields and observers", async () => {
+  const denied = await Effect.runPromise(Effect.flip(timingCommand({
+    endpoint: Endpoint.cases.Unix.make({ path: "/camera/td.sock" }),
+    grant: "observe", mode: "live", simulate: false, timeoutMs: 100,
+  }, [])));
+  expect(denied.message).toContain("RATCAM_GRANT=perform");
+
+  const { server, url } = await serveTiming({
+    feed: "http://127.0.0.1:8787/",
+    words: [{ word: "</script>hello", start: 1, weight: 1 }],
+    play: async settings => planTiming(settings),
+    rest: async () => {},
+  });
+  try {
+    expect(server.address()).toMatchObject({ address: "127.0.0.1" });
+    const page = await fetch(url);
+    expect(page.headers.get("Cross-Origin-Resource-Policy")).toBe("same-origin");
+    const html = await page.text();
+    expect(html).toContain("\\u003c/script>hello");
+    expect(html).not.toContain("</script>hello");
+    const reply = await fetch(url + "/play", {
+      method: "POST", headers: { Origin: url }, body: JSON.stringify({ ...eye, extra: 1 }),
+    });
+    expect(reply.status).toBe(400);
+  } finally {
+    server.close();
   }
 });
 

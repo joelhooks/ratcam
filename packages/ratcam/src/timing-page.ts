@@ -49,7 +49,7 @@ footer { border-top:1px solid #cdc9c5; padding-top:12px }
 <script>
 const {robot,eye,sliders,words}=${data};
 const $=id=>document.getElementById(id), keys=Object.keys(sliders);
-let settings={...robot}, delay, animation, started=false, revision=0;
+let settings={...robot}, delay, animation, endsAt=0, pending=0, revision=0;
 const tokens=words.map(({word,weight})=>{
   const span=document.createElement('span'), small=document.createElement('small');
   small.textContent=weight.toFixed(2); span.append(word,small); $('words').append(span); return span;
@@ -106,22 +106,25 @@ function draw(plan){
   return t=>cursor.setAttribute('transform','translate('+x(t)+' 0)');
 }
 async function run(play,current){
-  if(play)started=true;
+  if(play)pending++;
   try{
     const response=await fetch(play?'/play':'/plan',{method:'POST',body:JSON.stringify(settings)});
     if(!response.ok)throw Error(await response.text());
-    const plan=await response.json(); if(current!==revision)return;
-    const cursor=draw(plan), start=performance.now();
+    const plan=await response.json(), start=performance.now();
+    if(play)endsAt=start+plan.duration*1000;
+    if(current!==revision)return;
+    const cursor=draw(plan);
     $('count').textContent=plan.hands.length+' moves · '+plan.dropped+' dropped for stillness';
     $('note').textContent=''; cancelAnimationFrame(animation);
     function tick(){
       const t=play?Math.min(plan.duration,(performance.now()-start)/1000):0;
       cursor(t); $('time').textContent=t.toFixed(1)+' / '+plan.duration+' s';
       tokens.forEach((el,i)=>el.classList.toggle('now',play&&words[i].start<=t&&t<Math.min(words[i].start+.55,words[i+1]?.start??Infinity)));
-      if(play&&t<plan.duration)animation=requestAnimationFrame(tick); else started=false;
+      if(play&&t<plan.duration)animation=requestAnimationFrame(tick);
     }
     tick();
   }catch(error){$('note').textContent=error.message}
+  finally{if(play)pending--}
 }
 $('play').onclick=()=>{clearTimeout(delay);run(true,++revision)};
 for(const [id,preset] of Object.entries({robot,eye}))$(id).onclick=()=>{settings={...preset};update(true)};
@@ -129,7 +132,7 @@ $('copy').onclick=async()=>{
   const json=JSON.stringify(settings);
   try{await navigator.clipboard.writeText(json);$('note').textContent='Settings copied.'}catch{prompt('Copy these settings',json)}
 };
-addEventListener('pagehide',()=>{clearTimeout(delay);if(started)navigator.sendBeacon('/rest')});
+addEventListener('pagehide',()=>{clearTimeout(delay);if(pending||performance.now()<endsAt)navigator.sendBeacon('/rest')});
 update(false);
 </script></html>`;
 }

@@ -74,14 +74,17 @@ export async function serveTiming({ feed, words, play, rest }: Player) {
 }
 
 export const timingCommand = Effect.fn("Ratcam.timingCommand")(function* timingCommand(config: RatcamSettings, args: string[]) {
+  const usage = "Usage: pnpm ratcam timing [settings.json | --words] [words.json]";
+  const [file, wordFile] = args;
+  if (file === "--help" && !wordFile) return yield* Console.log(usage);
+  if (args.length > 2 || wordFile?.startsWith("-") ||
+      (file === "--words" ? !wordFile : file?.startsWith("-"))) {
+    return yield* Effect.fail(new Error(usage));
+  }
   if (config.grant === "observe") return yield* Effect.fail(new Error("Timing needs RATCAM_GRANT=perform"));
   const driver = makeSocketDriver(config);
   const { timing, timingRest, feedUrl } = driver;
   if (!timing || !feedUrl || !timingRest) return yield* Effect.fail(new Error("Use the public socket driver"));
-  const [file, wordFile] = args;
-  if (args.length > 2 || (file === "--words" && !wordFile)) {
-    return yield* Effect.fail(new Error("Use timing [settings.json | --words] [words.json]"));
-  }
   const words = wordFile ? yield* readJson(wordFile, Schema.decodeUnknownSync(Schema.fromJsonString(Words), {
     onExcessProperty: "error",
   })) : line;
@@ -99,8 +102,10 @@ export const timingCommand = Effect.fn("Ratcam.timingCommand")(function* timingC
     catch: cause => new Error(`Cannot open the timing page: ${String(cause)}`),
   });
   yield* Console.log(url);
-  return yield* Effect.never.pipe(Effect.ensuring(Effect.sync(() => {
+  return yield* Effect.never.pipe(Effect.ensuring(Effect.gen(function* () {
     server.close();
     server.closeAllConnections();
+    // A missing feed must not hold Ctrl-C open for the full socket timeout.
+    yield* timingRest.pipe(Effect.interruptible, Effect.timeoutOption(750), Effect.ignore);
   })));
 });

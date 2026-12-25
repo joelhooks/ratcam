@@ -30,6 +30,8 @@ function mouth(words: readonly Word[], t: number) {
 
 // Blend successive targets in landing order, including moves already underway.
 export function timingCues(plan: TimingPlan, words: readonly Word[], speaking: boolean) {
+  // A turn can't start before the first picture. Keep its landing time.
+  const head = plan.head.map(m => ({ ...m, d: Math.min(m.t, m.d) }));
   const tracks = [plan.hands.filter(m => m.h === 0), plan.hands.filter(m => m.h === 1)] as const;
   // live.rs smooths the drawn arms again at 14/s. Solve that one-frame
   // blend for the rig target so the picture lands on time at 30 fps.
@@ -60,7 +62,7 @@ export function timingCues(plan: TimingPlan, words: readonly Word[], speaking: b
     // The live clock fires cues on the next tick. Put each sample halfway
     // between ticks so small scheduling jitter won't skip a smoothing target.
     return { t: Math.max(0, t - 0.5 / 30), command: "rig.set", params: {
-      ...paw(0), ...paw(1), head_yaw: at(plan.head, yaw => yaw),
+      ...paw(0), ...paw(1), head_yaw: at(head, yaw => yaw),
       ...(speaking ? {} : { jaw_open: Math.round(mouth(words, t) * 1000) / 1000 }),
     } };
   });

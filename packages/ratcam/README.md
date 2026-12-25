@@ -7,8 +7,8 @@ It builds both workspace packages.
 For a real camera, run these in one terminal:
 
 ```sh
-cargo build -p ratcam-agent
-target/debug/ratcam live --data-dir examples/data
+cargo build --release -p ratcam-agent
+target/release/ratcam live --data-dir examples/data
 ```
 
 Start the code-mode MCP server in another terminal (or set this command and
@@ -98,9 +98,12 @@ On servers without `puppet.*`:
 
 With the public `ratcam live` running as above, run `pnpm ratcam timing` and
 open the printed address. Press **Play line** or change a slider to replay.
-This replaces the current performance. The default `perform` grant is enough.
+This replaces the current performance and any pose you set by hand.
+The default `perform` grant is enough.
 **Robot** moves on every word. **Eye** is our taste, not a measurement.
-Playback aims for 30 pictures a second. In our tests, 100 ms moves landed up to one picture (33 ms) late.
+Playback aims for 30 pictures a second. At that rate, 100 ms moves landed up
+to one picture (33 ms) late in our tests. Check `fps` in
+`target/release/ratcam run live.status --target live`. Below 30, quick moves land later.
 
 - **Words that get a move** (`wordShare`): choose the strongest words first.
 - **Time one move takes** (`moveMs`): how long a hand travels.
