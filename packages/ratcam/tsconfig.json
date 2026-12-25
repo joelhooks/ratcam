@@ -1,0 +1,33 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "allowedUnstableApis": [
+          "@effect/platform-node/NodeRuntime#runMain",
+          "@effect/platform-node/NodeServices",
+          "@effect/platform-node-shared/NodeSocket#makeNet",
+          "@effect/platform-node-shared/NodeSocketServer#make",
+          "@effect/vitest",
+          "effect/FileSystem#FileSystem",
+          "effect/ai/McpProtocol#v2024_11_05",
+          "effect/ai/McpProtocol#v2025_03_26",
+          "effect/ai/McpProtocol#v2025_06_18",
+          "effect/ai/McpServer#layerStdio",
+          "effect/ai/McpServer#toolkit",
+          "effect/process/ChildProcess#make",
+          "effect/process/ChildProcessSpawner#ChildProcessSpawner",
+          "effect/socket/Socket#CloseEvent",
+          "effect/socket/Socket#Socket",
+          "effect/socket/Socket#SocketError",
+          "effect/socket/Socket#readerString"
+        ]
+      }
+    ]
+  },
+  "include": [
+    "src/**/*.ts",
+    "test/**/*.ts"
+  ]
+}

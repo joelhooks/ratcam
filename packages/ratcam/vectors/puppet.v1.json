@@ -1,0 +1,3180 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "independent-wink",
+      "proves": "One eyelid shuts while the other stays open.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "eyes": {
+              "blinkL": 1,
+              "blinkR": 0
+            }
+          },
+          "returns": {
+            "server": "puppet",
+            "revision": 1,
+            "controls": ["eyes.blink_l", "eyes.blink_r"],
+            "clamped": [],
+            "unsupported": []
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.blink_l": 1,
+            "eyes.blink_r": 0
+          },
+          "held": ["eyes.blink_l", "eyes.blink_r"]
+        }
+      ]
+    },
+    {
+      "id": "independent-pupils",
+      "proves": "Each pupil has its own size, and one value sets both.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "eyes": {
+              "pupil": 0.4,
+              "pupilR": 0.9
+            }
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.pupil_l": 0.4,
+            "eyes.pupil_r": 0.9
+          }
+        }
+      ]
+    },
+    {
+      "id": "independent-ears",
+      "proves": "One ear perks while the other lies back, with a raw joint turn beside it.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "ears": {
+              "left": {
+                "perk": 0.9,
+                "tip": [0, 0, 12]
+              },
+              "right": {
+                "back": 0.6,
+                "flick": -1
+              }
+            }
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "ears.left.perk": 0.9,
+            "ears.left.tip_deg": [0, 0, 12],
+            "ears.left.back": 0,
+            "ears.right.perk": 0,
+            "ears.right.back": 0.6,
+            "ears.right.flick": -1
+          }
+        }
+      ]
+    },
+    {
+      "id": "ease-midpoint",
+      "proves": "A hold eases in smoothly from the live value.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 400,
+            "eyes": {
+              "blinkL": 1
+            }
+          },
+          "returns": {
+            "settles_ms": 400,
+            "ends_ms": null
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.blink_l": 0
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 100
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.blink_l": 0.1563
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 100
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.blink_l": 0.5
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 200
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.blink_l": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "cut-short-keeps-its-speed",
+      "proves": "A new target starts from where the control is and how fast it was going.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "body": {
+              "head": {
+                "yaw": 0
+              }
+            }
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 400,
+            "body": {
+              "head": {
+                "yaw": 40
+              }
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 200
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 20
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 400,
+            "body": {
+              "head": {
+                "yaw": 0
+              }
+            }
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 20
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 100
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 25.3125
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 300
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "ttl-lets-go",
+      "proves": "A hold with a time limit eases away by itself.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 100,
+            "ttlMs": 1000,
+            "whiskers": {
+              "fan": 0.8
+            }
+          },
+          "returns": {
+            "ends_ms": 1000
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 999
+        },
+        {
+          "do": "see",
+          "values": {
+            "whiskers.fan_l": 0.8,
+            "whiskers.fan_r": 0.8
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 51
+        },
+        {
+          "do": "see",
+          "values": {
+            "whiskers.fan_l": 0.4
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 50
+        },
+        {
+          "do": "see",
+          "values": {
+            "whiskers.fan_l": 0
+          },
+          "held": []
+        }
+      ]
+    },
+    {
+      "id": "additive-rides-on-override",
+      "proves": "Additive adds to the value underneath and stays in range.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "body": {
+              "head": {
+                "yaw": 20
+              }
+            }
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "mode": "additive",
+            "body": {
+              "head": {
+                "yaw": 15
+              }
+            }
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 35
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "mode": "additive",
+            "body": {
+              "head": {
+                "yaw": 100
+              }
+            }
+          },
+          "returns": {
+            "clamped": [
+              {
+                "control": "body.head_yaw_deg",
+                "asked": 100,
+                "used": 90
+              }
+            ]
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 45
+          }
+        }
+      ]
+    },
+    {
+      "id": "priority-wins",
+      "proves": "The higher priority shows, the caller is told, and the lower one returns when the higher one leaves.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "priority": 80,
+            "ttlMs": 500,
+            "eyes": {
+              "squint": 0.9
+            }
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "priority": 20,
+            "eyes": {
+              "squint": 0.2
+            }
+          },
+          "noted": "held at a higher priority"
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.squint_l": 0.9
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 680
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.squint_l": 0.2
+          }
+        }
+      ]
+    },
+    {
+      "id": "range-clamp",
+      "proves": "Values out of range clamp and are reported.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "camera": {
+              "zoom": 9
+            }
+          },
+          "returns": {
+            "clamped": [
+              {
+                "control": "camera.zoom",
+                "asked": 9,
+                "used": 6
+              }
+            ]
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "camera.zoom": 6
+          }
+        }
+      ]
+    },
+    {
+      "id": "mouth-budget-one-call",
+      "proves": "Mouth shapes in one call share a total of 1.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "mouth": {
+              "jawOpen": 1,
+              "aa": 1
+            }
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "mouth.jaw_open": 0.5,
+            "mouth.viseme_aa": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "mouth-budget-across-calls",
+      "proves": "Shapes from separate calls share the same total.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "mouth": {
+              "oh": 0.9
+            }
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "mouth": {
+              "ee": 0.6
+            }
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "mouth.viseme_oh": 0.6,
+            "mouth.viseme_ee": 0.4
+          }
+        }
+      ]
+    },
+    {
+      "id": "sealed-lips",
+      "proves": "M and B close the upper lip and chin.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "mouth": {
+              "m": 1,
+              "upperLipLift": 0.7,
+              "chinDrop": 0.8,
+              "padPush": 0.5
+            }
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "muzzle.upper_lip_lift": 0,
+            "muzzle.chin_drop": 0,
+            "muzzle.pad_push": 0.5
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "mouth": {
+              "m": 0.25
+            }
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "muzzle.upper_lip_lift": 0.35,
+            "muzzle.chin_drop": 0.4
+          }
+        }
+      ]
+    },
+    {
+      "id": "voice-guard",
+      "proves": "Mouth shapes are refused while he talks unless the caller takes the mouth, and that ends by itself.",
+      "steps": [
+        {
+          "do": "voice",
+          "level": 0.5
+        },
+        {
+          "do": "see",
+          "values": {
+            "mouth.jaw_open": 0.14,
+            "mouth.viseme_aa": 0.3
+          },
+          "state": {
+            "voice": true
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "mouth": {
+              "oh": 0.8
+            }
+          },
+          "fails": {
+            "_tag": "LipsyncGuarded",
+            "paths": ["mouth.viseme_oh"]
+          }
+        },
+        {
+          "do": "see",
+          "state": {
+            "revision": 0
+          },
+          "held": []
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "overrideLipsync": true,
+            "mouth": {
+              "jawOpen": 0,
+              "aa": 0,
+              "oh": 0.8
+            }
+          },
+          "returns": {
+            "ends_ms": 3000
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "mouth.viseme_oh": 0.8,
+            "mouth.viseme_aa": 0,
+            "mouth.jaw_open": 0
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 3180
+        },
+        {
+          "do": "see",
+          "values": {
+            "mouth.viseme_oh": 0,
+            "mouth.viseme_aa": 0.3
+          },
+          "held": []
+        }
+      ]
+    },
+    {
+      "id": "voice-guard-raw-call",
+      "proves": "The exact wire call has the same guard.",
+      "steps": [
+        {
+          "do": "voice",
+          "level": 0.5
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_set",
+          "input": {
+            "patch": {
+              "mouth": {
+                "voice_lipsync_gain": 0
+              }
+            }
+          },
+          "fails": {
+            "_tag": "LipsyncGuarded",
+            "paths": ["mouth.voice_lipsync_gain"]
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_set",
+          "input": {
+            "patch": {
+              "mouth": {
+                "jaw_deg": 10
+              }
+            },
+            "ease_ms": 0,
+            "override_lipsync": true
+          },
+          "returns": {
+            "controls": ["mouth.jaw_deg"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "voice-guard-spares-the-smile",
+      "proves": "A smirk, a blink and the muzzle are fine while he talks.",
+      "steps": [
+        {
+          "do": "voice",
+          "level": 0.5
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "eyes": {
+              "blink": 1
+            },
+            "mouth": {
+              "smirkL": 0.7,
+              "padPush": 0.4
+            }
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "expressions.smirk_l": 0.7,
+            "muzzle.pad_push": 0.4,
+            "eyes.blink_r": 1,
+            "mouth.viseme_aa": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": "voice-takes-the-mouth-back",
+      "proves": "A shape set in silence yields within 60 ms when he talks, and comes back 0.6 s after he stops.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "mouth": {
+              "oh": 0.8
+            }
+          },
+          "noted": "whenever he talks"
+        },
+        {
+          "do": "voice",
+          "level": 1
+        },
+        {
+          "do": "advance",
+          "ms": 60
+        },
+        {
+          "do": "see",
+          "values": {
+            "mouth.viseme_oh": 0,
+            "mouth.viseme_aa": 0.6,
+            "mouth.jaw_open": 0.28
+          }
+        },
+        {
+          "do": "voice",
+          "level": 0
+        },
+        {
+          "do": "advance",
+          "ms": 599
+        },
+        {
+          "do": "see",
+          "values": {
+            "mouth.viseme_oh": 0
+          },
+          "state": {
+            "voice": true
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "mouth": {
+              "ee": 0.5
+            }
+          },
+          "fails": {
+            "_tag": "LipsyncGuarded"
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 181
+        },
+        {
+          "do": "see",
+          "values": {
+            "mouth.viseme_oh": 0.8
+          },
+          "state": {
+            "voice": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "arm-in-reach",
+      "proves": "Off air, a target he can reach is used as it is, with a pointing hand and the other paw planted on the desk.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "arms": {
+              "left": {
+                "target": [22, -16, 28],
+                "hand": "point"
+              },
+              "right": {
+                "plant": 1
+              }
+            }
+          },
+          "returns": {
+            "clamped": []
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "arms.left.target_mm": [22, -16, 28],
+            "arms.left.index": -1,
+            "arms.left.middle": 0.9,
+            "arms.right.pose": "planted",
+            "arms.right.plant": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "arm-out-of-reach",
+      "proves": "A target too far away is reported with how short the hand falls.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "arms": {
+              "left": {
+                "target": [60, 45, 50]
+              }
+            }
+          },
+          "noted": "the left hand ends"
+        }
+      ]
+    },
+    {
+      "id": "one-arm-one-solver",
+      "proves": "A target and joint turns can't share a call, and a later joint turn pushes the target out.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "arms": {
+              "left": {
+                "target": [22, -16, 28],
+                "forearm": [10, 0, 0]
+              }
+            }
+          },
+          "fails": {
+            "_tag": "InvalidPose"
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "arms": {
+              "left": {
+                "target": [22, -16, 28]
+              }
+            }
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "arms": {
+              "left": {
+                "forearm": [10, 0, 0]
+              }
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 467
+        },
+        {
+          "do": "see",
+          "held": ["arms.left.forearm_deg"]
+        }
+      ]
+    },
+    {
+      "id": "free-arms-not-cleared-for-air",
+      "proves": "The simulator refuses restricted controls on air by every route.",
+      "steps": [
+        {
+          "do": "air",
+          "on": true
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "allowProgramChange": true,
+            "arms": {
+              "left": {
+                "target": [22, -16, 20]
+              }
+            }
+          },
+          "fails": {
+            "_tag": "NotClearedForAir",
+            "controls": ["arms.left.target_mm"]
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_set",
+          "input": {
+            "patch": {
+              "arms": {
+                "right": {
+                  "upperarm_deg": [10, 0, 0]
+                }
+              }
+            }
+          },
+          "fails": {
+            "_tag": "NotClearedForAir",
+            "controls": ["arms.right.upperarm_deg"]
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_choreograph",
+          "input": {
+            "beats": [
+              {
+                "at": 0,
+                "pose": {
+                  "arms": {
+                    "left": {
+                      "palm": "camera"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "fails": {
+            "_tag": "NotClearedForAir",
+            "controls": ["arms.left.palm_aim"]
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_batch",
+          "input": {
+            "commands": [
+              {
+                "command": "puppet.set",
+                "params": {
+                  "patch": {
+                    "arms": {
+                      "left": {
+                        "paw_deg": [5, 0, 0]
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "fails": {
+            "_tag": "NotClearedForAir",
+            "controls": ["arms.left.paw_deg"]
+          }
+        },
+        {
+          "do": "see",
+          "state": {
+            "revision": 0
+          },
+          "held": []
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "arms": {
+              "left": {
+                "plant": 1,
+                "index": 0.5
+              }
+            }
+          },
+          "returns": {
+            "on_air": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "named-arm-poses",
+      "proves": "Simulator poses respect minimum ease and cannot be mixed with a target.",
+      "steps": [
+        {
+          "do": "air",
+          "on": true
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "arms": {
+              "left": {
+                "pose": "planted"
+              }
+            }
+          },
+          "returns": {
+            "settles_ms": 467,
+            "not_drawn": []
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "arms": {
+              "left": {
+                "pose": "lifted"
+              }
+            }
+          },
+          "returns": {
+            "settles_ms": 267,
+            "not_drawn": []
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "arms": {
+              "left": {
+                "pose": "talking"
+              }
+            }
+          },
+          "returns": {
+            "settles_ms": 267,
+            "not_drawn": []
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "arms": {
+              "left": {
+                "pose": "waving"
+              }
+            }
+          },
+          "returns": {
+            "settles_ms": 433,
+            "not_drawn": []
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 600,
+            "arms": {
+              "left": {
+                "pose": "talking"
+              }
+            }
+          },
+          "returns": {
+            "settles_ms": 600
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "arms": {
+              "left": {
+                "pose": "waving",
+                "index": -0.4
+              }
+            }
+          },
+          "returns": {
+            "settles_ms": 433,
+            "ends_ms": 8000
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "arms.left.pose": "waving"
+          },
+          "held": ["arms.left.pose", "arms.left.index"]
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "arms": {
+              "left": {
+                "pose": "waving",
+                "forearm": [0, 40, 0]
+              }
+            }
+          },
+          "fails": {
+            "_tag": "NotClearedForAir"
+          }
+        },
+        {
+          "do": "air",
+          "on": false
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "arms": {
+              "left": {
+                "pose": "waving",
+                "forearm": [0, 40, 0]
+              }
+            }
+          },
+          "fails": {
+            "_tag": "InvalidPose",
+            "paths": ["arms.left.pose"]
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "arms": {
+              "left": {
+                "target": [22, -16, 28]
+              }
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 180
+        },
+        {
+          "do": "see",
+          "held": ["arms.left.index", "arms.left.target_mm"]
+        }
+      ]
+    },
+    {
+      "id": "fingers-over-preset",
+      "proves": "A single finger adjusts a ready-made hand.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "arms": {
+              "right": {
+                "hand": "fist",
+                "pinky": -0.8
+              }
+            }
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "arms.right.index": 1,
+            "arms.right.thumb": 0.9,
+            "arms.right.pinky": -0.8,
+            "arms.left.index": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "gaze-at-a-place",
+      "proves": "Both eyes can look at a place and release it.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "eyes": {
+              "gaze": [200, 30, 100],
+              "autoBlink": false
+            }
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.gaze_target": {
+              "world": [200, 30, 100]
+            },
+            "eyes.auto_blink": false
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_release",
+          "input": {
+            "paths": ["eyes.gaze"],
+            "easeMs": 0
+          },
+          "returns": {
+            "controls": ["eyes.gaze_target"]
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.gaze_target": null,
+            "eyes.auto_blink": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "props-and-cards",
+      "proves": "A prop goes on and off by place, and a card can be shown.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "stage": {
+              "equip": {
+                "headTop": "crown.circuit"
+              },
+              "graphic": {
+                "id": "bargain_bin"
+              }
+            }
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "stage.head_top": "crown.circuit",
+            "stage.ots_graphic": {
+              "show": {
+                "id": "bargain_bin",
+                "side": "right"
+              }
+            }
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "stage": {
+              "unequip": ["headTop"],
+              "graphic": "hide"
+            }
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "stage.head_top": "off",
+            "stage.ots_graphic": "hide"
+          }
+        }
+      ]
+    },
+    {
+      "id": "release-by-group",
+      "proves": "Letting go of an arm covers its fingers and target and leaves the rest alone.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "eyes": {
+              "blinkL": 1
+            },
+            "arms": {
+              "left": {
+                "plant": 1,
+                "curl": 0.5
+              }
+            }
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_release",
+          "input": {
+            "paths": ["arms.left"],
+            "easeMs": 0
+          },
+          "returns": {
+            "controls": ["arms.left.pose", "arms.left.curl"],
+            "settles_ms": 467
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "arms.left.pose": null,
+            "arms.left.curl": 0,
+            "eyes.blink_l": 1
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 467
+        },
+        {
+          "do": "see",
+          "held": ["eyes.blink_l"]
+        }
+      ]
+    },
+    {
+      "id": "release-unknown-name",
+      "proves": "A misspelt control is refused, and nothing is let go.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "eyes": {
+              "blinkL": 1
+            }
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_release",
+          "input": {
+            "paths": ["eyes.blinkLeft"]
+          },
+          "fails": {
+            "_tag": "InvalidPose",
+            "paths": ["eyes.blinkLeft"]
+          }
+        },
+        {
+          "do": "see",
+          "held": ["eyes.blink_l"]
+        }
+      ]
+    },
+    {
+      "id": "revision-guard",
+      "proves": "A stale revision changes nothing.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "revision": 0,
+            "eyes": {
+              "boggle": 0.5
+            }
+          },
+          "returns": {
+            "revision": 1
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "revision": 0,
+            "eyes": {
+              "boggle": 1
+            }
+          },
+          "fails": {
+            "_tag": "RevisionConflict",
+            "expected": 0
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.eye_boggle": 0.5
+          },
+          "state": {
+            "revision": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "drag-lets-go",
+      "proves": "A live drag moves at once and ends 2 s after the last call.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "live": true,
+            "body": {
+              "head": {
+                "yaw": 10
+              }
+            }
+          },
+          "returns": {
+            "settles_ms": 0,
+            "ends_ms": 2000
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 10
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 1500
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "live": true,
+            "body": {
+              "head": {
+                "yaw": 12
+              }
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 1999
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 12
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 181
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 0
+          },
+          "held": []
+        }
+      ]
+    },
+    {
+      "id": "routine-plays-and-lets-go",
+      "proves": "Beats fire on time and everything they took eases home at the end.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_choreograph",
+          "input": {
+            "endEaseMs": 200,
+            "beats": [
+              {
+                "at": 0,
+                "pose": {
+                  "easeMs": 100,
+                  "ears": {
+                    "left": {
+                      "flick": 1
+                    }
+                  }
+                }
+              },
+              {
+                "at": 500,
+                "pose": {
+                  "easeMs": 100,
+                  "eyes": {
+                    "blink": 1
+                  }
+                }
+              },
+              {
+                "at": 700,
+                "release": ["eyes.blink"],
+                "easeMs": 100
+              }
+            ]
+          },
+          "returns": {
+            "settles_ms": 1000,
+            "ends_ms": 1000
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 400
+        },
+        {
+          "do": "see",
+          "values": {
+            "ears.left.flick": 1,
+            "eyes.blink_l": 0
+          },
+          "state": {
+            "script": {
+              "steps": 4,
+              "next": 1,
+              "elapsed_ms": 400,
+              "ends_ms": 600
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 200
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.blink_l": 1
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 200
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.blink_l": 0,
+            "ears.left.flick": 1
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 100
+        },
+        {
+          "do": "see",
+          "values": {
+            "ears.left.flick": 0.5
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 100
+        },
+        {
+          "do": "see",
+          "values": {
+            "ears.left.flick": 0
+          },
+          "state": {
+            "script": null
+          },
+          "held": []
+        }
+      ]
+    },
+    {
+      "id": "routine-can-hold",
+      "proves": "A routine that holds keeps its last pose until reset, which eases home.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_choreograph",
+          "input": {
+            "hold": true,
+            "beats": [
+              {
+                "at": 0,
+                "pose": {
+                  "easeMs": 100,
+                  "body": {
+                    "head": {
+                      "roll": 20
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "returns": {
+            "ends_ms": null
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 5000
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_roll_deg": 20
+          },
+          "state": {
+            "script": null
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_reset",
+          "input": {
+            "ease_ms": 200
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 100
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_roll_deg": 10
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 100
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_roll_deg": 0
+          },
+          "held": []
+        }
+      ]
+    },
+    {
+      "id": "routine-and-his-voice",
+      "proves": "A mouth routine is refused while he talks. One that started in silence gives the mouth way and plays the rest.",
+      "steps": [
+        {
+          "do": "voice",
+          "level": 1
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_choreograph",
+          "input": {
+            "beats": [
+              {
+                "at": 0,
+                "pose": {
+                  "mouth": {
+                    "oh": 1
+                  }
+                }
+              }
+            ]
+          },
+          "fails": {
+            "_tag": "LipsyncGuarded",
+            "paths": ["mouth.viseme_oh"]
+          }
+        },
+        {
+          "do": "voice",
+          "level": 0
+        },
+        {
+          "do": "advance",
+          "ms": 800
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_choreograph",
+          "input": {
+            "beats": [
+              {
+                "at": 0,
+                "pose": {
+                  "easeMs": 0,
+                  "ears": {
+                    "left": {
+                      "flick": 1
+                    }
+                  }
+                }
+              },
+              {
+                "at": 300,
+                "pose": {
+                  "easeMs": 0,
+                  "eyes": {
+                    "blink": 1
+                  },
+                  "mouth": {
+                    "oh": 1
+                  }
+                }
+              },
+              {
+                "at": 900,
+                "release": ["eyes"]
+              }
+            ]
+          },
+          "noted": "give way"
+        },
+        {
+          "do": "voice",
+          "level": 1
+        },
+        {
+          "do": "advance",
+          "ms": 300
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.blink_l": 1,
+            "mouth.viseme_oh": 0,
+            "mouth.viseme_aa": 0.6
+          }
+        }
+      ]
+    },
+    {
+      "id": "on-air-holds-end",
+      "proves": "On air, holds use the safe range, can't snap the body, and end by themselves. One held before going on air gets a limit too.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "whiskers": {
+              "whisking": 0.5
+            }
+          },
+          "returns": {
+            "ends_ms": null,
+            "on_air": false
+          }
+        },
+        {
+          "do": "air",
+          "on": true
+        },
+        {
+          "do": "advance",
+          "ms": 250
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "body": {
+              "head": {
+                "yaw": 45
+              }
+            }
+          },
+          "returns": {
+            "on_air": true,
+            "settles_ms": 60,
+            "ends_ms": 8000,
+            "clamped": [
+              {
+                "control": "body.head_yaw_deg",
+                "asked": 45,
+                "used": 20
+              }
+            ]
+          },
+          "noted": "ends by itself after 8000 ms"
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "eyes": {
+              "blink": 1
+            }
+          },
+          "returns": {
+            "settles_ms": 0
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 60
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 20
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 8200
+        },
+        {
+          "do": "see",
+          "held": []
+        }
+      ]
+    },
+    {
+      "id": "programme-is-the-producers",
+      "proves": "Camera, light and stage are refused on air without the producer's flag.",
+      "steps": [
+        {
+          "do": "air",
+          "on": true
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "camera": {
+              "zoom": 1.2
+            }
+          },
+          "fails": {
+            "_tag": "OnAirGuarded",
+            "actions": ["camera.zoom"]
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "lighting": {
+              "background": "chroma"
+            }
+          },
+          "fails": {
+            "_tag": "OnAirGuarded",
+            "actions": ["lighting.bg_mode"]
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_choreograph",
+          "input": {
+            "beats": [
+              {
+                "at": 0,
+                "pose": {
+                  "stage": {
+                    "graphic": "hide"
+                  }
+                }
+              }
+            ]
+          },
+          "fails": {
+            "_tag": "OnAirGuarded",
+            "actions": ["stage.ots_graphic"]
+          }
+        },
+        {
+          "do": "see",
+          "state": {
+            "revision": 0
+          },
+          "held": []
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "allowProgramChange": true,
+            "camera": {
+              "zoom": 1.2
+            }
+          },
+          "returns": {
+            "controls": ["camera.zoom"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "wardrobe-is-the-producers",
+      "proves": "Outfit changes have the same guard, alone and inside a batch.",
+      "steps": [
+        {
+          "do": "air",
+          "on": true
+        },
+        {
+          "do": "call",
+          "name": "ratcam_fit_equip",
+          "input": {
+            "id": "audio.headphones"
+          },
+          "fails": {
+            "_tag": "OnAirGuarded",
+            "actions": ["fit.equip"]
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_batch",
+          "input": {
+            "commands": [
+              {
+                "command": "fit.equip",
+                "params": {
+                  "id": "audio.headphones"
+                }
+              }
+            ]
+          },
+          "fails": {
+            "_tag": "OnAirGuarded",
+            "actions": ["fit.equip"]
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_expression_apply",
+          "input": {
+            "preset": "smug-crown-adjust"
+          },
+          "fails": {
+            "_tag": "OnAirGuarded"
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_live_set",
+          "input": {
+            "chroma": true
+          },
+          "fails": {
+            "_tag": "OnAirGuarded",
+            "actions": ["chroma"]
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_live_set",
+          "input": {
+            "look_aways": false
+          },
+          "returns": {
+            "on_air": true
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_fit_equip",
+          "input": {
+            "id": "audio.headphones",
+            "allowProgramChange": true
+          },
+          "returns": {
+            "worn": ["audio.headphones"]
+          }
+        },
+        {
+          "do": "air",
+          "on": false
+        },
+        {
+          "do": "call",
+          "name": "ratcam_fit_unequip",
+          "input": {
+            "id": "audio.headphones"
+          },
+          "returns": {
+            "worn": [],
+            "removed": ["audio.headphones"]
+          }
+        }
+      ],
+      "needs": ["wardrobe"]
+    },
+    {
+      "id": "panic-reset",
+      "proves": "Panic puts everything back within 120 ms, on air and mid-speech, then holds new moves off for 1.5 s.",
+      "steps": [
+        {
+          "do": "air",
+          "on": true
+        },
+        {
+          "do": "voice",
+          "level": 1
+        },
+        {
+          "do": "advance",
+          "ms": 250
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 60,
+            "overrideLipsync": true,
+            "mouth": {
+              "jawOpen": 0,
+              "aa": 0,
+              "oh": 0.8
+            },
+            "eyes": {
+              "blink": 1
+            },
+            "body": {
+              "head": {
+                "yaw": 15
+              }
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 60
+        },
+        {
+          "do": "see",
+          "values": {
+            "mouth.viseme_oh": 0.8,
+            "eyes.blink_l": 1,
+            "body.head_yaw_deg": 15
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_panic_reset",
+          "input": {},
+          "returns": {
+            "settles_ms": 120
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 120
+        },
+        {
+          "do": "see",
+          "values": {
+            "mouth.viseme_oh": 0,
+            "mouth.viseme_aa": 0.6,
+            "mouth.jaw_open": 0.28,
+            "eyes.blink_l": 0,
+            "body.head_yaw_deg": 0
+          },
+          "state": {
+            "script": null
+          },
+          "held": []
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "eyes": {
+              "blink": 1
+            }
+          },
+          "fails": {
+            "_tag": "PanicHold"
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_release",
+          "input": {}
+        },
+        {
+          "do": "advance",
+          "ms": 1380
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "eyes": {
+              "blink": 1
+            }
+          },
+          "returns": {
+            "controls": ["eyes.blink_l", "eyes.blink_r"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "batch-is-atomic",
+      "proves": "When one command in a batch fails, the earlier ones are undone.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_batch",
+          "input": {
+            "commands": [
+              {
+                "command": "puppet.set",
+                "params": {
+                  "patch": {
+                    "eyes": {
+                      "blink_l": 1
+                    }
+                  },
+                  "ease_ms": 0
+                }
+              },
+              {
+                "command": "fit.unequip",
+                "params": {
+                  "id": "nothing.here"
+                }
+              }
+            ]
+          },
+          "fails": {
+            "_tag": "RatcamRejected",
+            "code": "not_found"
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.blink_l": 0
+          },
+          "state": {
+            "revision": 0
+          },
+          "held": []
+        }
+      ],
+      "needs": ["wardrobe"]
+    },
+    {
+      "id": "typo-is-refused",
+      "proves": "Unknown fields fail loudly instead of being dropped.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "eyes": {
+              "blinkLeft": 1
+            }
+          },
+          "fails": {
+            "_tag": "InvalidInput"
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {},
+          "fails": {
+            "_tag": "InvalidPose"
+          }
+        },
+        {
+          "do": "see",
+          "state": {
+            "revision": 0
+          },
+          "held": []
+        }
+      ]
+    },
+    {
+      "id": "on-air-reset-eases-like-release",
+      "proves": "On air, reset and release with no ease take 180 ms, and he never jumps.",
+      "steps": [
+        {
+          "do": "air",
+          "on": true
+        },
+        {
+          "do": "advance",
+          "ms": 250
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 60,
+            "ttlMs": 20000,
+            "body": {
+              "head": {
+                "yaw": 15
+              }
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 60
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 15
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_reset",
+          "input": {},
+          "returns": {
+            "settles_ms": 180,
+            "on_air": true,
+            "notes": []
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 15
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 90
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 7.5
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 90
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 0
+          },
+          "held": []
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 60,
+            "ttlMs": 20000,
+            "body": {
+              "head": {
+                "yaw": 15
+              }
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 60
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_release",
+          "input": {},
+          "returns": {
+            "settles_ms": 180,
+            "notes": []
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 15
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 90
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 7.5
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 90
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 0
+          },
+          "held": []
+        }
+      ]
+    },
+    {
+      "id": "on-air-nothing-snaps-home",
+      "proves": "On air, an ease of 0 on reset, release, a release patch or a routine still takes 60 ms, and the reply says so.",
+      "steps": [
+        {
+          "do": "air",
+          "on": true
+        },
+        {
+          "do": "advance",
+          "ms": 250
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 60,
+            "ttlMs": 20000,
+            "body": {
+              "head": {
+                "yaw": 15
+              }
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 60
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_reset",
+          "input": {
+            "ease_ms": 0
+          },
+          "returns": {
+            "settles_ms": 60
+          },
+          "noted": "on air letting go takes at least 60 ms"
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 15
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 30
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 7.5
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 30
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 0
+          },
+          "held": []
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 60,
+            "ttlMs": 20000,
+            "body": {
+              "head": {
+                "yaw": 15
+              }
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 60
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_release",
+          "input": {
+            "easeMs": 0
+          },
+          "returns": {
+            "settles_ms": 60
+          },
+          "noted": "on air letting go takes at least 60 ms"
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 15
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 30
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 7.5
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 30
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 0
+          },
+          "held": []
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 60,
+            "ttlMs": 20000,
+            "body": {
+              "head": {
+                "yaw": 15
+              }
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 60
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_set",
+          "input": {
+            "mode": "release",
+            "ease_ms": 0,
+            "patch": {
+              "body": {
+                "head_yaw_deg": 0
+              }
+            }
+          },
+          "returns": {
+            "settles_ms": 60
+          },
+          "noted": "on air letting go takes at least 60 ms"
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 15
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 30
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 7.5
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 30
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 0
+          },
+          "held": []
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 60,
+            "ttlMs": 20000,
+            "body": {
+              "head": {
+                "yaw": 15
+              }
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 60
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_choreograph",
+          "input": {
+            "beats": [
+              {
+                "at": 0,
+                "release": ["body"],
+                "easeMs": 0
+              }
+            ]
+          },
+          "returns": {
+            "settles_ms": 60
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 15
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 30
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 7.5
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 30
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 0
+          },
+          "held": []
+        }
+      ]
+    },
+    {
+      "id": "a-hand-takes-its-own-time-home",
+      "proves": "A hand is let go over 467 ms whatever the ease, with any push on it, while his head goes home as asked.",
+      "steps": [
+        {
+          "do": "air",
+          "on": true
+        },
+        {
+          "do": "advance",
+          "ms": 250
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 60,
+            "ttlMs": 20000,
+            "body": {
+              "head": {
+                "yaw": 15
+              }
+            },
+            "arms": {
+              "left": {
+                "pose": "waving"
+              }
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 500
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_reset",
+          "input": {
+            "ease_ms": 0
+          },
+          "returns": {
+            "settles_ms": 467
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 60
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 0
+          },
+          "held": ["arms.left.pose"]
+        },
+        {
+          "do": "advance",
+          "ms": 406
+        },
+        {
+          "do": "see",
+          "held": ["arms.left.pose"]
+        },
+        {
+          "do": "advance",
+          "ms": 1
+        },
+        {
+          "do": "see",
+          "held": []
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 60,
+            "ttlMs": 20000,
+            "body": {
+              "head": {
+                "yaw": 15
+              }
+            },
+            "arms": {
+              "left": {
+                "pose": "waving"
+              }
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 500
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_release",
+          "input": {
+            "easeMs": 300
+          },
+          "returns": {
+            "settles_ms": 467
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 467
+        },
+        {
+          "do": "see",
+          "held": []
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 60,
+            "ttlMs": 20000,
+            "body": {
+              "head": {
+                "yaw": 15
+              }
+            },
+            "arms": {
+              "left": {
+                "pose": "waving"
+              }
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 500
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_release",
+          "input": {
+            "easeMs": 900
+          },
+          "returns": {
+            "settles_ms": 900
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 467
+        },
+        {
+          "do": "see",
+          "held": ["arms.left.pose", "body.head_yaw_deg"]
+        },
+        {
+          "do": "advance",
+          "ms": 433
+        },
+        {
+          "do": "see",
+          "held": []
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "arms": {
+              "left": {
+                "pose": "talking",
+                "nudge": [5, 0, 0]
+              }
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 300
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_release",
+          "input": {
+            "easeMs": 0
+          },
+          "returns": {
+            "settles_ms": 467
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 60
+        },
+        {
+          "do": "see",
+          "values": {
+            "arms.left.nudge_mm": [4.7736, 0, 0]
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 407
+        },
+        {
+          "do": "see",
+          "values": {
+            "arms.left.nudge_mm": [0, 0, 0]
+          },
+          "held": []
+        }
+      ]
+    },
+    {
+      "id": "off-air-reset-can-be-at-once",
+      "proves": "Off air, reset with an ease of 0 drops everything there and then, hands included. With no ease it goes home like release.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 60,
+            "ttlMs": 20000,
+            "body": {
+              "head": {
+                "yaw": 15
+              }
+            },
+            "arms": {
+              "left": {
+                "pose": "waving"
+              }
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 500
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_reset",
+          "input": {
+            "ease_ms": 0
+          },
+          "returns": {
+            "settles_ms": 0,
+            "on_air": false,
+            "notes": []
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 0
+          },
+          "held": []
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 60,
+            "ttlMs": 20000,
+            "body": {
+              "head": {
+                "yaw": 15
+              }
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 60
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_release",
+          "input": {
+            "easeMs": 0
+          },
+          "returns": {
+            "settles_ms": 0,
+            "notes": []
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 0
+          },
+          "held": []
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 60,
+            "ttlMs": 20000,
+            "body": {
+              "head": {
+                "yaw": 15
+              }
+            },
+            "arms": {
+              "left": {
+                "pose": "waving"
+              }
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 500
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_reset",
+          "input": {},
+          "returns": {
+            "settles_ms": 467
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 180
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 0
+          },
+          "held": ["arms.left.pose"]
+        },
+        {
+          "do": "advance",
+          "ms": 287
+        },
+        {
+          "do": "see",
+          "held": []
+        }
+      ]
+    },
+    {
+      "id": "panic-hurries-a-hand",
+      "proves": "Panic is the one way out that beats a hand's own time, and it cuts a slow release short.",
+      "steps": [
+        {
+          "do": "air",
+          "on": true
+        },
+        {
+          "do": "advance",
+          "ms": 250
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 60,
+            "ttlMs": 20000,
+            "body": {
+              "head": {
+                "yaw": 15
+              }
+            },
+            "arms": {
+              "left": {
+                "pose": "waving"
+              }
+            }
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 500
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_release",
+          "input": {
+            "easeMs": 5000
+          },
+          "returns": {
+            "settles_ms": 5000
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 100
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_panic_reset",
+          "input": {},
+          "returns": {
+            "settles_ms": 120
+          }
+        },
+        {
+          "do": "advance",
+          "ms": 120
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 0
+          },
+          "held": []
+        }
+      ]
+    },
+    {
+      "id": "on-air-only-ready-controls-show",
+      "proves": "On air a control that isn't ready is held, kept off him and listed. Off air it shows.",
+      "steps": [
+        {
+          "do": "air",
+          "on": true
+        },
+        {
+          "do": "advance",
+          "ms": 250
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "ttlMs": 20000,
+            "eyes": {
+              "boggle": 0.5
+            }
+          },
+          "returns": {
+            "not_drawn": [
+              {
+                "control": "eyes.eye_boggle",
+                "status": "needs_wiring"
+              }
+            ]
+          },
+          "noted": "kept off him"
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.eye_boggle": 0,
+            "eyes.blink_r": 0
+          },
+          "held": ["eyes.eye_boggle"]
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "ttlMs": 20000,
+            "eyes": {
+              "blink": 1
+            }
+          },
+          "returns": {
+            "not_drawn": []
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.blink_l": 1,
+            "eyes.blink_r": 1
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_reset",
+          "input": {}
+        },
+        {
+          "do": "advance",
+          "ms": 180
+        },
+        {
+          "do": "air",
+          "on": false
+        },
+        {
+          "do": "advance",
+          "ms": 250
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "eyes": {
+              "boggle": 0.5
+            }
+          },
+          "returns": {
+            "not_drawn": [
+              {
+                "control": "eyes.eye_boggle",
+                "status": "needs_wiring"
+              }
+            ]
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.eye_boggle": 0.5,
+            "eyes.blink_r": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-side-follows-its-pair",
+      "proves": "The pair moves both sides, and one side can leave it.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_set",
+          "input": {
+            "ease_ms": 0,
+            "patch": {
+              "eyes": {
+                "blink": 1,
+                "squint": 0.5
+              },
+              "whiskers": {
+                "fan": 0.6
+              },
+              "ears": {
+                "both": {
+                  "perk": 0.5
+                },
+                "left": {
+                  "perk": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.blink_l": 1,
+            "eyes.blink_r": 1,
+            "eyes.squint_r": 0.5,
+            "whiskers.fan_l": 0.6,
+            "ears.both.perk": 0.5,
+            "ears.left.perk": 1,
+            "ears.right.perk": 0.5
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_release",
+          "input": {
+            "paths": ["eyes.blink"],
+            "easeMs": 0
+          },
+          "returns": {
+            "controls": ["eyes.blink"]
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "eyes.blink_l": 0,
+            "eyes.blink_r": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "routine-has-a-priority",
+      "proves": "A routine's priority covers every beat, over or under a call.",
+      "steps": [
+        {
+          "do": "call",
+          "name": "ratcam_puppet_pose",
+          "input": {
+            "easeMs": 0,
+            "priority": 60,
+            "body": {
+              "head": {
+                "yaw": 10
+              }
+            }
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_choreograph",
+          "input": {
+            "hold": true,
+            "priority": 40,
+            "beats": [
+              {
+                "at": 0,
+                "pose": {
+                  "easeMs": 0,
+                  "body": {
+                    "head": {
+                      "yaw": 20
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 10
+          }
+        },
+        {
+          "do": "call",
+          "name": "ratcam_puppet_choreograph",
+          "input": {
+            "hold": true,
+            "priority": 90,
+            "beats": [
+              {
+                "at": 0,
+                "pose": {
+                  "easeMs": 0,
+                  "body": {
+                    "head": {
+                      "yaw": 20
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "do": "see",
+          "values": {
+            "body.head_yaw_deg": 20
+          }
+        }
+      ]
+    }
+  ]
+}

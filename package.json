@@ -1,0 +1,19 @@
+{
+  "name": "ratcam-workspace",
+  "private": true,
+  "packageManager": "pnpm@12.30.1",
+  "scripts": {
+    "build": "pnpm --filter @rat-stack/ratcam... run build",
+    "postinstall": "pnpm run build",
+    "ratcam": "node packages/ratcam/dist/main.js",
+    "generate": "pnpm --filter @rat-stack/ratcam generate",
+    "typecheck": "tsc -p packages/ratcam",
+    "lint": "oxlint --deny-warnings packages/ratcam/src packages/ratcam/test packages/ratcam/generate.mjs",
+    "test": "pnpm --filter @rat-stack/ratcam test"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2",
+    "oxlint": "1.96.0"
+  }
+}

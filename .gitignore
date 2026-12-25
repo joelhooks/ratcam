@@ -1,4 +1,7 @@
 /target
+node_modules/
+packages/*/dist/
+.agent_sources/
 /models/
 characters/*/cache/
 characters/*/reference.png

@@ -1,0 +1,72 @@
+{
+  "name": "@rat-stack/ratcam",
+  "version": "0.1.0",
+  "private": true,
+  "bin": {
+    "ratcam-mcp": "./dist/mcp.js"
+  },
+  "files": [
+    "dist",
+    "src",
+    "vectors"
+  ],
+  "type": "module",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./dist/index.js"
+    },
+    "./contracts": {
+      "types": "./src/contracts.ts",
+      "default": "./dist/contracts.js"
+    },
+    "./driver": {
+      "types": "./src/driver.ts",
+      "default": "./dist/driver.js"
+    },
+    "./fake": {
+      "types": "./src/fake.ts",
+      "default": "./dist/fake.js"
+    },
+    "./codemode": {
+      "types": "./src/codemode.ts",
+      "default": "./dist/codemode.js"
+    },
+    "./conformance": {
+      "types": "./src/conformance.ts",
+      "default": "./dist/conformance.js"
+    },
+    "./vectors/puppet.v1.json": "./vectors/puppet.v1.json"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "generate": "node generate.mjs",
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json",
+    "check": "pnpm run typecheck",
+    "pretest": "node generate.mjs --check && pnpm run build"
+  },
+  "dependencies": {
+    "@effect/platform-node": "4.2.2",
+    "@rat-stack/capability": "workspace:*",
+    "effect": "4.2.2"
+  },
+  "devDependencies": {
+    "@effect/vitest": "4.2.2",
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  },
+  "ratStack": {
+    "cartridge": {
+      "job": "Drive the live camera rat through typed puppet contracts and a search and execute Code Mode pair.",
+      "resources": {
+        "summary": "RatcamDriver service port over the ratcam control socket; no provisioned resources",
+        "sourcePath": "packages/ratcam/src/driver.ts",
+        "exportName": "RatcamDriver"
+      },
+      "pullOut": "Omit the ratcam surfaces and driver layer, remove the dependency, and delete the package. Remove the workspace scripts too."
+    }
+  }
+}

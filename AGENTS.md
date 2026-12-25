@@ -1,7 +1,7 @@
 # Driving ratcam as an agent
 
 Everything the TD editor can do is a command in one catalogue (`crates/ratcam-commands`).
-The UI is one client of it. The CLI, the control socket and (later) the rat-stack cartridge are
+The UI is one client of it. The CLI, the control socket and the Rat Stack cartridge are
 others. Whatever a human can click, an agent can call, with the same result.
 
 From the repository root, build the command line. The first build takes a few minutes, so run it in the background if your tool has a time limit. Don't substitute `ratcam-cli`: it builds a different program also named `ratcam`.
@@ -14,6 +14,13 @@ export PATH="$PWD/target/debug:$PATH"
 Only the editor and `--editor-png` need the second program. Build it when you want one of them: `cargo build -p ratcam-td`.
 
 `ratcam --help` lists every form. `ratcam live` keeps running, so start it in the background with its output in a file.
+
+## Rat Stack
+
+With Node 24, run `pnpm install --frozen-lockfile` once, then
+`RATCAM_SIMULATE=true pnpm ratcam execute 'return await puppet.schema("eyes")'`.
+For the local MCP servers, grants, live hat example and typed client, see
+[packages/ratcam](packages/ratcam/README.md). Run `pnpm generate` after a catalogue change.
 
 ## Discover
 

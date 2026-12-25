@@ -1,0 +1,76 @@
+# @rat-stack/ratcam
+
+Drive the local camera from TypeScript, the CLI or MCP. Node 24 and pnpm are
+enough for the simulator. From the repository root, run `pnpm install --frozen-lockfile`.
+It builds both workspace packages.
+
+For a real camera, run these in one terminal:
+
+```sh
+cargo build -p ratcam-agent
+target/debug/ratcam live --data-dir examples/data
+```
+
+Start the code-mode MCP server in another terminal (or set this command and
+environment in your MCP client):
+
+```sh
+RATCAM_GRANT=produce node packages/ratcam/dist/mcp.js
+```
+
+The default grant is `perform`. perform moves the rat: body, face, eyes, voice-driven mouth, gestures and performances. Clothes, props, camera, lights, background and green screen require produce, on air or off.
+Under `perform`, `release()`, `reset()` and “all” beats let go of the rat, not the scene.
+Release-all and reset stop the running routine unless a producer's routine holds
+the camera, lighting or stage. Under `perform`, that routine keeps running and
+can move the rat again. You can't replace it with another routine. **Emergency exception:** `panicReset()`
+always resets the whole puppet, including scene holds, under `perform` and `produce`. `observe` cannot reset anything.
+
+A running feed counts as on air, so also pass `allowProgramChange` for the hat.
+Acting settings such as `idle`, `look_aways` and `mouth_gain` stay under `perform`.
+Speech controls remain guarded while the rat talks.
+Use `search` with `{"query":"hat"}`, then give `execute` this function body as `code`:
+
+```js
+await puppet.equip("hat.wizard", { allowProgramChange: true })
+return await tools.rig.inspect({})
+```
+
+## Other entry points
+
+- Direct MCP over stdio: `RATCAM_GRANT=produce node packages/ratcam/dist/main.js mcp`.
+  Call `ratcam__fit_equip` with `{"id":"hat.wizard","allowProgramChange":true}`.
+- One program: `pnpm ratcam execute 'return await puppet.schema("eyes")'`.
+  This requires a feed unless you set `RATCAM_SIMULATE=true`. Try the [routine](routine.md).
+- Raw CLI: `pnpm ratcam fit.equip --id hat.wizard`, then `pnpm ratcam rig.inspect`.
+  Like the Rust CLI it has full local authority, **not** MCP grants. Without a socket
+  it runs a fresh headless process per command. Put `ratcam` on PATH or set `RATCAM_BIN`.
+- TypeScript: save this as `packages/ratcam/inspect.ts` after installation.
+  Run `node packages/ratcam/inspect.ts` with the Rust binary on PATH or set `RATCAM_BIN`.
+
+```ts
+import { Effect } from "effect"
+import { commands, programLayer } from "@rat-stack/ratcam"
+
+console.log(await Effect.runPromise(
+  commands["rig.inspect"].handler({}).pipe(Effect.provide(programLayer()))
+))
+```
+  Use `socketLayer({ endpoint: Endpoint.cases.Unix.make({ path }), timeoutMs: 10000 })`
+  for a running feed, or `autoLayer` with the same options.
+
+Both MCP servers use the local Unix socket (`RATCAM_SOCKET` overrides discovery).
+Use `RATCAM_GRANT=observe` for read-only access. The Node sandbox is for trusted
+local programs, not hostile code. Only explicitly mounted tools are available.
+Batches accept a fixed list of leaf commands. If one fails, clothes and rig roll back, but live settings and gestures can stick. Raw rig writes are off-air only.
+Set `RATCAM_SNAPSHOT_DIR` for stills. On servers without `puppet.*`, poses use
+rig, gaze and gesture commands without easing. There is only one routine queue: a short timed pose can end a longer pose or routine early and return the rat to idle. Idle means `eye-contact`, even if a producer had set `neutral`. Green screen and clothes persist until changed.
+Additive poses read the current rig before setting a clamped total. If two callers
+add at the same time, one addition can be lost. Use absolute poses in routines on these servers: the value at a future beat is unknown, so additive beats are refused. Read `unsupported` and `notes` in
+the reply. `puppet.schema()` reports `supported` on both protocols. It only includes status and on-air clearance when the running program supplies them. The simulator implements the puppet protocol, not geometry inspection.
+
+Run `pnpm generate` after changing the catalogue. `pnpm typecheck && pnpm lint && pnpm test`
+checks the cartridge. The live proof looks for a debug build or `RATCAM_BIN`
+and saves frames to `out/ratcam-proof`.
+
+To remove the cartridge, stop the MCP process and remove its client entry, both
+workspace packages and the root pnpm files. Rust runs independently.

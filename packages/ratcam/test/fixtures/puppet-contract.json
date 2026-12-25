@@ -1,0 +1,1100 @@
+{
+  "source": "Puppet protocol limits with simulator arm and camera defaults",
+  "controls": [
+    {
+      "path": "body.spine_lean_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-12.0, 15.0]],
+      "safe": [[-5.0, 5.0]]
+    },
+    {
+      "path": "body.spine_sway_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-10.0, 10.0]],
+      "safe": [[-4.0, 4.0]]
+    },
+    {
+      "path": "body.spine_twist_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-15.0, 15.0]],
+      "safe": [[-5.0, 5.0]]
+    },
+    {
+      "path": "body.spine_move_mm",
+      "unit": "mm",
+      "rest": [0.0, 0.0, 0.0],
+      "hard": [
+        [-6.0, 6.0],
+        [-6.0, 6.0],
+        [-6.0, 6.0]
+      ],
+      "safe": [
+        [-3.3, 3.3],
+        [-3.3, 3.3],
+        [-3.3, 3.3]
+      ]
+    },
+    {
+      "path": "body.breath_depth",
+      "unit": "x",
+      "rest": [1.0],
+      "hard": [[0.0, 2.0]],
+      "safe": [[0.0, 1.5]]
+    },
+    {
+      "path": "body.breath_rate_hz",
+      "unit": "Hz",
+      "rest": [0.27],
+      "hard": [[0.05, 1.0]],
+      "safe": [[0.15, 0.6]]
+    },
+    {
+      "path": "body.neck_yaw_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-20.0, 20.0]],
+      "safe": [[-8.0, 8.0]]
+    },
+    {
+      "path": "body.neck_pitch_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-15.0, 15.0]],
+      "safe": [[-6.0, 6.0]]
+    },
+    {
+      "path": "body.neck_roll_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-15.0, 15.0]],
+      "safe": [[-6.0, 6.0]]
+    },
+    {
+      "path": "body.head_yaw_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-45.0, 45.0]],
+      "safe": [[-20.0, 20.0]]
+    },
+    {
+      "path": "body.head_pitch_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-30.0, 30.0]],
+      "safe": [[-12.0, 12.0]]
+    },
+    {
+      "path": "body.head_roll_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-30.0, 30.0]],
+      "safe": [[-12.0, 12.0]]
+    },
+    {
+      "path": "body.head_follow",
+      "unit": "0..1",
+      "rest": [0.3],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "eyes.gaze_yaw_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-60.0, 60.0]],
+      "safe": [[-40.0, 40.0]]
+    },
+    {
+      "path": "eyes.gaze_pitch_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-45.0, 45.0]],
+      "safe": [[-25.0, 25.0]]
+    },
+    {
+      "path": "eyes.blink",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "eyes.squint",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "eyes.pupil",
+      "unit": "0..1",
+      "rest": [0.5],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.25, 0.8]]
+    },
+    {
+      "path": "eyes.eye_l_yaw_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-20.0, 20.0]],
+      "safe": [[-20.0, 20.0]]
+    },
+    {
+      "path": "eyes.eye_l_pitch_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-20.0, 20.0]],
+      "safe": [[-20.0, 20.0]]
+    },
+    {
+      "path": "eyes.eye_r_yaw_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-20.0, 20.0]],
+      "safe": [[-20.0, 20.0]]
+    },
+    {
+      "path": "eyes.eye_r_pitch_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-20.0, 20.0]],
+      "safe": [[-20.0, 20.0]]
+    },
+    {
+      "path": "eyes.vergence_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-20.0, 30.0]],
+      "safe": [[-10.0, 20.0]]
+    },
+    {
+      "path": "eyes.pupil_l",
+      "unit": "0..1",
+      "rest": [0.5],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "eyes.pupil_r",
+      "unit": "0..1",
+      "rest": [0.5],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "eyes.blink_l",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "eyes.blink_r",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "eyes.squint_l",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "eyes.squint_r",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "eyes.eye_boggle",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.6]]
+    },
+    {
+      "path": "ears.both.perk",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "ears.both.back",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "ears.left.perk",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "ears.left.back",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "ears.left.flick",
+      "unit": "-1..1",
+      "rest": [0.0],
+      "hard": [[-1.0, 1.0]],
+      "safe": [[-1.0, 1.0]]
+    },
+    {
+      "path": "ears.left.base_deg",
+      "unit": "deg",
+      "rest": [0.0, 0.0, 0.0],
+      "hard": [
+        [-60.0, 60.0],
+        [-60.0, 60.0],
+        [-60.0, 60.0]
+      ],
+      "safe": [
+        [-12.0, 12.0],
+        [-12.0, 12.0],
+        [-12.0, 12.0]
+      ]
+    },
+    {
+      "path": "ears.left.mid_deg",
+      "unit": "deg",
+      "rest": [0.0, 0.0, 0.0],
+      "hard": [
+        [-60.0, 60.0],
+        [-60.0, 60.0],
+        [-60.0, 60.0]
+      ],
+      "safe": [
+        [-20.0, 20.0],
+        [-20.0, 20.0],
+        [-20.0, 20.0]
+      ]
+    },
+    {
+      "path": "ears.left.tip_deg",
+      "unit": "deg",
+      "rest": [0.0, 0.0, 0.0],
+      "hard": [
+        [-60.0, 60.0],
+        [-60.0, 60.0],
+        [-60.0, 60.0]
+      ],
+      "safe": [
+        [-25.0, 25.0],
+        [-25.0, 25.0],
+        [-25.0, 25.0]
+      ]
+    },
+    {
+      "path": "ears.right.perk",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "ears.right.back",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "ears.right.flick",
+      "unit": "-1..1",
+      "rest": [0.0],
+      "hard": [[-1.0, 1.0]],
+      "safe": [[-1.0, 1.0]]
+    },
+    {
+      "path": "ears.right.base_deg",
+      "unit": "deg",
+      "rest": [0.0, 0.0, 0.0],
+      "hard": [
+        [-60.0, 60.0],
+        [-60.0, 60.0],
+        [-60.0, 60.0]
+      ],
+      "safe": [
+        [-12.0, 12.0],
+        [-12.0, 12.0],
+        [-12.0, 12.0]
+      ]
+    },
+    {
+      "path": "ears.right.mid_deg",
+      "unit": "deg",
+      "rest": [0.0, 0.0, 0.0],
+      "hard": [
+        [-60.0, 60.0],
+        [-60.0, 60.0],
+        [-60.0, 60.0]
+      ],
+      "safe": [
+        [-20.0, 20.0],
+        [-20.0, 20.0],
+        [-20.0, 20.0]
+      ]
+    },
+    {
+      "path": "ears.right.tip_deg",
+      "unit": "deg",
+      "rest": [0.0, 0.0, 0.0],
+      "hard": [
+        [-60.0, 60.0],
+        [-60.0, 60.0],
+        [-60.0, 60.0]
+      ],
+      "safe": [
+        [-25.0, 25.0],
+        [-25.0, 25.0],
+        [-25.0, 25.0]
+      ]
+    },
+    {
+      "path": "mouth.jaw_open",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.6]]
+    },
+    {
+      "path": "mouth.viseme_aa",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.82]]
+    },
+    {
+      "path": "mouth.viseme_ee",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.82]]
+    },
+    {
+      "path": "mouth.viseme_oh",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.82]]
+    },
+    {
+      "path": "mouth.viseme_th",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.7]]
+    },
+    {
+      "path": "mouth.viseme_m",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.85]]
+    },
+    {
+      "path": "mouth.viseme_b",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.85]]
+    },
+    {
+      "path": "mouth.voice_lipsync_gain",
+      "unit": "x",
+      "rest": [1.0],
+      "hard": [[0.0, 2.0]],
+      "safe": [[0.5, 1.5]]
+    },
+    {
+      "path": "mouth.jaw_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[0.0, 25.0]],
+      "safe": [[0.0, 0.0]]
+    },
+    {
+      "path": "mouth.tongue_base_deg",
+      "unit": "deg",
+      "rest": [0.0, 0.0],
+      "hard": [
+        [-30.0, 30.0],
+        [-30.0, 30.0]
+      ],
+      "safe": [
+        [0.0, 0.0],
+        [0.0, 0.0]
+      ]
+    },
+    {
+      "path": "mouth.tongue_mid_deg",
+      "unit": "deg",
+      "rest": [0.0, 0.0],
+      "hard": [
+        [-30.0, 30.0],
+        [-30.0, 30.0]
+      ],
+      "safe": [
+        [0.0, 0.0],
+        [0.0, 0.0]
+      ]
+    },
+    {
+      "path": "mouth.tongue_tip_deg",
+      "unit": "deg",
+      "rest": [0.0, 0.0],
+      "hard": [
+        [-40.0, 40.0],
+        [-40.0, 40.0]
+      ],
+      "safe": [
+        [0.0, 0.0],
+        [0.0, 0.0]
+      ]
+    },
+    {
+      "path": "muzzle.pad_push",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.85]]
+    },
+    {
+      "path": "muzzle.nose_bob",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.75]]
+    },
+    {
+      "path": "muzzle.upper_lip_lift",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.75]]
+    },
+    {
+      "path": "muzzle.chin_drop",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.8]]
+    },
+    {
+      "path": "muzzle.nose_twitch",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.6]]
+    },
+    {
+      "path": "expressions.smirk_l",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.7]]
+    },
+    {
+      "path": "expressions.smirk_r",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.7]]
+    },
+    {
+      "path": "expressions.sneer",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.7]]
+    },
+    {
+      "path": "expressions.cheek_puff",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.7]]
+    },
+    {
+      "path": "expressions.lip_funnel",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.7]]
+    },
+    {
+      "path": "expressions.bruxing",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.7]]
+    },
+    {
+      "path": "whiskers.fan",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[-0.1, 1.0]],
+      "safe": [[-0.1, 1.0]]
+    },
+    {
+      "path": "whiskers.sweep",
+      "unit": "-1..1",
+      "rest": [0.0],
+      "hard": [[-1.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "whiskers.fan_l",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[-0.1, 1.0]],
+      "safe": [[-0.1, 1.0]]
+    },
+    {
+      "path": "whiskers.fan_r",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[-0.1, 1.0]],
+      "safe": [[-0.1, 1.0]]
+    },
+    {
+      "path": "whiskers.sweep_l",
+      "unit": "-1..1",
+      "rest": [0.0],
+      "hard": [[-1.0, 1.0]],
+      "safe": [[-0.5, 1.0]]
+    },
+    {
+      "path": "whiskers.sweep_r",
+      "unit": "-1..1",
+      "rest": [0.0],
+      "hard": [[-1.0, 1.0]],
+      "safe": [[-0.5, 1.0]]
+    },
+    {
+      "path": "whiskers.whisking",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.6]]
+    },
+    {
+      "path": "arms.left.nudge_mm",
+      "unit": "mm",
+      "rest": [0.0, 0.0, 0.0],
+      "hard": [
+        [-10.0, 10.0],
+        [-10.0, 10.0],
+        [-10.0, 10.0]
+      ],
+      "safe": [
+        [0.0, 5.5],
+        [-3.3, 1.65],
+        [0.0, 2.2]
+      ]
+    },
+    {
+      "path": "arms.left.target_mm",
+      "unit": "mm",
+      "rest": [20, -15, 20],
+      "hard": [
+        [-10.0, 60.0],
+        [-20.0, 45.0],
+        [-25.0, 50.0]
+      ],
+      "safe": [
+        [12.0, 42.0],
+        [-20.0, -2.0],
+        [8.0, 24.0]
+      ]
+    },
+    {
+      "path": "arms.left.pole_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-90.0, 90.0]],
+      "safe": [[-30.0, 30.0]]
+    },
+    {
+      "path": "arms.left.plant",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "arms.left.upperarm_deg",
+      "unit": "deg",
+      "rest": [0.0, 0.0, 0.0],
+      "hard": [
+        [-110.0, 110.0],
+        [-110.0, 110.0],
+        [-110.0, 110.0]
+      ],
+      "safe": [
+        [-81.0, 81.0],
+        [-81.0, 81.0],
+        [-81.0, 81.0]
+      ]
+    },
+    {
+      "path": "arms.left.forearm_deg",
+      "unit": "deg",
+      "rest": [0.0, 0.0, 0.0],
+      "hard": [
+        [-130.0, 130.0],
+        [-130.0, 130.0],
+        [-130.0, 130.0]
+      ],
+      "safe": [
+        [-91.0, 91.0],
+        [-91.0, 91.0],
+        [-91.0, 91.0]
+      ]
+    },
+    {
+      "path": "arms.left.paw_deg",
+      "unit": "deg",
+      "rest": [0.0, 0.0, 0.0],
+      "hard": [
+        [-80.0, 80.0],
+        [-80.0, 80.0],
+        [-80.0, 80.0]
+      ],
+      "safe": [
+        [-69.0, 69.0],
+        [-69.0, 69.0],
+        [-69.0, 69.0]
+      ]
+    },
+    {
+      "path": "arms.left.curl",
+      "unit": "-1..1",
+      "rest": [0.0],
+      "hard": [[-1.0, 1.0]],
+      "safe": [[-1.0, 1.0]]
+    },
+    {
+      "path": "arms.left.press",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "arms.left.spread",
+      "unit": "-1..1",
+      "rest": [0.0],
+      "hard": [[-1.0, 1.0]],
+      "safe": [[-0.5, 0.7]]
+    },
+    {
+      "path": "arms.left.thumb",
+      "unit": "-1..1",
+      "rest": [0.0],
+      "hard": [[-1.0, 1.0]],
+      "safe": [[-0.5, 1.0]]
+    },
+    {
+      "path": "arms.left.index",
+      "unit": "-1..1",
+      "rest": [0.0],
+      "hard": [[-1.0, 1.0]],
+      "safe": [[-1.0, 1.0]]
+    },
+    {
+      "path": "arms.left.middle",
+      "unit": "-1..1",
+      "rest": [0.0],
+      "hard": [[-1.0, 1.0]],
+      "safe": [[-1.0, 1.0]]
+    },
+    {
+      "path": "arms.left.ring",
+      "unit": "-1..1",
+      "rest": [0.0],
+      "hard": [[-1.0, 1.0]],
+      "safe": [[-1.0, 1.0]]
+    },
+    {
+      "path": "arms.left.pinky",
+      "unit": "-1..1",
+      "rest": [0.0],
+      "hard": [[-1.0, 1.0]],
+      "safe": [[-1.0, 1.0]]
+    },
+    {
+      "path": "arms.right.nudge_mm",
+      "unit": "mm",
+      "rest": [0.0, 0.0, 0.0],
+      "hard": [
+        [-10.0, 10.0],
+        [-10.0, 10.0],
+        [-10.0, 10.0]
+      ],
+      "safe": [
+        [0.0, 5.5],
+        [-3.3, 1.65],
+        [0.0, 2.2]
+      ]
+    },
+    {
+      "path": "arms.right.target_mm",
+      "unit": "mm",
+      "rest": [-20, -15, 20],
+      "hard": [
+        [-60.0, 10.0],
+        [-20.0, 45.0],
+        [-25.0, 50.0]
+      ],
+      "safe": [
+        [-42.0, -12.0],
+        [-20.0, -2.0],
+        [8.0, 24.0]
+      ]
+    },
+    {
+      "path": "arms.right.pole_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-90.0, 90.0]],
+      "safe": [[-30.0, 30.0]]
+    },
+    {
+      "path": "arms.right.plant",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "arms.right.upperarm_deg",
+      "unit": "deg",
+      "rest": [0.0, 0.0, 0.0],
+      "hard": [
+        [-110.0, 110.0],
+        [-110.0, 110.0],
+        [-110.0, 110.0]
+      ],
+      "safe": [
+        [-81.0, 81.0],
+        [-81.0, 81.0],
+        [-81.0, 81.0]
+      ]
+    },
+    {
+      "path": "arms.right.forearm_deg",
+      "unit": "deg",
+      "rest": [0.0, 0.0, 0.0],
+      "hard": [
+        [-130.0, 130.0],
+        [-130.0, 130.0],
+        [-130.0, 130.0]
+      ],
+      "safe": [
+        [-91.0, 91.0],
+        [-91.0, 91.0],
+        [-91.0, 91.0]
+      ]
+    },
+    {
+      "path": "arms.right.paw_deg",
+      "unit": "deg",
+      "rest": [0.0, 0.0, 0.0],
+      "hard": [
+        [-80.0, 80.0],
+        [-80.0, 80.0],
+        [-80.0, 80.0]
+      ],
+      "safe": [
+        [-69.0, 69.0],
+        [-69.0, 69.0],
+        [-69.0, 69.0]
+      ]
+    },
+    {
+      "path": "arms.right.curl",
+      "unit": "-1..1",
+      "rest": [0.0],
+      "hard": [[-1.0, 1.0]],
+      "safe": [[-1.0, 1.0]]
+    },
+    {
+      "path": "arms.right.press",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "arms.right.spread",
+      "unit": "-1..1",
+      "rest": [0.0],
+      "hard": [[-1.0, 1.0]],
+      "safe": [[-0.5, 0.7]]
+    },
+    {
+      "path": "arms.right.thumb",
+      "unit": "-1..1",
+      "rest": [0.0],
+      "hard": [[-1.0, 1.0]],
+      "safe": [[-0.5, 1.0]]
+    },
+    {
+      "path": "arms.right.index",
+      "unit": "-1..1",
+      "rest": [0.0],
+      "hard": [[-1.0, 1.0]],
+      "safe": [[-1.0, 1.0]]
+    },
+    {
+      "path": "arms.right.middle",
+      "unit": "-1..1",
+      "rest": [0.0],
+      "hard": [[-1.0, 1.0]],
+      "safe": [[-1.0, 1.0]]
+    },
+    {
+      "path": "arms.right.ring",
+      "unit": "-1..1",
+      "rest": [0.0],
+      "hard": [[-1.0, 1.0]],
+      "safe": [[-1.0, 1.0]]
+    },
+    {
+      "path": "arms.right.pinky",
+      "unit": "-1..1",
+      "rest": [0.0],
+      "hard": [[-1.0, 1.0]],
+      "safe": [[-1.0, 1.0]]
+    },
+    {
+      "path": "camera.pos_mm",
+      "unit": "mm",
+      "rest": [0, 30, 320],
+      "hard": [
+        [-600.0, 600.0],
+        [-200.0, 400.0],
+        [-600.0, 900.0]
+      ],
+      "safe": [
+        [-40.0, 20.0],
+        [10.0, 45.0],
+        [300.0, 340.0]
+      ]
+    },
+    {
+      "path": "camera.target_mm",
+      "unit": "mm",
+      "rest": [0, 15, 10],
+      "hard": [
+        [-100.0, 100.0],
+        [-100.0, 100.0],
+        [-100.0, 100.0]
+      ],
+      "safe": [
+        [-15.0, 15.0],
+        [5.0, 30.0],
+        [0.0, 25.0]
+      ]
+    },
+    {
+      "path": "camera.fov_deg",
+      "unit": "deg",
+      "rest": [14.5],
+      "hard": [[3.0, 80.0]],
+      "safe": [[9.0, 22.0]]
+    },
+    {
+      "path": "camera.zoom",
+      "unit": "x",
+      "rest": [1.0],
+      "hard": [[0.25, 6.0]],
+      "safe": [[0.8, 1.5]]
+    },
+    {
+      "path": "camera.dof_fstop",
+      "unit": "f",
+      "rest": [0.0],
+      "hard": [[0.0, 22.0]],
+      "safe": [[0.0, 22.0]]
+    },
+    {
+      "path": "camera.focus_mm",
+      "unit": "mm",
+      "rest": [0.0],
+      "hard": [[0.0, 2000.0]],
+      "safe": [[0.0, 400.0]]
+    },
+    {
+      "path": "camera.handheld",
+      "unit": "0..1",
+      "rest": [0.0],
+      "hard": [[0.0, 1.0]],
+      "safe": [[0.0, 0.3]]
+    },
+    {
+      "path": "lighting.key_intensity",
+      "unit": "x",
+      "rest": [1.0],
+      "hard": [[0.0, 4.0]],
+      "safe": [[0.6, 1.5]]
+    },
+    {
+      "path": "lighting.key_kelvin",
+      "unit": "K",
+      "rest": [5600.0],
+      "hard": [[1800.0, 12000.0]],
+      "safe": [[4300.0, 7000.0]]
+    },
+    {
+      "path": "lighting.key_azimuth_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-180.0, 180.0]],
+      "safe": [[-25.0, 25.0]]
+    },
+    {
+      "path": "lighting.key_elevation_deg",
+      "unit": "deg",
+      "rest": [0.0],
+      "hard": [[-90.0, 90.0]],
+      "safe": [[-15.0, 20.0]]
+    },
+    {
+      "path": "lighting.rim_intensity",
+      "unit": "x",
+      "rest": [0.0],
+      "hard": [[0.0, 4.0]],
+      "safe": [[0.0, 1.0]]
+    },
+    {
+      "path": "lighting.fill_intensity",
+      "unit": "x",
+      "rest": [1.0],
+      "hard": [[0.0, 4.0]],
+      "safe": [[0.6, 1.5]]
+    }
+  ],
+  "choices": [
+    {
+      "path": "eyes.gaze_target"
+    },
+    {
+      "path": "eyes.auto_blink"
+    },
+    {
+      "path": "arms.left.pose"
+    },
+    {
+      "path": "arms.right.pose"
+    },
+    {
+      "path": "arms.left.palm_aim"
+    },
+    {
+      "path": "arms.right.palm_aim"
+    },
+    {
+      "path": "lighting.bg_mode"
+    },
+    {
+      "path": "stage.head_top"
+    },
+    {
+      "path": "stage.paw_l"
+    },
+    {
+      "path": "stage.paw_r"
+    },
+    {
+      "path": "stage.ots_graphic"
+    }
+  ],
+  "hand_poses": [
+    {
+      "name": "planted",
+      "quickest_ms": 467
+    },
+    {
+      "name": "lifted",
+      "quickest_ms": 267
+    },
+    {
+      "name": "talking",
+      "quickest_ms": 267
+    },
+    {
+      "name": "waving",
+      "quickest_ms": 433
+    }
+  ],
+  "policy": {
+    "ease_min_on_air_ms": 60,
+    "ease_ms": 180,
+    "needs_allow_program_change": ["camera", "lighting", "stage"],
+    "needs_override_lipsync": ["mouth"],
+    "panic_ease_ms": 120,
+    "panic_hold_ms": 1500,
+    "priority": ["live idle", "voice lip-sync", "puppet holds"],
+    "priority_default": 50,
+    "script_max_on_air_ms": 60000,
+    "ttl_drag_ms": 2000,
+    "ttl_lipsync_max_ms": 10000,
+    "ttl_lipsync_ms": 3000,
+    "ttl_max_on_air_ms": 60000,
+    "ttl_on_air_ms": 8000,
+    "voice_hang_ms": 600
+  },
+  "hands": {
+    "relaxed": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    "open": [-0.9, 0.5, -0.3, -0.9, -0.9, -0.9, -0.9],
+    "fist": [1.0, -0.3, 0.9, 1.0, 1.0, 1.0, 1.0],
+    "point": [0.9, 0.0, 0.7, -1.0, 0.9, 1.0, 1.0],
+    "peace": [0.6, 0.5, 0.8, -0.8, -0.6, 0.55, 0.7],
+    "pinch": [0.35, 0.0, 0.75, 0.6, 0.35, 0.25, 0.2],
+    "hold": [0.6, 0.1, 0.6, 0.6, 0.6, 0.6, 0.6]
+  },
+  "shots": {
+    "desk": {
+      "fov_deg": 14.5,
+      "pos_mm": [0, 30, 320],
+      "target_mm": [0, 15, 10]
+    },
+    "close": {
+      "fov_deg": 10.5,
+      "pos_mm": [0, 30, 320],
+      "target_mm": [0, 20, 10]
+    },
+    "wide": {
+      "fov_deg": 21.0,
+      "pos_mm": [0, 30, 320],
+      "target_mm": [0.0, 10.0, 5.0]
+    },
+    "three_quarter": {
+      "fov_deg": 15.0,
+      "pos_mm": [180, 40, 260],
+      "target_mm": [0.0, 16.0, 0.0]
+    },
+    "profile": {
+      "fov_deg": 15.0,
+      "pos_mm": [320, 30, 0],
+      "target_mm": [0.0, 16.0, 0.0]
+    }
+  }
+}
