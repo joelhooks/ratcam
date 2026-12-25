@@ -1,6 +1,6 @@
 # Ratcam
 
-![The low-poly rat on his live feed, twice. On the left he wears a green crown. On the right he's in a blue wizard hat with his eyes half shut, one agent command later.](docs/live-swap.jpg)
+![The low-poly rat on his live feed, twice. On the left he wears a green crown. On the right he's in a blue wizard hat with his eyes half shut, two agent commands later.](docs/live-swap.jpg)
 
 **A 3D rat for video calls, driven by your coding agent.** Every control in the editor is also a named command. An agent can turn his eyes, change his hat or play a performance while he's live, then get a picture and exact measurements back to check its own work.
 
@@ -18,7 +18,7 @@ Clone https://github.com/joelhooks/ratcam and read AGENTS.md. Build ratcam-agent
 
 ### Build
 
-You need Git, a system linker and a recent Rust toolchain (2024 edition), on macOS or Linux. You don't need a display.
+You need Git, a system linker and a recent Rust toolchain (2024 edition), on macOS or Linux. You don't need a display. The first build takes a few minutes, so run it in the background if your tool has a time limit.
 
 ```sh
 cargo build -p ratcam-agent
@@ -39,13 +39,13 @@ The same list is in [docs/catalogue.json](docs/catalogue.json), so you can read 
 ### 2. Act
 
 ```sh
-"$rat" live --data-dir examples/data &                                       # prints the feed's address
+"$rat" live --data-dir examples/data > live.log 2>&1 &    # the feed's address is in live.log
 "$rat" run fit.equip --target live --params '{"id":"hat.wizard"}'
 "$rat" run expression.apply --target live --params '{"preset":"happy-bruxing"}'
 ```
 
 - **Live:** changes show up in the running feed or editor. The feed only listens on your own computer.
-- **Headless:** `--target headless` needs nothing running, but each run starts fresh. To make several changes together, put them in one file, like [this example](examples/throne-look.json), and pass it to `eval --batch`.
+- **Headless:** `--target headless` needs nothing running, but each run starts fresh. To make several changes together, put them in one file and pass it to `eval --batch`, as in step 3.
 - **Without the command line:** the feed and the editor also take JSON-RPC 2.0 on a local socket. `"$rat" socket` prints where it is.
 
 A mistake gives you JSON with a reason and usually a hint, and the program exits with an error. An unknown field is never ignored.
@@ -54,11 +54,12 @@ A mistake gives you JSON with a reason and usually a hint, and the program exits
 
 ```sh
 "$rat" eval --target headless --data-dir examples/data \
-  --param "outfit=Dark wizard" --param expression=happy-bruxing --param gaze=persp \
-  --view persp --size 1280x720 --out rat.png
+  --batch examples/portrait.json --view persp --size 1280x720 --out rat.png
 ```
 
-You get `rat.png` and JSON. `inspect` in the JSON says where his eyes, ears, jaw and nose are, which way each eye points, and how much space each thing he's wearing takes up. So an agent can check that he's looking at you without having to judge a picture.
+You get `rat.png` and JSON. The [portrait file](examples/portrait.json) dresses him, turns the camera to face him and hides the green lines that show where his eyes point.
+
+`inspect` in the JSON says where his eyes, ears, jaw and nose are, which way each eye points, and how much space each thing he's wearing takes up. So an agent can check that he's looking at you without having to judge a picture.
 
 ## Things to try
 

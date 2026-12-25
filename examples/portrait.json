@@ -1,0 +1,7 @@
+{"commands": [
+  {"command": "outfit.load", "params": {"name": "Dark wizard"}},
+  {"command": "expression.apply", "params": {"preset": "happy-bruxing"}},
+  {"command": "display.set", "params": {"gizmos": false, "wire": false}},
+  {"command": "camera.view", "params": {"view": "persp", "yaw": 0, "pitch": 3}},
+  {"command": "gaze.target", "params": {"view": "persp"}}
+]}

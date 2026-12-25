@@ -4,12 +4,16 @@ Everything the TD editor can do is a command in one catalogue (`crates/ratcam-co
 The UI is one client of it. The CLI, the control socket and (later) the rat-stack cartridge are
 others. Whatever a human can click, an agent can call, with the same result.
 
-From the repository root, build the command line and the editor together. The `--editor-png` option needs both binaries in the same directory. Don't substitute `ratcam-cli`: it builds a different program also named `ratcam`.
+From the repository root, build the command line. The first build takes a few minutes, so run it in the background if your tool has a time limit. Don't substitute `ratcam-cli`: it builds a different program also named `ratcam`.
 
 ```sh
-cargo build -p ratcam-agent -p ratcam-td
+cargo build -p ratcam-agent
 export PATH="$PWD/target/debug:$PATH"
 ```
+
+Only the editor and `--editor-png` need the second program. Build it when you want one of them: `cargo build -p ratcam-td`.
+
+`ratcam --help` lists every form. `ratcam live` keeps running, so start it in the background with its output in a file.
 
 ## Discover
 
@@ -35,6 +39,15 @@ ratcam run performance.play --params '{"path": "examples/data/performances/hello
 session. Force it with `--target live` or `--target headless`. Replies to `run`, `batch` and `eval` name their target.
 
 ## Verify (no window needed)
+
+For a clean picture from the front, without the lines that show where his eyes point:
+
+```sh
+ratcam eval --target headless --data-dir examples/data --batch examples/portrait.json \
+            --view persp --size 1280x720 --out rat.png
+```
+
+For four views and the whole editor (needs `ratcam-td`):
 
 ```sh
 ratcam eval --param outfit=Studio --param expression=curious-whisking --param gaze=persp \
