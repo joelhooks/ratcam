@@ -262,6 +262,9 @@ struct Idle {
     spectrum: spectrum::Driver,
     muzzle: muzzle::Driver,
     paws: paws::Driver,
+    arm_pose: Option<ratcam_avatar::RigParams>,
+    arm_jaw_deg: f32,
+    jaw_quiet: f32,
     rng: Rng,
     next_blink: f64,
     blink_at: f64,
@@ -282,6 +285,9 @@ impl Idle {
             spectrum: Default::default(),
             muzzle: Default::default(),
             paws: Default::default(),
+            arm_pose: None,
+            arm_jaw_deg: 0.,
+            jaw_quiet: 0.,
             rng: Rng(seed | 1),
             next_blink: 1.0,
             blink_at: -10.0,
@@ -305,6 +311,21 @@ impl Idle {
         let ctl = s.live.clone();
         let empty = ctl.acting && gestures::eligible(s);
         let r = &mut s.model.rig;
+
+        // Ease only the rendered copy; commands and performance cues set exact targets.
+        if s.avatar.is_none() && r.show_arms {
+            let prev = self.arm_pose.get_or_insert(*r);
+            let mix = 1.0 - (-14.0 * dt as f32).exp();
+            macro_rules! ease {
+                ($($field:ident),*) => { $(
+                    prev.$field += (r.$field - prev.$field) * mix;
+                    r.$field = prev.$field;
+                )* };
+            }
+            ease!(arm_l_raise, arm_l_out, arm_l_turn, paw_l_bend, paw_l_curl, arm_r_raise, arm_r_out, arm_r_turn, paw_r_bend, paw_r_curl);
+        } else {
+            self.arm_pose = None;
+        }
 
         // Mouth: fast attack, slower release; silence after 0.4 s without a level.
         let playback = ctl.playback.filter(|(at, _)| {
@@ -337,6 +358,20 @@ impl Idle {
         if s.avatar.is_none() {
             r.jaw_open = r.jaw_open.max(mouth * 0.9);
         }
+        // Reserve the phrase's widest opening immediately. Bridge short gaps
+        // between syllables, then give the space back over about a second.
+        if s.avatar.is_none() && r.show_arms {
+            let jaw = r.pose(s.time).jaw_deg;
+            self.jaw_quiet = if jaw >= self.arm_jaw_deg * 0.75 { 0. } else { self.jaw_quiet + dt as f32 };
+            if self.jaw_quiet > 1.2 {
+                self.arm_jaw_deg *= (-dt as f32 * 3.).exp();
+            }
+            self.arm_jaw_deg = self.arm_jaw_deg.max(jaw);
+        } else {
+            self.arm_jaw_deg = 0.;
+            self.jaw_quiet = 0.;
+        }
+        s.arm_jaw_deg = self.arm_jaw_deg;
         s.live.stats.mouth = mouth;
         let bands = ctl.bands.filter(|_| ctl.sound_shapes && source == VoiceSource::Play);
         s.live.shaped = self.spectrum.cue(t, dt, input, mouth, bands);
@@ -746,6 +781,7 @@ fn run(args: &[String]) -> Result<(), String> {
         render_program(&s, &mut canvas, frame, program);
         frame = frame.wrapping_add(1);
         s.model.rig = saved;
+        s.arm_jaw_deg = 0.;
         next += period;
         let (pixels, mut stats) = encoder.submit(pipeline::Frame {
             pixels: std::mem::take(&mut canvas.rgba),

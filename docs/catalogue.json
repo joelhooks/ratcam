@@ -162,6 +162,39 @@
       },
       "result_schema": {
         "$defs": {
+          "Arm": {
+            "description": "One built-in forearm and paw, in the rat's own left/right frame.",
+            "properties": {
+              "bend": {
+                "format": "float",
+                "type": "number"
+              },
+              "curl": {
+                "format": "float",
+                "type": "number"
+              },
+              "out": {
+                "format": "float",
+                "type": "number"
+              },
+              "raise": {
+                "format": "float",
+                "type": "number"
+              },
+              "turn": {
+                "format": "float",
+                "type": "number"
+              }
+            },
+            "required": [
+              "raise",
+              "out",
+              "turn",
+              "bend",
+              "curl"
+            ],
+            "type": "object"
+          },
           "Display": {
             "description": "Display toggles (not undoable).",
             "properties": {
@@ -219,6 +252,18 @@
           "Pose": {
             "description": "The evaluated pose: controls plus procedural layers at time `t`.",
             "properties": {
+              "arms": {
+                "default": null,
+                "items": {
+                  "$ref": "#/$defs/Arm"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "boggle": {
                 "format": "float",
                 "type": "number"
@@ -302,6 +347,36 @@
           "RigParams": {
             "description": "One set of rig controls. Angles are degrees; everything else is unitless.",
             "properties": {
+              "arm_l_out": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_l_raise": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_l_turn": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_r_out": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_r_raise": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_r_turn": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
               "auto_blink": {
                 "default": true,
                 "description": "Auto blink on/off.",
@@ -386,6 +461,30 @@
                 "description": "Nose twitch amplitude 0..1.",
                 "format": "float",
                 "type": "number"
+              },
+              "paw_l_bend": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "paw_l_curl": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "paw_r_bend": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "paw_r_curl": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "show_arms": {
+                "default": true,
+                "type": "boolean"
               },
               "whisker_fan": {
                 "default": 0.5,
@@ -611,9 +710,54 @@
       },
       "result_schema": {
         "$defs": {
+          "Arm": {
+            "description": "One built-in forearm and paw, in the rat's own left/right frame.",
+            "properties": {
+              "bend": {
+                "format": "float",
+                "type": "number"
+              },
+              "curl": {
+                "format": "float",
+                "type": "number"
+              },
+              "out": {
+                "format": "float",
+                "type": "number"
+              },
+              "raise": {
+                "format": "float",
+                "type": "number"
+              },
+              "turn": {
+                "format": "float",
+                "type": "number"
+              }
+            },
+            "required": [
+              "raise",
+              "out",
+              "turn",
+              "bend",
+              "curl"
+            ],
+            "type": "object"
+          },
           "Pose": {
             "description": "The evaluated pose: controls plus procedural layers at time `t`.",
             "properties": {
+              "arms": {
+                "default": null,
+                "items": {
+                  "$ref": "#/$defs/Arm"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "boggle": {
                 "format": "float",
                 "type": "number"
@@ -697,6 +841,36 @@
           "RigParams": {
             "description": "One set of rig controls. Angles are degrees; everything else is unitless.",
             "properties": {
+              "arm_l_out": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_l_raise": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_l_turn": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_r_out": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_r_raise": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_r_turn": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
               "auto_blink": {
                 "default": true,
                 "description": "Auto blink on/off.",
@@ -782,6 +956,30 @@
                 "format": "float",
                 "type": "number"
               },
+              "paw_l_bend": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "paw_l_curl": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "paw_r_bend": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "paw_r_curl": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "show_arms": {
+                "default": true,
+                "type": "boolean"
+              },
               "whisker_fan": {
                 "default": 0.5,
                 "description": "Whisker fan 0 (bunched) .. 1 (spread).",
@@ -851,6 +1049,39 @@
       },
       "result_schema": {
         "$defs": {
+          "Arm": {
+            "description": "One built-in forearm and paw, in the rat's own left/right frame.",
+            "properties": {
+              "bend": {
+                "format": "float",
+                "type": "number"
+              },
+              "curl": {
+                "format": "float",
+                "type": "number"
+              },
+              "out": {
+                "format": "float",
+                "type": "number"
+              },
+              "raise": {
+                "format": "float",
+                "type": "number"
+              },
+              "turn": {
+                "format": "float",
+                "type": "number"
+              }
+            },
+            "required": [
+              "raise",
+              "out",
+              "turn",
+              "bend",
+              "curl"
+            ],
+            "type": "object"
+          },
           "Frame": {
             "description": "A socket's world frame.",
             "properties": {
@@ -934,6 +1165,18 @@
           "Pose": {
             "description": "The evaluated pose: controls plus procedural layers at time `t`.",
             "properties": {
+              "arms": {
+                "default": null,
+                "items": {
+                  "$ref": "#/$defs/Arm"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "boggle": {
                 "format": "float",
                 "type": "number"
@@ -1092,6 +1335,54 @@
         "additionalProperties": false,
         "description": "Rig values to change; omitted fields keep their value. Angles are degrees.",
         "properties": {
+          "arm_l_out": {
+            "description": "Built-in rat only. Rat's left (picture right): reach, -1 (in front of chest) .. 1 (wide).",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "arm_l_raise": {
+            "description": "Built-in rat only. Rat's left (picture right): forearm lift from desk, 0..1.",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "arm_l_turn": {
+            "description": "Built-in rat only. Rat's left (picture right): palm twist, -1..1.",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "arm_r_out": {
+            "description": "Built-in rat only. Rat's right (picture left): reach, -1 (in front of chest) .. 1 (wide).",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "arm_r_raise": {
+            "description": "Built-in rat only. Rat's right (picture left): forearm lift from desk, 0..1.",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "arm_r_turn": {
+            "description": "Built-in rat only. Rat's right (picture left): palm twist, -1..1.",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "auto_blink": {
             "type": [
               "boolean",
@@ -1203,10 +1494,49 @@
               "null"
             ]
           },
+          "paw_l_bend": {
+            "description": "Built-in rat only. Rat's left (picture right): wrist bend down to up, -1..1.",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "paw_l_curl": {
+            "description": "Built-in rat only. Rat's left (picture right): finger curl, 0..1.",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "paw_r_bend": {
+            "description": "Built-in rat only. Rat's right (picture left): wrist bend down to up, -1..1.",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "paw_r_curl": {
+            "description": "Built-in rat only. Rat's right (picture left): finger curl, 0..1.",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "relative": {
             "default": false,
             "description": "Add to the current values instead of replacing them.",
             "type": "boolean"
+          },
+          "show_arms": {
+            "description": "Show both built-in arms (default true). Does not affect character packs.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "whisker_fan": {
             "description": "0 (bunched)..1 (spread).",
@@ -1240,6 +1570,36 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "One set of rig controls. Angles are degrees; everything else is unitless.",
         "properties": {
+          "arm_l_out": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "arm_l_raise": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "arm_l_turn": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "arm_r_out": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "arm_r_raise": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "arm_r_turn": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
           "auto_blink": {
             "default": true,
             "description": "Auto blink on/off.",
@@ -1324,6 +1684,30 @@
             "description": "Nose twitch amplitude 0..1.",
             "format": "float",
             "type": "number"
+          },
+          "paw_l_bend": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "paw_l_curl": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "paw_r_bend": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "paw_r_curl": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "show_arms": {
+            "default": true,
+            "type": "boolean"
           },
           "whisker_fan": {
             "default": 0.5,
@@ -1350,7 +1734,7 @@
       "undoable": true
     },
     {
-      "description": "Reset every rig control to the default (neutral) pose.",
+      "description": "Reset the rig to neutral, lowering both paws but keeping show_arms.",
       "effect": "edit",
       "name": "rig.reset",
       "params_schema": {
@@ -1364,6 +1748,36 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "One set of rig controls. Angles are degrees; everything else is unitless.",
         "properties": {
+          "arm_l_out": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "arm_l_raise": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "arm_l_turn": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "arm_r_out": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "arm_r_raise": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "arm_r_turn": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
           "auto_blink": {
             "default": true,
             "description": "Auto blink on/off.",
@@ -1448,6 +1862,30 @@
             "description": "Nose twitch amplitude 0..1.",
             "format": "float",
             "type": "number"
+          },
+          "paw_l_bend": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "paw_l_curl": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "paw_r_bend": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "paw_r_curl": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "show_arms": {
+            "default": true,
+            "type": "boolean"
           },
           "whisker_fan": {
             "default": 0.5,
@@ -1518,6 +1956,36 @@
           "RigParams": {
             "description": "One set of rig controls. Angles are degrees; everything else is unitless.",
             "properties": {
+              "arm_l_out": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_l_raise": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_l_turn": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_r_out": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_r_raise": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_r_turn": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
               "auto_blink": {
                 "default": true,
                 "description": "Auto blink on/off.",
@@ -1603,6 +2071,30 @@
                 "format": "float",
                 "type": "number"
               },
+              "paw_l_bend": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "paw_l_curl": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "paw_r_bend": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "paw_r_curl": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "show_arms": {
+                "default": true,
+                "type": "boolean"
+              },
               "whisker_fan": {
                 "default": 0.5,
                 "description": "Whisker fan 0 (bunched) .. 1 (spread).",
@@ -1635,7 +2127,7 @@
       "undoable": false
     },
     {
-      "description": "Apply an expression preset (replaces the rig controls, moves the blend-space puck). smug-crown-adjust also puts the circuit crown on if it's off.",
+      "description": "Apply an expression preset and move the blend-space puck. Keeps the arm and paw controls and show_arms. smug-crown-adjust also puts the circuit crown on if it's off.",
       "effect": "edit",
       "name": "expression.apply",
       "params_schema": {
@@ -1671,6 +2163,36 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "One set of rig controls. Angles are degrees; everything else is unitless.",
         "properties": {
+          "arm_l_out": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "arm_l_raise": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "arm_l_turn": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "arm_r_out": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "arm_r_raise": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "arm_r_turn": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
           "auto_blink": {
             "default": true,
             "description": "Auto blink on/off.",
@@ -1756,6 +2278,30 @@
             "format": "float",
             "type": "number"
           },
+          "paw_l_bend": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "paw_l_curl": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "paw_r_bend": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "paw_r_curl": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "show_arms": {
+            "default": true,
+            "type": "boolean"
+          },
           "whisker_fan": {
             "default": 0.5,
             "description": "Whisker fan 0 (bunched) .. 1 (spread).",
@@ -1811,6 +2357,36 @@
           "RigParams": {
             "description": "One set of rig controls. Angles are degrees; everything else is unitless.",
             "properties": {
+              "arm_l_out": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_l_raise": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_l_turn": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_r_out": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_r_raise": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "arm_r_turn": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
               "auto_blink": {
                 "default": true,
                 "description": "Auto blink on/off.",
@@ -1895,6 +2471,30 @@
                 "description": "Nose twitch amplitude 0..1.",
                 "format": "float",
                 "type": "number"
+              },
+              "paw_l_bend": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "paw_l_curl": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "paw_r_bend": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "paw_r_curl": {
+                "default": 0.0,
+                "format": "float",
+                "type": "number"
+              },
+              "show_arms": {
+                "default": true,
+                "type": "boolean"
               },
               "whisker_fan": {
                 "default": 0.5,

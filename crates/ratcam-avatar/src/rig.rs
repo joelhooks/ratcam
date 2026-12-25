@@ -42,6 +42,17 @@ pub struct RigParams {
     pub eye_boggle: f32,
     /// Cheek puff 0..1.
     pub cheek_puff: f32,
+    pub arm_l_raise: f32,
+    pub arm_l_out: f32,
+    pub arm_l_turn: f32,
+    pub paw_l_bend: f32,
+    pub paw_l_curl: f32,
+    pub arm_r_raise: f32,
+    pub arm_r_out: f32,
+    pub arm_r_turn: f32,
+    pub paw_r_bend: f32,
+    pub paw_r_curl: f32,
+    pub show_arms: bool,
     /// Auto blink on/off.
     pub auto_blink: bool,
 }
@@ -66,6 +77,17 @@ impl Default for RigParams {
             bruxing: 0.0,
             eye_boggle: 0.0,
             cheek_puff: 0.0,
+            arm_l_raise: 0.0,
+            arm_l_out: 0.0,
+            arm_l_turn: 0.0,
+            paw_l_bend: 0.0,
+            paw_l_curl: 0.0,
+            arm_r_raise: 0.0,
+            arm_r_out: 0.0,
+            arm_r_turn: 0.0,
+            paw_r_bend: 0.0,
+            paw_r_curl: 0.0,
+            show_arms: true,
             auto_blink: true,
         }
     }
@@ -185,9 +207,21 @@ impl Ctl {
     }
 }
 
+/// One built-in forearm and paw, in the rat's own left/right frame.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Arm {
+    pub raise: f32,
+    pub out: f32,
+    pub turn: f32,
+    pub bend: f32,
+    pub curl: f32,
+}
+
 /// The evaluated pose: controls plus procedural layers at time `t`.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Pose {
+    #[serde(default)]
+    pub arms: Option<[Arm; 2]>,
     pub head_yaw: f32,
     pub head_pitch: f32,
     pub head_roll: f32,
@@ -229,6 +263,10 @@ impl RigParams {
         }
         let follow = self.head_follow.clamp(0.0, 1.0);
         Pose {
+            arms: self.show_arms.then_some([
+                Arm { raise: self.arm_l_raise, out: self.arm_l_out, turn: self.arm_l_turn, bend: self.paw_l_bend, curl: self.paw_l_curl },
+                Arm { raise: self.arm_r_raise, out: self.arm_r_out, turn: self.arm_r_turn, bend: self.paw_r_bend, curl: self.paw_r_curl },
+            ]),
             head_yaw: self.head_yaw + self.gaze_yaw * follow,
             head_pitch: self.head_pitch + self.gaze_pitch * follow,
             head_roll: self.head_roll,

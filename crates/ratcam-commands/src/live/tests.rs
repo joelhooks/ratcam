@@ -3,6 +3,67 @@ use serde_json::json;
 use std::fs;
 
 #[test]
+fn manual_arm_targets_ease_even_without_idle_motion() {
+    let mut s = Session::new(None);
+    s.live.idle = false;
+    let mut idle = Idle::new(1);
+    idle.apply(&mut s, 0., 0.);
+    let mut target = s.model.rig;
+    target.arm_l_out = -1.;
+    target.paw_r_curl = 1.;
+    let mut last = 0.;
+    for frame in 1..=10 {
+        s.model.rig = target;
+        idle.apply(&mut s, frame as f64 / 30., 1. / 30.);
+        let curl = s.model.rig.paw_r_curl;
+        assert!(curl > last && curl < 1.);
+        assert_eq!(-s.model.rig.arm_l_out, curl);
+        last = curl;
+    }
+    assert!(last > 0.98);
+}
+
+#[test]
+fn raised_paw_does_not_pump_with_each_syllable() {
+    let mut s = Session::new(None);
+    let view = webcam_view(1280, 720);
+    let vp = render::camera(&view).view_proj(1280. / 720.);
+    s.views = vec![view];
+    let opts = CallOpts::default();
+    s.call(Source::Cli, "rig.set", json!({"head_yaw":20, "arm_l_raise":0.75, "arm_r_raise":0.75}), &opts).unwrap();
+    let mut idle = Idle::new(7);
+    let mut previous: Option<Vec3> = None;
+    let mut jumps = 0;
+    let dt = 1. / 30.;
+    for frame in 0..300 {
+        let level = if frame % 60 < 48 { [0., 0.3, 0.65, 0.45, 0.1, 0.][frame % 6] } else { 0. };
+        s.call(Source::Socket, "live.voice", json!({"level":level}), &opts).unwrap();
+        s.tick(dt);
+        let saved = s.model.rig;
+        idle.apply(&mut s, frame as f64 * dt, dt);
+        assert!(s.arm_jaw_deg >= s.model.rig.pose(s.time).jaw_deg);
+
+        // Isolate the left paw's skin from the moving face without assuming a mesh resolution.
+        let mut full = ratcam_avatar::mesh::Scene::default();
+        let mut bare = ratcam_avatar::mesh::Scene::default();
+        let mut pose = s.model.rig.pose(s.time);
+        render::body(&s, &pose, Default::default(), &mut full);
+        pose.arms = None;
+        render::body(&s, &pose, Default::default(), &mut bare);
+        let start = full.tris.iter().zip(&bare.tris).position(|(a, b)| a.p != b.p).unwrap();
+        let arms = &full.tris[start..start + full.tris.len() - bare.tris.len()];
+        let skin = arms.iter().filter(|t| t.c == s.model.coat.skin && t.p[0].x > 0.);
+        let center = skin.clone().flat_map(|t| t.p).sum::<Vec3>() / (3 * skin.count()) as f32;
+        let screen = vp.project_point3(center) * Vec3::new(640., 360., 0.);
+        assert!(screen.is_finite());
+        if previous.is_some_and(|last| last.distance(screen) > 3.) { jumps += 1; }
+        previous = Some(screen);
+        s.model.rig = saved;
+    }
+    assert!(jumps < 10, "{jumps} steps over 3 pixels in ten seconds");
+}
+
+#[test]
 fn playback_is_opt_in_and_falls_back_to_the_current_meter() {
     let mut s = Session::new(None);
     s.live.stats.running = true;

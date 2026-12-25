@@ -27,6 +27,8 @@ Item(
 `prop_r`. Frames are +Y up and +Z out of the face (for eyes, +Z points out of the eye). Units are
 the head's: the cranium is about 1.0 wide.
 
+For `socket: prop_r` and `slots: ["hand.r"]`, put the grip at local Y = 0.39: the built-in rat’s moving right paw holds the item 0.39 units above its origin. With `show_arms: false` the socket stays fixed.
+
 **Rules:**
 
 - Two items that claim the same slot swap each other out, unless either lists the other in

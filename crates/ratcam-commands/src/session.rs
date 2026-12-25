@@ -144,6 +144,8 @@ pub struct Session {
     pub live: crate::live::LiveCtl,
     pub(crate) gestures: crate::live::gestures::Player,
     pub(crate) motion: Option<ratcam_avatar::character::Motion>,
+    /// Clearance for the built-in paws, set only while drawing a live frame.
+    pub(crate) arm_jaw_deg: f32,
     /// Live booth direction. Only `ratcam live --booth SOCKET` sets it.
     pub(crate) booth: Option<crate::booth::stage::Stage>,
     /// The automatic setup shot. The booth, when on, owns the camera instead.
@@ -215,6 +217,7 @@ impl Session {
             clock: std::time::Instant::now(),
             live: Default::default(),
             motion: None,
+            arm_jaw_deg: 0.,
             gestures: Default::default(),
             booth: None,
             setup: Default::default(),

@@ -30,7 +30,9 @@ pub(crate) fn body(s: &Session, pose: &ratcam_avatar::rig::Pose, ov: rat::Overla
         if ov.sockets { draw_sockets(scene, &sockets); }
         sockets
     } else {
-        rat::build_rat(pose, &s.model.coat, ov, scene)
+        let holding = s.model.wardrobe.worn.iter().any(|w| s.lib.items.get(&w.item).is_some_and(|item| item.socket == rat::Socket::PropR));
+        let guard = pose.jaw_deg.max(s.arm_jaw_deg);
+        rat::build_rat_guarded(pose, &s.model.coat, ov, scene, holding, guard)
     }
 }
 

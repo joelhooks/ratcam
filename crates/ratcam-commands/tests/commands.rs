@@ -107,6 +107,41 @@ fn gaze_target_into_the_persp_camera_points_the_eyes_at_it() {
 }
 
 #[test]
+fn built_in_paws_follow_cues_and_keep_the_prop_in_hand() {
+    let mut s = s();
+    let socket = |s: &Session| {
+        ratcam_commands::render::build_scene(s, Default::default())
+            .1
+            .get(ratcam_avatar::rat::Socket::PropR)
+    };
+    let original = socket(&s);
+    call(&mut s, "fit.equip", json!({"id": "prop.usb-scepter"})).unwrap();
+    let held = socket(&s);
+    assert_ne!(original, held);
+    call(&mut s, "performance.play", json!({"cues": [
+        {"t": 0.05, "command": "rig.set", "params": {"arm_r_raise": 2, "paw_r_bend": -2, "arm_l_out": -2}},
+        {"t": 0.15, "command": "rig.set", "params": {"relative": true, "arm_r_raise": -0.25}}
+    ]})).unwrap();
+    s.tick(0.1);
+    assert_eq!(s.model.rig.arm_r_raise, 1.);
+    assert_eq!(s.model.rig.paw_r_bend, -1.);
+    assert_eq!(s.model.rig.arm_l_out, -1.);
+    assert_ne!(socket(&s), held);
+    s.tick(0.1);
+    assert_eq!(s.model.rig.arm_r_raise, 0.75);
+    call(&mut s, "rig.set", json!({"show_arms": false})).unwrap();
+    call(&mut s, "expression.apply", json!({"preset": "happy-bruxing"})).unwrap();
+    assert!(s.model.rig.pose(0.).arms.is_none());
+    assert_eq!(socket(&s), original);
+    assert_eq!(s.model.rig.arm_r_raise, 0.75);
+    call(&mut s, "rig.reset", json!({})).unwrap();
+    assert!(!s.model.rig.show_arms);
+    assert_eq!(s.model.rig.arm_r_raise, 0.);
+    assert_eq!(s.model.rig.arm_l_out, 0.);
+    assert_eq!(s.model.rig.paw_r_bend, 0.);
+}
+
+#[test]
 fn performance_cues_fire_on_tick() {
     let mut s = s();
     call(&mut s, "performance.play", json!({"cues": [

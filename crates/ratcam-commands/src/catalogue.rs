@@ -141,6 +141,28 @@ pub struct RigPatch {
     pub bruxing: Option<f32>,
     pub eye_boggle: Option<f32>,
     pub cheek_puff: Option<f32>,
+    /// Built-in rat only. Rat's left (picture right): forearm lift from desk, 0..1.
+    pub arm_l_raise: Option<f32>,
+    /// Built-in rat only. Rat's left (picture right): reach, -1 (in front of chest) .. 1 (wide).
+    pub arm_l_out: Option<f32>,
+    /// Built-in rat only. Rat's left (picture right): palm twist, -1..1.
+    pub arm_l_turn: Option<f32>,
+    /// Built-in rat only. Rat's left (picture right): wrist bend down to up, -1..1.
+    pub paw_l_bend: Option<f32>,
+    /// Built-in rat only. Rat's left (picture right): finger curl, 0..1.
+    pub paw_l_curl: Option<f32>,
+    /// Built-in rat only. Rat's right (picture left): forearm lift from desk, 0..1.
+    pub arm_r_raise: Option<f32>,
+    /// Built-in rat only. Rat's right (picture left): reach, -1 (in front of chest) .. 1 (wide).
+    pub arm_r_out: Option<f32>,
+    /// Built-in rat only. Rat's right (picture left): palm twist, -1..1.
+    pub arm_r_turn: Option<f32>,
+    /// Built-in rat only. Rat's right (picture left): wrist bend down to up, -1..1.
+    pub paw_r_bend: Option<f32>,
+    /// Built-in rat only. Rat's right (picture left): finger curl, 0..1.
+    pub paw_r_curl: Option<f32>,
+    /// Show both built-in arms (default true). Does not affect character packs.
+    pub show_arms: Option<bool>,
     pub auto_blink: Option<bool>,
 }
 
@@ -157,7 +179,20 @@ fn apply_patch(r: &mut RigParams, p: &RigPatch) {
        gaze_yaw: -40.0, 40.0; gaze_pitch: -35.0, 35.0; head_follow: 0.0, 1.0; lids: 0.0, 1.0;
        ear_rotate: -1.0, 1.0; ear_flatten: 0.0, 1.0; whisker_sweep: -1.0, 1.0; whisker_fan: 0.0, 1.0;
        whisking: 0.0, 1.0; nose_twitch: 0.0, 1.0; jaw_open: 0.0, 1.0; bruxing: 0.0, 1.0;
-       eye_boggle: 0.0, 1.0; cheek_puff: 0.0, 1.0);
+       eye_boggle: 0.0, 1.0; cheek_puff: 0.0, 1.0;
+       arm_l_raise: 0.0, 1.0;
+       arm_l_out: -1.0, 1.0;
+       arm_l_turn: -1.0, 1.0;
+       paw_l_bend: -1.0, 1.0;
+       paw_l_curl: 0.0, 1.0;
+       arm_r_raise: 0.0, 1.0;
+       arm_r_out: -1.0, 1.0;
+       arm_r_turn: -1.0, 1.0;
+       paw_r_bend: -1.0, 1.0;
+       paw_r_curl: 0.0, 1.0);
+    if let Some(show) = p.show_arms {
+        r.show_arms = show;
+    }
     if let Some(b) = p.auto_blink {
         r.auto_blink = b;
     }
@@ -842,7 +877,21 @@ fn view_index(s: &Session, k: ViewKind) -> usize {
 
 pub fn apply_expression(s: &mut Session, id: ExpressionId) -> RigParams {
     let p = PRESETS.iter().find(|p| p.id == id.id()).expect("preset table matches ExpressionId");
-    s.model.rig = (p.make)();
+    let rig = s.model.rig;
+    s.model.rig = RigParams {
+        arm_l_raise: rig.arm_l_raise,
+        arm_l_out: rig.arm_l_out,
+        arm_l_turn: rig.arm_l_turn,
+        paw_l_bend: rig.paw_l_bend,
+        paw_l_curl: rig.paw_l_curl,
+        arm_r_raise: rig.arm_r_raise,
+        arm_r_out: rig.arm_r_out,
+        arm_r_turn: rig.arm_r_turn,
+        paw_r_bend: rig.paw_r_bend,
+        paw_r_curl: rig.paw_r_curl,
+        show_arms: rig.show_arms,
+        ..(p.make)()
+    };
     s.model.emotion = p.va;
     s.model.preset = Some(p.id.into());
     if id == ExpressionId::SmugCrownAdjust && !s.model.wardrobe.is_worn("crown.circuit") {
@@ -870,8 +919,8 @@ fn build() -> Vec<Command> {
             s.model.preset = None;
             Ok(s.model.rig)
         }),
-        command("rig.reset", Edit, true, "Reset every rig control to the default (neutral) pose.", |s, _: NoParams| {
-            s.model.rig = RigParams::default();
+        command("rig.reset", Edit, true, "Reset the rig to neutral, lowering both paws but keeping show_arms.", |s, _: NoParams| {
+            s.model.rig = RigParams { show_arms: s.model.rig.show_arms, ..Default::default() };
             s.model.emotion = (0.0, 0.0);
             s.model.preset = Some("neutral".into());
             Ok(s.model.rig)
@@ -879,7 +928,7 @@ fn build() -> Vec<Command> {
         command("expression.list", Read, false, "Expression presets with their blend-space position and rig values.", |_s, _: NoParams| {
             Ok(PRESETS.iter().map(|p| ExpressionInfo { id: p.id.into(), label: p.label.into(), valence: p.va.0, arousal: p.va.1, rig: (p.make)() }).collect::<Vec<_>>())
         }),
-        command("expression.apply", Edit, true, "Apply an expression preset (replaces the rig controls, moves the blend-space puck). smug-crown-adjust also puts the circuit crown on if it's off.", |s, p: ExpressionParams| Ok(apply_expression(s, p.preset))),
+        command("expression.apply", Edit, true, "Apply an expression preset and move the blend-space puck. Keeps the arm and paw controls and show_arms. smug-crown-adjust also puts the circuit crown on if it's off.", |s, p: ExpressionParams| Ok(apply_expression(s, p.preset))),
         command("emotion.set", Edit, true, "Move the emotion blend-space puck (valence x arousal); the blend drives lids, ears, whiskers, nose, jaw, bruxing, boggle, cheeks and head pitch. Gaze and head yaw are kept.", |s, p: EmotionParams| {
             let (v, a) = (p.valence.clamp(-1.0, 1.0), p.arousal.clamp(-1.0, 1.0));
             emotion::blend(v, a).apply(&mut s.model.rig);

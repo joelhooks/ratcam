@@ -369,6 +369,7 @@ export const makeSocketDriver = ({
 
     yield* runBatch([
       { command: "performance.stop", params: {} },
+      { command: "rig.reset", params: {} },
       idleCommand,
       ...extra,
     ]);
@@ -503,8 +504,8 @@ export const makeSocketDriver = ({
     const names = patchNames(patch);
     const letGo = step.mode === "release" ? [...release, ...names] : release;
 
-    const rest = allActing(letGo)
-      ? [idleCommand]
+    const rest: readonly LegacyCommand[] = allActing(letGo)
+      ? [{ command: "rig.reset", params: {} }, idleCommand]
       : [
           ...rigSet(restOf(letGo, idle)),
           ...(releasesGesture(letGo)

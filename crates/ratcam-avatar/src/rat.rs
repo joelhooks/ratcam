@@ -6,6 +6,8 @@
 
 use crate::mesh::{Rgb, Scene, TAG_RAT, deg, lerp3};
 use crate::rig::Pose;
+
+mod arms;
 use glam::{Mat4, Vec3};
 use serde::{Deserialize, Serialize};
 
@@ -136,6 +138,29 @@ fn look(dir: Vec3) -> Mat4 {
 }
 
 pub fn build_rat(p: &Pose, coat: &Coat, ov: Overlays, scene: &mut Scene) -> Sockets {
+    build_rat_with_prop(p, coat, ov, scene, false)
+}
+
+/// A prop on the right socket closes the built-in paw around its handle.
+pub fn build_rat_with_prop(
+    p: &Pose,
+    coat: &Coat,
+    ov: Overlays,
+    scene: &mut Scene,
+    holding: bool,
+) -> Sockets {
+    build_rat_guarded(p, coat, ov, scene, holding, p.jaw_deg)
+}
+
+/// Reserve space for the live jaw's recent opening without changing the visible face.
+pub fn build_rat_guarded(
+    p: &Pose,
+    coat: &Coat,
+    ov: Overlays,
+    scene: &mut Scene,
+    holding: bool,
+    guard_deg: f32,
+) -> Sockets {
     let mut sockets = Vec::new();
     let mut marks: Vec<(&'static str, Vec3)> = Vec::new();
     let mut dirs: Vec<(&'static str, Vec3)> = Vec::new();
@@ -158,8 +183,9 @@ pub fn build_rat(p: &Pose, coat: &Coat, ov: Overlays, scene: &mut Scene) -> Sock
     scene.sphere(&(Mat4::from_translation(Vec3::new(0.0, -1.0, 0.05)) * Mat4::from_scale(Vec3::new(0.36, 0.4, 0.26))), 8, 5, coat.muzzle, t);
     sockets.push((Socket::Neck, Mat4::from_translation(Vec3::new(0.0, -0.42, -0.18))));
     sockets.push((Socket::Back, Mat4::from_translation(Vec3::new(0.0, -0.80, -0.70)) * Mat4::from_rotation_y(std::f32::consts::PI)));
-    sockets.push((Socket::PropR, Mat4::from_translation(Vec3::new(-0.78, -1.0, 0.25))));
+    let mut prop = Mat4::from_translation(Vec3::new(-0.78, -1.0, 0.25));
 
+    let face_start = scene.tris.len();
     let head = head_xf(p);
 
     // Cranium + snout lathe along +Z, lighter toward the muzzle.
@@ -198,8 +224,8 @@ pub fn build_rat(p: &Pose, coat: &Coat, ov: Overlays, scene: &mut Scene) -> Sock
 
     // Jaw: pivots near the back of the mouth; bruxing slides it fore/aft.
     let jaw_pivot = Vec3::new(0.0, -0.17, 0.12);
-    let jaw = head
-        * Mat4::from_translation(jaw_pivot + Vec3::new(0.0, 0.0, p.jaw_slide))
+    let hinge = head * Mat4::from_translation(jaw_pivot + Vec3::new(0.0, 0.0, p.jaw_slide));
+    let jaw = hinge
         * Mat4::from_rotation_x(deg(p.jaw_deg))
         * Mat4::from_translation(-jaw_pivot);
     let jaw_rings = [
@@ -209,10 +235,22 @@ pub fn build_rat(p: &Pose, coat: &Coat, ov: Overlays, scene: &mut Scene) -> Sock
         (0.72, 0.06, 0.035, -0.24),
         (0.76, 0.02, 0.02, -0.235),
     ];
+    let jaw_start = scene.tris.len();
     scene.lathe_z(&jaw, &jaw_rings, 8, &|_| coat.muzzle, t);
     for side in [-1.0f32, 1.0] {
         scene.cuboid(&(jaw * Mat4::from_translation(Vec3::new(0.012 * side, -0.215, 0.72))), Vec3::new(0.02, 0.06, 0.014), coat.teeth, t);
     }
+
+    if let Some(pair) = p.arms {
+        let forward = head.transform_vector3(Vec3::Z);
+        // Transform just the jaw vertices about the same hinge for the clearance test.
+        let held = (guard_deg > p.jaw_deg).then(|| {
+            let delta = hinge * Mat4::from_rotation_x(deg(guard_deg - p.jaw_deg)) * hinge.inverse();
+            (jaw_start, delta)
+        });
+        prop = arms::draw(scene, coat, pair, face_start, holding, forward, held).unwrap_or(prop);
+    }
+    sockets.push((Socket::PropR, prop));
 
     // Eyes: sclera ball, iris and pupil caps aimed by gaze; boggle pushes the globe out.
     let gaze = Mat4::from_rotation_y(deg(p.gaze_yaw.clamp(-40.0, 40.0))) * Mat4::from_rotation_x(deg(-p.gaze_pitch.clamp(-35.0, 35.0)));

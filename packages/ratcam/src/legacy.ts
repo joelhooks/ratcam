@@ -10,7 +10,7 @@ type Json = Schema.Json;
 
 type Catalogue = typeof import("./generated.js").commands;
 type Fallback = "gesture.release" | "gesture.play" | "gaze.target" | "live.set" |
-  "fit.equip" | "rig.set" | "performance.stop" | "performance.play" | "expression.apply";
+  "fit.equip" | "rig.set" | "rig.reset" | "performance.stop" | "performance.play" | "expression.apply";
 export type LegacyCommand = {
   [N in Fallback]: { readonly command: N; readonly params: Catalogue[N]["contract"]["input"]["Type"] }
 }[Fallback];

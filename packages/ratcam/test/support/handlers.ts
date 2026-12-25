@@ -261,6 +261,13 @@ export const makeLegacyRat = ({ running = false, mouth = 0 } = {}) => {
         ];
       }
 
+      case "rig.reset": {
+        rig = { ...eyeContact, ear_rotate: 0.2 };
+        preset = "neutral";
+
+        return rig;
+      }
+
       case "expression.apply": {
         rig = { ...eyeContact };
         preset = String(fields["preset"]);

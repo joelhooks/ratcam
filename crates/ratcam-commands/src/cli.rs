@@ -100,6 +100,7 @@ fn value_of(v: &str) -> Value {
 const RIG_FIELDS: &[&str] = &[
     "head_yaw", "head_pitch", "head_roll", "gaze_yaw", "gaze_pitch", "head_follow", "lids", "ear_rotate", "ear_flatten", "whisker_sweep",
     "whisker_fan", "whisking", "nose_twitch", "jaw_open", "bruxing", "eye_boggle", "cheek_puff", "auto_blink",
+    "arm_l_raise", "arm_l_out", "arm_l_turn", "paw_l_bend", "paw_l_curl", "arm_r_raise", "arm_r_out", "arm_r_turn", "paw_r_bend", "paw_r_curl", "show_arms",
 ];
 
 /// `k=v` eval params → commands. Rig fields batch into one rig.set.

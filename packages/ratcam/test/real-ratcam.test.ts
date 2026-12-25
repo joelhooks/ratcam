@@ -4,7 +4,7 @@ import { Effect, FileSystem, Schedule } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { makeSocketDriver } from "../src/driver.js";
-import { Endpoint } from "../src/rpc.js";
+import { Endpoint, callRpc } from "../src/rpc.js";
 
 const { RATCAM_BIN } = process.env;
 
@@ -140,6 +140,30 @@ it.live.runIf(today !== "")(
       });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   20_000
+);
+
+it.live.runIf(today !== "")("on air, only full releases lower the built-in paws", () =>
+  Effect.gen(function* () {
+    const { driver, wire } = yield* startRatcam(today);
+    expect((yield* driver.status).on_air).toBe(true);
+    const raised = { arm_l_raise: 0.75, arm_r_raise: 1, show_arms: false };
+    const state = callRpc(wire, "state.dump", {});
+
+    const stopRoutine = driver.choreograph({ steps: [{ at_ms: 0, release: ["all"] }] }).pipe(
+      Effect.andThen(driver.wait(300))
+    );
+    for (const clear of [driver.reset({}), driver.panicReset, driver.release({}), driver.release({ controls: ["all"] }), stopRoutine]) {
+      yield* callRpc(wire, "rig.set", raised);
+      yield* driver.release({ controls: ["body.head_yaw_deg"] });
+      expect(yield* state).toMatchObject({ rig: raised });
+      yield* clear;
+      expect(yield* state).toMatchObject({
+        preset: "eye-contact",
+        rig: { arm_l_raise: 0, arm_r_raise: 0, show_arms: false },
+      });
+    }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  15_000
 );
 
 it.live.runIf(today !== "")("overlapping holds, interruptions and gaze all return to idle on the public feed", () =>

@@ -224,7 +224,7 @@ pub fn render(scene: &Scene, cam: &Camera, style: &Style, canvas: &mut Canvas) {
             }
             let color = (base.powf(0.5) * light).to_array();
             let coverage = |w: f32| if w < 0. { (((-w - 1.) as u32) >> 16) as f32 / 255. } else { w };
-            raster_tri(canvas, a, b, c, color, std::array::from_fn(|i| coverage(tri[i][0][3])));
+            raster_tri::<false>(canvas, a, b, c, color, std::array::from_fn(|i| coverage(tri[i][0][3])));
         }
     }
     for t in &scene.tris {
@@ -245,7 +245,11 @@ pub fn render(scene: &Scene, cam: &Camera, style: &Style, canvas: &mut Canvas) {
         } else {
             [0.55, 0.57, 0.6]
         };
-        raster_tri(canvas, a, b, c, col, [1.;3]);
+        if scene.body.is_none() {
+            raster_tri::<true>(canvas, a, b, c, col, [1.; 3]);
+        } else {
+            raster_tri::<false>(canvas, a, b, c, col, [1.; 3]);
+        }
     }
 
     if style.wire > 0.0 {
@@ -264,7 +268,7 @@ pub fn render(scene: &Scene, cam: &Camera, style: &Style, canvas: &mut Canvas) {
     }
 }
 
-fn raster_tri(cv: &mut Canvas, a: Vec3, b: Vec3, c: Vec3, col: Rgb, coverage: [f32;3]) {
+fn raster_tri<const SPANS: bool>(cv: &mut Canvas, a: Vec3, b: Vec3, c: Vec3, col: Rgb, coverage: [f32; 3]) {
     let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
     if area.abs() < 1e-8 {
         return;
@@ -278,9 +282,33 @@ fn raster_tri(cv: &mut Canvas, a: Vec3, b: Vec3, c: Vec3, col: Rgb, coverage: [f
     }
     let px = [to8(col[0]), to8(col[1]), to8(col[2]), 255];
     let inv = 1.0 / area;
+    // Long diagonal facets (especially the forearms) cover very little of their
+    // bounding box. Walk only the span between the two edges crossing this row.
+    // Round outwards with a pixel to spare; the original barycentric tests still
+    // decide coverage. Keep the box for tiny triangles and nearly horizontal edges.
+    let mut corners = [a, b, c];
+    let spans = SPANS && maxx - minx > 16;
+    if spans {
+        corners.sort_by(|p, q| p.y.total_cmp(&q.y));
+    }
+    let [top, mid, bottom] = corners;
+    let edge = |p: Vec3, q: Vec3| {
+        let slope = (q.x - p.x) / (q.y - p.y);
+        move |y: f32| p.x + (y - p.y) * slope
+    };
+    let long = edge(top, bottom);
+    let upper = edge(top, mid);
+    let lower = edge(mid, bottom);
     for y in miny..=maxy {
         let fy = y as f32 + 0.5;
-        for x in minx..=maxx {
+        let (left, right) = if spans && fy > top.y && fy < bottom.y && (fy - mid.y).abs() > 0.01 {
+            let u = long(fy);
+            let v = if fy < mid.y { upper(fy) } else { lower(fy) };
+            (minx.max((u.min(v) - 1.) as i32), maxx.min((u.max(v) + 1.) as i32))
+        } else {
+            (minx, maxx)
+        };
+        for x in left..=right {
             let fx = x as f32 + 0.5;
             let w0 = ((b.x - fx) * (c.y - fy) - (b.y - fy) * (c.x - fx)) * inv;
             let w1 = ((c.x - fx) * (a.y - fy) - (c.y - fy) * (a.x - fx)) * inv;
@@ -295,6 +323,23 @@ fn raster_tri(cv: &mut Canvas, a: Vec3, b: Vec3, c: Vec3, col: Rgb, coverage: [f
                 cv.depth[di] = z;
                 cv.rgba[di * 4..di * 4 + 4].copy_from_slice(&px);
             }
+        }
+    }
+}
+
+#[test]
+fn diagonal_spans_match_box_coverage_and_depth() {
+    for mid in [-10., 0.5, 12., 31.5, 31.501, 41.] {
+        let a = Vec3::new(-5., 0.5, 0.1);
+        let b = Vec3::new(53., 31.5, 0.2);
+        let c = Vec3::new(28., mid, 0.7);
+        for (p, q) in [(a, b), (b, a)] {
+            let mut reference = Canvas::new(48, 32);
+            let mut spans = Canvas::new(48, 32);
+            raster_tri::<false>(&mut reference, p, q, c, [1.; 3], [1.; 3]);
+            raster_tri::<true>(&mut spans, p, q, c, [1.; 3], [1.; 3]);
+            assert_eq!(reference.rgba, spans.rgba);
+            assert_eq!(reference.depth, spans.depth);
         }
     }
 }
