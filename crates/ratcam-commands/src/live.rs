@@ -535,7 +535,8 @@ fn http_conn(mut c: TcpStream, fr: &Frames) -> std::io::Result<()> {
         }
     }
     if !host.unwrap_or_else(|| line.split_whitespace().last() == Some("HTTP/1.0")) {
-        return c.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let body = format!("Open http://127.0.0.1:{}/ on this computer.\n", c.local_addr()?.port());
+        return write!(c, "HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
     }
     let path = line.split_whitespace().nth(1).unwrap_or("/").split('?').next().unwrap_or("/").to_string();
     let mut w = c;

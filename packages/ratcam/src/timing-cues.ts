@@ -68,7 +68,7 @@ export function timingCues(plan: TimingPlan, words: readonly Word[], speaking: b
       for (const m of moves) {
         const u = (t - m.t + m.d) / m.d;
         // Give a short sweep its speed at the start, before smoothing clips it.
-        const progress = m.to === quickAccent ? 1 - Math.pow(1 - Math.max(0, Math.min(1, u)), 3) : ease(u);
+        const progress = m.d < 0.2 ? 1 - Math.pow(1 - Math.max(0, Math.min(1, u)), 3) : ease(u);
         value += (target(m.to) - value) * progress;
       }
       return Math.round(value * hold * 1000) / 1000;

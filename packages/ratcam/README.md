@@ -103,8 +103,8 @@ Set `arm_l_raise` with `rig.set`; `rig.inspect` returns it as `pose.arms.0.raise
 The default `perform` grant is enough.
 **Robot** moves on every word. **Eye** is our taste, not a measurement.
 After the biggest sweep his arm sinks back if there's time. That doesn't count as another move.
-Playback aims for 30 pictures a second. At that rate, 100 ms moves landed up
-to one picture (33 ms) late in our tests. Check `fps` in
+Playback aims for 30 pictures a second. In our tests at that rate, 100 ms moves
+usually landed no more than one picture (33 ms) late. One took two extra pictures. Check `fps` in
 `target/release/ratcam run live.status --target live`. Below 30, quick moves land later.
 
 - **Words that get a move** (`wordShare`): choose the strongest words first.

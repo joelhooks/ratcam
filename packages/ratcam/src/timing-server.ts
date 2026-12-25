@@ -115,8 +115,8 @@ export const timingCommand = Effect.fn("Ratcam.timingCommand")(function* timingC
   // NodeRuntime already interrupts the command on SIGINT and SIGTERM.
   const waitForHangup = Effect.callback<void>(resume => {
     const hangup = () => resume(Effect.interrupt);
+    // The shell and terminal can both hang up. Keep listening through the rest.
     process.on("SIGHUP", hangup);
-    return Effect.sync(() => process.off("SIGHUP", hangup));
   });
   // Bound both the in-flight play and its rest if the feed disappears.
   const shutdown = Effect.tryPromise(close).pipe(Effect.interruptible, Effect.timeoutOption(750), Effect.ignore);

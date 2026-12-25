@@ -97,6 +97,13 @@ it("keeps the wide crown gesture on time through jitter at 30 fps, even at 100 m
       const departure = Math.floor((crown.t - crown.d) * 30);
       expect(atWord - (positions[departure] ?? 0)).toBeGreaterThan(0.5);
       expect(atWord).toBeCloseTo(positions[landing + 8] ?? 0, 2);
+      if (preset === robot && moveMs === 100) {
+        // The same paw has to come all the way back for the next “a”.
+        const back = plan.hands.find(m => m.h === crown.h && m.t > crown.t);
+        if (!back) throw new Error("Expected a return after crown");
+        const frame = Math.round(back.t * 30);
+        expect(positions[frame + 1]).toBeCloseTo(positions[frame + 8] ?? 0, 2);
+      }
       expect(positions.at(-1)).toBeCloseTo(0, 2);
     }
   }
@@ -136,6 +143,11 @@ it("settles only in a long gap on that paw and preserves both landings", () => {
   expect(roomy[84]).toBeCloseTo(0.1, 2);
   expect(roomy[105]).toBeCloseTo(0.1, 2);
   expect(roomy[120]).toBeCloseTo(tight[96] ?? 0, 2);
+
+  // The last sweep must hold until the final fade at 2.3, not sink at 1.9.
+  const words = [{ word: "Hi", start: 1.1, weight: 1 }];
+  const last = timingCues(planTiming(robot, words), words, false);
+  expect(last[68]?.params).toMatchObject({ arm_l_raise: 0.64, arm_l_out: 0.94 });
 });
 
 it("starts a clipped head turn at rest without delaying its landing", () => {
