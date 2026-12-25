@@ -34,7 +34,8 @@ Under `perform`, a protected routine keeps running and can move the rat again.
 You can't replace it with another routine. If repeated changes prevent a
 performer from stopping an unprotected routine, release-all and reset let go
 of the rat's controls and say so in `notes`. To stop that routine, call
-`puppet.choreograph([{at:0,release:["all"]}])`.
+`puppet.choreograph([{at:0,release:["all"]}])`. With direct MCP, call
+`puppet__choreograph` with `{"beats":[{"at":0,"release":["all"]}]}`.
 
 A running feed counts as on air, so also pass `allowProgramChange` for the hat.
 Acting settings such as `idle`, `look_aways` and `mouth_gain` stay under `perform`.
@@ -84,7 +85,7 @@ On servers without `puppet.*`:
 
 - Poses use rig, gaze and gesture commands without easing.
 - Nothing protects a producer's routine. Any performer's release-all, reset, routine or timed pose ends it.
-- A named release that restores idle can overwrite a direct rig change made
+- A named release that restores idle can overwrite any change made
   between the read and the release.
 - There is only one routine queue. A short timed pose can end a longer pose or
   routine early and return the rat to idle. Idle means `eye-contact`, even if a

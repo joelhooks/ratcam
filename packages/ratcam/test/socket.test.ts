@@ -1,3 +1,6 @@
+import { NodeServices } from "@effect/platform-node";
+import { layerCodeModeSandbox, ratcamExecute } from "../src/codemode.js";
+import { layerGrant } from "../src/safety.js";
 import { symlink, unlink } from "node:fs/promises";
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
@@ -101,12 +104,18 @@ it.live("explicit schema reads and clearance refusals refresh the cached policy"
     const { driver } = yield* connect({
       handler: method => method === "puppet.schema"
         ? Effect.succeed({ controls: [], policy: { not_cleared_for_air: denied } })
-        : Effect.fail(new CommandFailed({ code: "locked", message: "Not cleared for air" })),
+        : Effect.fail(new CommandFailed({ code: "not_cleared", message: "Policy changed" })),
     });
     yield* driver.schema;
     denied = ["eyes.blink"];
     expect((yield* driver.schema).policy?.not_cleared_for_air).toEqual([]);
-    expect((yield* (driver.refreshSchema ?? driver.schema)).policy?.not_cleared_for_air).toEqual(denied);
+    yield* ratcamExecute.capability.handler({ code: "return await puppet.schema()" }).pipe(
+      Effect.provideService(RatcamDriver, driver),
+      Effect.provide(layerGrant("perform")),
+      Effect.provide(layerCodeModeSandbox),
+      Effect.provide(NodeServices.layer),
+    );
+    expect((yield* driver.schema).policy?.not_cleared_for_air).toEqual(denied);
     denied = ["eyes.blink", "body.head_yaw_deg"];
     yield* Effect.flip(driver.set({ patch: { body: { head_yaw_deg: 10 } } }));
     expect((yield* driver.schema).policy?.not_cleared_for_air).toEqual(denied);

@@ -284,7 +284,7 @@ mod tests {
         let mut palm = Scene::default();
         palm.sphere(&Mat4::IDENTITY, 7, 4, Coat::default().skin, TAG_RAT);
         let mut scene = Scene::default();
-        let mut check = |pose: Pose, held| {
+        let mut check = |pose: Pose, holding, held| {
             scene.tris.clear();
             scene.segs.clear();
             crate::rat::build_rat_guarded(
@@ -292,7 +292,7 @@ mod tests {
                 &Coat::default(),
                 Default::default(),
                 &mut scene,
-                false,
+                holding,
                 held,
             );
             for limb in scene.tris[start..start + 2 * count].chunks_exact(count) {
@@ -307,7 +307,7 @@ mod tests {
                     let n = (b - a).cross(c - a);
                     assert!(
                         n.dot(wrist - a) * n.dot(center - a) >= 0.,
-                        "detached wrist: held={held} pose={pose:?}"
+                        "detached wrist: holding={holding} held={held} pose={pose:?}"
                     );
                 }
             }
@@ -327,13 +327,16 @@ mod tests {
                             ..neutral
                         };
                         for arm in lifts.into_iter().chain((0..32).map(corner)) {
-                            check(
-                                Pose {
-                                    arms: Some([arm; 2]),
-                                    ..head
-                                },
-                                held,
-                            );
+                            for holding in [false, true] {
+                                check(
+                                    Pose {
+                                        arms: Some([arm; 2]),
+                                        ..head
+                                    },
+                                    holding,
+                                    held,
+                                );
+                            }
                         }
                     }
                 }
