@@ -1,3 +1,4 @@
+import { EventEmitter, once } from "node:events";
 import { request } from "node:http";
 import { expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
@@ -173,6 +174,50 @@ it("keeps timing local, treats words as text and rejects extra fields and observ
   } finally {
     server.close();
   }
+});
+
+it("leaves an unused, finished or already rested page alone on shutdown", async () => {
+  for (const path of ["/plan", "/play", "/rest"]) {
+    let rests = 0;
+    const { close, url } = await serveTiming({
+      feed: "http://127.0.0.1:8787/", words: line,
+      play: async () => ({ ...planTiming(eye), duration: path === "/play" ? 0 : 9 }),
+      rest: async () => { rests++; },
+    });
+    const post = (route: string) => fetch(url + route, {
+      method: "POST", headers: { Origin: url }, body: JSON.stringify(eye),
+    });
+    try {
+      if (path === "/rest") expect((await post("/play")).ok).toBe(true);
+      expect((await post(path)).ok).toBe(true);
+    } finally {
+      await close();
+    }
+    expect(rests).toBe(path === "/rest" ? 1 : 0);
+  }
+});
+
+it("queues shutdown rest after an in-flight play", async () => {
+  const calls: string[] = [];
+  const events = new EventEmitter();
+  const { close, url } = await serveTiming({
+    feed: "http://127.0.0.1:8787/", words: line,
+    play: async () => {
+      events.emit("started");
+      await once(events, "finish");
+      calls.push("play");
+      return planTiming(eye);
+    },
+    rest: async () => { calls.push("rest"); },
+  });
+  const request = fetch(url + "/play", {
+    method: "POST", headers: { Origin: url }, body: JSON.stringify(eye),
+  }).catch(() => undefined); // Shutdown closes the HTTP connection.
+  await once(events, "started");
+  const closing = close();
+  events.emit("finish");
+  await Promise.all([closing, request]);
+  expect(calls).toEqual(["play", "rest"]);
 });
 
 it("requires this host and this origin before the page can move the rat", async () => {

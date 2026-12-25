@@ -3,6 +3,16 @@ use serde_json::json;
 use std::fs;
 
 #[test]
+fn feed_only_accepts_loopback_names_with_an_optional_port() {
+    for host in ["localhost", "LOCALHOST:1", "127.0.0.1", "127.0.0.1:8787", "[::1]", "[::1]:65535"] {
+        assert!(local_host(host), "{host}");
+    }
+    for host in ["", "example.test", "localhost.example.test", "127.0.0.1:80:90", "[::1]:", "localhost:+1", "localhost:65536"] {
+        assert!(!local_host(host), "{host}");
+    }
+}
+
+#[test]
 fn manual_arm_targets_ease_even_without_idle_motion() {
     let mut s = Session::new(None);
     s.live.idle = false;

@@ -24,6 +24,7 @@ export async function serveTiming({ feed, words, play, rest }: Player) {
   if (!/^http:\/\/127\.0\.0\.1:\d+\/$/u.test(feed)) throw new Error("Expected a local ratcam live feed");
   const page = timingPage(words);
   let pending = Promise.resolve();
+  let endsAt = 0;
   const server = createServer((req, res) => {
     const address = server.address();
     if (!address || typeof address === "string") return res.writeHead(503).end();
@@ -55,6 +56,7 @@ export async function serveTiming({ feed, words, play, rest }: Player) {
       pending = pending.then(async () => {
         if (path === "/rest") {
           await rest();
+          endsAt = 0;
           res.writeHead(204).end();
           return;
         }
@@ -63,6 +65,7 @@ export async function serveTiming({ feed, words, play, rest }: Player) {
         try { settings = parse(body); }
         catch { return void res.writeHead(400).end("Expected rat-timing-1 settings"); }
         const plan = path === "/play" ? await play(settings) : planTiming(settings, words);
+        if (path === "/play") endsAt = performance.now() + plan.duration * 1000;
         res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(plan));
       }).catch(() => { res.writeHead(502).end("Cannot reach the live rat. Restart ratcam live and the timing page."); });
     });
@@ -70,7 +73,14 @@ export async function serveTiming({ feed, words, play, rest }: Player) {
   await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No timing port");
-  return { server, url: `http://127.0.0.1:${address.port}` };
+  async function close() {
+    server.close();
+    server.closeAllConnections();
+    // A play already sent to the feed must finish queuing before its rest.
+    await pending;
+    if (performance.now() < endsAt) await rest();
+  }
+  return { server, url: `http://127.0.0.1:${address.port}`, close };
 }
 
 export const timingCommand = Effect.fn("Ratcam.timingCommand")(function* timingCommand(config: RatcamSettings, args: string[]) {
@@ -95,17 +105,20 @@ export const timingCommand = Effect.fn("Ratcam.timingCommand")(function* timingC
   }
   const feed = yield* feedUrl;
   if (!feed) return yield* Effect.fail(new Error("Start ratcam live before opening the timing page"));
-  const { server, url } = yield* Effect.tryPromise({
+  const { close, url } = yield* Effect.tryPromise({
     try: () => serveTiming({
       feed, words, play: settings => Effect.runPromise(play(settings)), rest: () => Effect.runPromise(timingRest),
     }),
     catch: cause => new Error(`Cannot open the timing page: ${String(cause)}`),
   });
   yield* Console.log(url);
-  return yield* Effect.never.pipe(Effect.ensuring(Effect.gen(function* () {
-    server.close();
-    server.closeAllConnections();
-    // A missing feed must not hold Ctrl-C open for the full socket timeout.
-    yield* timingRest.pipe(Effect.interruptible, Effect.timeoutOption(750), Effect.ignore);
-  })));
+  // NodeRuntime already interrupts the command on SIGINT and SIGTERM.
+  const waitForHangup = Effect.callback<void>(resume => {
+    const hangup = () => resume(Effect.interrupt);
+    process.on("SIGHUP", hangup);
+    return Effect.sync(() => process.off("SIGHUP", hangup));
+  });
+  // Bound both the in-flight play and its rest if the feed disappears.
+  const shutdown = Effect.tryPromise(close).pipe(Effect.interruptible, Effect.timeoutOption(750), Effect.ignore);
+  return yield* waitForHangup.pipe(Effect.ensuring(shutdown));
 });

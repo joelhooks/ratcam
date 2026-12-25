@@ -149,6 +149,8 @@ fn out(v: &Value) {
 }
 
 pub fn main(args: Vec<String>) -> i32 {
+    // Use the same usage listing before any subcommand can open a target or write a file.
+    let args = if args.iter().any(|a| a == "--help" || a == "-h") { Vec::new() } else { args };
     if args.first().map(String::as_str) == Some("live") {
         crate::data::take_flag(&args);
         return crate::live::main(&args[1..]);

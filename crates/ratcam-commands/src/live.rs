@@ -507,16 +507,35 @@ fn serve_http(port: u16, frames: Arc<Frames>) -> Result<String, String> {
     Ok(format!("http://127.0.0.1:{port}/"))
 }
 
-fn http_conn(c: TcpStream, fr: &Frames) -> std::io::Result<()> {
+fn local_host(value: &str) -> bool {
+    let host = match value.rsplit_once(':') {
+        Some((host, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok() => host,
+        _ => value,
+    };
+    host == "127.0.0.1" || host.eq_ignore_ascii_case("localhost") || host == "[::1]"
+}
+
+fn http_conn(mut c: TcpStream, fr: &Frames) -> std::io::Result<()> {
     c.set_nodelay(true)?;
     let mut rd = BufReader::new(c.try_clone()?);
     let mut line = String::new();
     rd.read_line(&mut line)?;
+    // A browser can resolve another site's name to loopback. Only serve the feed
+    // under its own names, retaining hostless HTTP/1.0 clients.
+    let mut host = None;
     loop {
         let mut h = String::new();
         if rd.read_line(&mut h)? == 0 || h.trim().is_empty() {
             break;
         }
+        if let Some((name, value)) = h.split_once(':') {
+            if name.trim().eq_ignore_ascii_case("host") {
+                host = Some(host.is_none() && local_host(value.trim()));
+            }
+        }
+    }
+    if !host.unwrap_or_else(|| line.split_whitespace().last() == Some("HTTP/1.0")) {
+        return c.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     }
     let path = line.split_whitespace().nth(1).unwrap_or("/").split('?').next().unwrap_or("/").to_string();
     let mut w = c;
