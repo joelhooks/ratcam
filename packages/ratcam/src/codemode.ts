@@ -9,6 +9,7 @@ import { ratcamMounts } from "./capabilities.js";
 import { searchCapability } from "./search.js";
 
 export const puppetRuntime = `const puppet = Object.freeze({
+  timing: (settings, words) => tools.puppet.timing(words === undefined ? { settings } : { settings, words }),
   pose: (pose) => tools.puppet.pose(pose),
   set: (call) => tools.puppet.set(call),
   release: (paths, options) => tools.puppet.release(
@@ -126,7 +127,7 @@ export const layerPuppetSandbox = Layer.effect(
 );
 
 export const puppetNotes = [
-  "A `puppet` object is in scope. Every method returns a promise: pose, choreograph, release, reset, panicReset, state, schema, wait, set, status, live, expression, gaze, gesture, endGesture, equip, unequip, outfit, snapshot, batch.",
+  "A `puppet` object is in scope. Every method returns a promise: pose, timing, choreograph, release, reset, panicReset, state, schema, wait, set, status, live, expression, gaze, gesture, endGesture, equip, unequip, outfit, snapshot, batch.",
   '`await puppet.pose({ easeMs: 350, ttlMs: 2000, eyes: { gaze: "lens", blink: 0.4 }, ears: { left: { flick: 0.8 } }, arms: { left: { pose: "waving" } } })`',
   '`const { settles_ms } = await puppet.choreograph([{ at: 0, pose: { body: { head: { roll: 8 } } } }, { at: 600, release: ["body.head"] }]); await puppet.wait(settles_ms);` plays on the camera\'s own clock.',
   '`await puppet.release(["arms.left", "eyes"], { easeMs: 400 })` lets go; no names means everything in your grant. `await puppet.panicReset()` is the way out.',

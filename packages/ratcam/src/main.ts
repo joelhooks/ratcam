@@ -3,6 +3,7 @@ import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { toCommand } from "@rat-stack/capability";
 import { Console, Effect, Layer } from "effect";
 import { Command } from "effect/cli";
+import { timingCommand } from "./timing-server.js";
 import { autoLayer } from "./client.js";
 import { layerCodeModeSandbox, ratcamExecute } from "./codemode.js";
 import { layerFrom, loadSettings } from "./config.js";
@@ -23,6 +24,7 @@ const cli = Effect.gen(function* () {
     return yield* Console.log(JSON.stringify(result));
   }
   if (settings.simulate) return yield* Effect.fail(new Error("Use execute or MCP for simulation. Raw commands require a real ratcam."));
+  if (mode === "timing") return yield* timingCommand(settings, process.argv.slice(3));
   const root = Command.make("ratcam").pipe(Command.withSubcommands(
     Object.values(commands).map(capability => toCommand(capability)),
   ));

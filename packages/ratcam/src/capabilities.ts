@@ -26,6 +26,7 @@ import {
   ratcamPuppetSetContract,
   ratcamPuppetStateContract,
   ratcamPuppetWaitContract,
+  ratcamPuppetTimingContract,
   ratcamSnapshotRenderContract,
 } from "./contracts.js";
 import { patchNames, performerGroups, under } from "./controls.js";
@@ -183,6 +184,14 @@ const queuePerformer = Effect.fnUntraced(function* queuePerformer(routine: typeo
 });
 
 const puppetCapabilities = [
+  implement(
+    ratcamPuppetTimingContract,
+    Effect.fn("Ratcam.playTiming")(function* playTiming(input) {
+      const driver = yield* RatcamDriver;
+      if (!driver.timing) return yield* UnsupportedByServer.of(["public performance.play"]);
+      return yield* driver.timing(input);
+    })
+  ),
   withGrantHint(implement(
     ratcamPuppetPoseContract,
     Effect.fn("Ratcam.pose")(function* pose(input) {
@@ -465,6 +474,7 @@ export const ratcamMounts = composeCartridges({
       set: "ratcam_puppet_set",
       release: "ratcam_puppet_release",
       choreograph: "ratcam_puppet_choreograph",
+      timing: "ratcam_puppet_timing",
       reset: "ratcam_puppet_reset",
       panic_reset: "ratcam_puppet_panic_reset",
       state: "ratcam_puppet_state",

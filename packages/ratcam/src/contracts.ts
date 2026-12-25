@@ -2,6 +2,7 @@ import type { AuthorizationSpec } from "@rat-stack/capability/authorize";
 import { defineContract } from "@rat-stack/capability/contract";
 import { Schema } from "effect";
 
+import { TimingInput, TimingPlan } from "./timing.js";
 import { SchemaReport } from "./driver.js";
 import { RigInspectInput, RigInspectOutput, RigSetInput, RigSetOutput } from "./generated.js";
 import { RatcamFailure } from "./errors.js";
@@ -109,6 +110,13 @@ export const ratcamPuppetReleaseContract = defineContract(
       "Ease controls back to live idle and lip-sync. Name controls or groups, or omit paths to release everything in your grant. Under perform, a producer's scene routine keeps running.",
   }
 );
+
+export const ratcamPuppetTimingContract = defineContract("ratcam_puppet_timing", {
+  ...live,
+  input: TimingInput,
+  output: TimingPlan,
+  description: "Play rat-timing-1 settings on the public live rat. Optional weighted words in seconds. Replaces the current performance and returns the plan.",
+});
 
 export const ratcamPuppetChoreographContract = defineContract(
   "ratcam_puppet_choreograph",

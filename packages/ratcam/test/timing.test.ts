@@ -1,0 +1,99 @@
+import { request } from "node:http";
+import { expect, it } from "@effect/vitest";
+import { Schema } from "effect";
+import { timingCues } from "../src/timing-cues.js";
+import { serveTiming } from "../src/timing-server.js";
+import { eye, line, planTiming, robot, sliders, Timing, Words } from "../src/timing.js";
+
+it("matches the sketch's word index, landing and travel in milliseconds", () => {
+  // Rows recorded from make(settings), not from the player.
+  const rows = [
+    [eye, 2, "4:1150:360 7:2950:360 11:5350:360 13:7300:360", "4:1070:300 11:5270:300 13:7220:300"],
+    [{ ...robot, moveMs: 900, handFromWordMs: -400, headFromHandMs: 300, stillBeforeMs: 550 },
+      11, "4:750:750 7:2550:900 11:4950:900 13:6900:900", "4:1050:720 7:2850:720 11:5250:720 13:7200:720"],
+  ] as const;
+  const times = (moves: readonly { w: number; t: number; d: number }[]) => moves.map(m =>
+    `${m.w}:${Math.round(m.t * 1000)}:${Math.round(m.d * 1000)}`).join(" ");
+  for (const [settings, dropped, hands, head] of rows) {
+    const result = planTiming(settings);
+    expect([result.dropped, times(result.hands), times(result.head)]).toEqual([dropped, hands, head]);
+  }
+  expect(planTiming(robot).hands).toHaveLength(line.length);
+});
+
+it("reserves both sides of a gesture and keeps the strongest word", () => {
+  for (const wordShare of [0.05, 0.4, 0.6, 1]) {
+    for (const headFromHandMs of [-300, 0, 300]) {
+      for (const stillBeforeMs of [50, 250, 1000]) {
+        const { hands, head } = planTiming({ ...robot, wordShare, headFromHandMs, stillBeforeMs });
+        expect(hands.some(m => m.w === 4)).toBe(true);
+        let end = -Infinity;
+        for (const [i, hand] of hands.entries()) {
+          expect(hand.h).toBe(i % 2);
+          const pair = [hand, ...head.filter(m => m.w === hand.w)];
+          const start = Math.min(...pair.map(m => m.t - m.d));
+          expect(start - end).toBeGreaterThanOrEqual(stillBeforeMs / 1000 - 1e-9);
+          end = Math.max(...pair.map(m => m.t));
+        }
+      }
+    }
+  }
+});
+
+it("checks the slider steps, ranges, format and ordered words", () => {
+  const valid = Schema.is(Timing);
+  expect(valid(eye)).toBe(true);
+  expect(valid({ ...robot, format: "other" })).toBe(false);
+  for (const [key, { min, max, step }] of Object.entries(sliders)) {
+    for (const value of [min, max]) expect(valid({ ...robot, [key]: value })).toBe(true);
+    for (const value of [min - step, max + step, min + step / 2]) expect(valid({ ...robot, [key]: value })).toBe(false);
+  }
+  expect(Schema.is(Words)(line)).toBe(true);
+  expect(Schema.is(Words)(line.toReversed())).toBe(false);
+  expect(Schema.is(Words)([{ word: "Hi", start: 1, weight: 2 }])).toBe(false);
+});
+
+it("only cues bounded rig moves, respects voice and finishes at rest", () => {
+  for (const settings of [robot, eye, { ...robot, moveMs: 100, handFromWordMs: -400 }]) {
+    const plan = planTiming(settings);
+    const cues = timingCues(plan, line, false);
+    expect(cues.some(c => c.params.jaw_open)).toBe(true);
+    expect(timingCues(plan, line, true).every(c => !("jaw_open" in c.params))).toBe(true);
+    expect(cues.every(c => c.command === "rig.set" && Object.entries(c.params).every(([key, v]) => {
+      if (key === "head_yaw") return Math.abs(v) <= 10;
+      if (key.endsWith("raise")) return v >= 0 && v <= 0.75;
+      if (key.endsWith("curl") || key === "jaw_open") return v >= 0 && v <= 1;
+      return Math.abs(v) <= 1;
+    }))).toBe(true);
+    expect(Object.values(cues.at(-1)?.params ?? {}).filter(v => v === 0)).toHaveLength(12);
+  }
+});
+
+it("requires this host and this origin before the page can move the rat", async () => {
+  let plays = 0;
+  const { server, url } = await serveTiming({
+    feed: "http://127.0.0.1:8787/", words: line,
+    play: async settings => { plays++; return planTiming(settings); },
+    rest: async () => { plays--; },
+  });
+  const host = new URL(url).host;
+  const send = (headers: Record<string, string>, path = "/play") => new Promise((resolve, reject) => {
+    request(url + path, { method: "POST", headers }, res => {
+      res.resume();
+      resolve(res.statusCode);
+    }).on("error", reject).end(JSON.stringify(eye));
+  });
+  try {
+    expect(await send({ host: "other.test", origin: url })).toBe(403);
+    expect(await send({ host, origin: "https://other.test" })).toBe(403);
+    expect(await send({ host })).toBe(403);
+    expect(await send({ host, origin: url }, "/plan")).toBe(200);
+    expect(plays).toBe(0);
+    expect(await send({ host, origin: url })).toBe(200);
+    expect(plays).toBe(1);
+    expect(await send({ host, origin: url }, "/rest")).toBe(204);
+    expect(plays).toBe(0);
+  } finally {
+    server.close();
+  }
+});

@@ -1,3 +1,4 @@
+export { planTiming, Timing, TimingPlan, Words, line, eye, robot, type Word } from "./timing.js";
 export { ratcamCapabilities, ratcamMounts } from "./capabilities.js";
 
 export {

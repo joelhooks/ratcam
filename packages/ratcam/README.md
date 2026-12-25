@@ -94,6 +94,38 @@ On servers without `puppet.*`:
   add at the same time, one addition can be lost. Use absolute poses in routines:
   the value at a future beat is unknown, so additive beats are refused.
 
+## Timing a line
+
+With the public `ratcam live` running as above, run `pnpm ratcam timing` and
+open the printed address. Press **Play line** or change a slider to replay.
+This replaces the current performance. The default `perform` grant is enough.
+**Robot** moves on every word. **Eye** is our taste, not a measurement.
+
+- **Words that get a move** (`wordShare`): choose the strongest words first.
+- **Time one move takes** (`moveMs`): how long a hand travels.
+- **Hand against the word** (`handFromWordMs`): land before (negative) or after the word starts.
+- **Head against the hand** (`headFromHandMs`): finish the turn before (negative) or after the hand lands.
+- **Still before a move** (`stillBeforeMs`): leave this gap between whole gestures, dropping lighter words. Zero allows overlap.
+
+Bright words get a move. Crossed-out words lost theirs to the pause.
+Use **Copy settings** to save the JSON as `timing.json`. To play without a page:
+
+```sh
+pnpm ratcam timing timing.json
+pnpm ratcam execute "return await puppet.timing($(cat timing.json))"
+```
+
+For your own line, save a JSON array like
+`[{"word":"Look","start":0.6,"weight":1},{"word":"here","start":1.2,"weight":0.4}]`
+in `words.json`. Set weights by hand from 0 to 1. Use increasing starts in
+seconds (up to 60 seconds and 200 words). Run `pnpm ratcam timing --words words.json`
+for the page, `pnpm ratcam timing timing.json words.json` for one play, or pass
+the array as the second argument to `puppet.timing(settings, words)`. The
+returned plan gives landing times (`t`) and travel times (`d`) in seconds.
+For planning without a feed, import `planTiming(settings, words)` from `@rat-stack/ratcam`.
+
+## Checks
+
 Run `pnpm generate` after changing the catalogue. `pnpm typecheck && pnpm lint && pnpm test`
 checks the cartridge. The live proof looks for a debug build or `RATCAM_BIN`
 and saves frames to `out/ratcam-proof`.

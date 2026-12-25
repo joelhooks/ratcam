@@ -21,7 +21,7 @@ it("keeps journal and producer cues separate from timed commands", () => {
 it("requires explicit review of catalogue changes and agent mounts", () => {
   expect(Object.keys(commands)).toHaveLength(46);
   const allowed = [
-    "puppet.pose", "puppet.set", "puppet.release", "puppet.choreograph", "puppet.reset",
+    "puppet.pose", "puppet.timing", "puppet.set", "puppet.release", "puppet.choreograph", "puppet.reset",
     "puppet.panic_reset", "puppet.state", "puppet.schema", "puppet.wait", "rig.set", "rig.inspect",
     "ratcam.live_status", "ratcam.live_set", "ratcam.expression_apply", "ratcam.gaze_target",
     "ratcam.gesture_play", "ratcam.gesture_release", "ratcam.fit_equip", "ratcam.fit_unequip",

@@ -1,6 +1,8 @@
 import { stat } from "node:fs/promises";
 import { Context, Effect, Layer, Schema } from "effect";
 
+import { line, planTiming, type TimingInput, type TimingPlan } from "./timing.js";
+import { timingCues } from "./timing-cues.js";
 import { Control, controls, namesOf, patchNames, performerGroups } from "./controls.js";
 import {
   BadReply,
@@ -81,6 +83,9 @@ type Read<Out extends Schema.Top> = Effect.Effect<Out["Type"], RatcamFailure>;
 
 export interface RatcamDriverService {
   readonly schema: Read<typeof SchemaReport>;
+  readonly timingRest?: Effect.Effect<void, RatcamFailure>;
+  readonly feedUrl?: Effect.Effect<string | undefined, RatcamFailure>;
+  readonly timing?: Call<typeof TimingInput, typeof TimingPlan>;
   readonly refreshSchema?: Read<typeof SchemaReport>;
   readonly inspect?: Call<typeof RigInspectInput, typeof RigInspectOutput>;
   readonly rigSet?: Call<typeof RigSetInput, typeof RigSetOutput>;
@@ -129,6 +134,7 @@ const WireStatus = Schema.Struct({
   acting: Schema.optionalKey(Schema.Boolean),
   stats: Schema.Struct({
     running: Schema.Boolean,
+    url: Schema.optionalKey(Schema.String),
     width: Schema.Natural,
     height: Schema.Natural,
     fps_target: Schema.Finite,
@@ -751,7 +757,26 @@ export const makeSocketDriver = ({
     }))
   ));
 
+  const publicFeed = Effect.gen(function* () {
+    if ((yield* schema).server !== "legacy") return yield* UnsupportedByServer.of(["public performance.play"]);
+    const { stats } = yield* ask("live.status", decoders.status);
+    if (!stats.running) return yield* UnsupportedByServer.of(["ratcam live"]);
+    return stats;
+  });
+
+  const play = Effect.fn("Ratcam.timing")(function* play(input?: typeof TimingInput.Type) {
+    const stats = yield* publicFeed;
+    const words = input?.words ?? line;
+    const plan = input ? planTiming(input.settings, words) : { hands: [], head: [], skipped: [], duration: 0, dropped: 0 };
+    const cues = timingCues(plan, words, stats.mouth > speakingAbove);
+    yield* call("performance.play", { cues });
+    return plan;
+  });
+
   return RatcamDriver.of({
+    timing: play,
+    timingRest: Effect.asVoid(play()),
+    feedUrl: Effect.map(publicFeed, stats => stats.url),
     inspect: input => ask("rig.inspect", Schema.decodeUnknownEffect(RigInspectOutput), input),
     rigSet: input => ask("rig.set", Schema.decodeUnknownEffect(RigSetOutput), input),
     schema,

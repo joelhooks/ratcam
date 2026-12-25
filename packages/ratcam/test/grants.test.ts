@@ -10,6 +10,7 @@ import {
 } from "../src/live.js";
 import { Endpoint } from "../src/rpc.js";
 import { layerGrant, permits } from "../src/safety.js";
+import { eye, planTiming } from "../src/timing.js";
 import { makeFakeRat } from "../src/fake.js";
 import { directCall } from "./support/direct.js";
 import { puppetHandler, makeLegacyRat } from "./support/handlers.js";
@@ -58,6 +59,21 @@ const producerCalls = [
   'tools.rig.set({gaze_yaw:3})',
   'puppet.snapshot("still")',
 ];
+
+it.live("only performers and producers can play timing on the public feed", () =>
+  Effect.gen(function* () {
+    const rat = makeLegacyRat({ running: true });
+    const { path } = yield* startTdServer({ handler: rat.handler });
+    const socket = layerSocket({ endpoint: Endpoint.cases.Unix.make({ path }), timeoutMs: 5000 });
+    const run = (grant: "observe" | "perform") => ratcamExecute.capability.handler({
+      code: `return await puppet.timing(${JSON.stringify(eye)})`,
+    }).pipe(Effect.provide(Layer.mergeAll(socket, layerGrant(grant), layerCodeModeSandbox)));
+    yield* Effect.flip(run("observe"));
+    expect(rat.calls).not.toContain("performance.play");
+    expect((yield* run("perform")).result).toEqual(planTiming(eye));
+    expect(rat.calls).toContain("performance.play");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+);
 
 for (const running of [false, true]) {
   it.live(`perform cannot change the scene before fallback (running=${running})`, () =>
