@@ -78,7 +78,9 @@ const explaining =
       const call = { name };
       if (writes.has(name)) sent.add(call);
       return Effect.map(invoke(name, input), (outcome) => {
-        if (!outcome.ok) sent.delete(call);
+        if (!outcome.ok && !["RatcamTimeout", "SocketClosed", "BadReply"].includes(outcome.diagnostic?.tag ?? "")) {
+          sent.delete(call);
+        }
         if (!outcome.ok && outcome.diagnostic?.kind === "PermissionDenied") {
           if (name === "puppet.panic_reset") {
             return invokeFailure("PermissionDenied", "Emergency reset requires RATCAM_GRANT=perform.");
@@ -107,7 +109,7 @@ export const layerPuppetSandbox = Layer.effect(
             input
           ).pipe(Effect.map(run => {
             const { diagnostic } = run;
-            const toolCalls = [...sent].map(call => call.name);
+            const toolCalls = [...new Set([...sent].map(call => call.name))];
             if (!diagnostic || !toolCalls.length) return run;
             return {
               ...run,

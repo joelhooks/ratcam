@@ -41,36 +41,61 @@ const requests = [
   call(6, "execute", { code: 'await puppet.equip("audio.headphones");' }),
 ];
 
-const wire = requests
+const wire = (messages: readonly object[]) => messages
   .map((request) => `${JSON.stringify({ jsonrpc: "2.0", ...request })}\n`)
   .join("");
 
-it.live("the built server speaks MCP over stdio with two tools", () =>
-  Effect.gen(function* checkServer() {
+const exchange = Effect.fnUntraced(function* exchange(args: string[], messages: readonly object[], count: number) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
     const child = yield* spawner.spawn(
-      ChildProcess.make(process.execPath, ["dist/mcp.js"], {
+      ChildProcess.make(process.execPath, args, {
         env: { RATCAM_SIMULATE: "true" },
         extendEnv: false,
       })
     );
 
-    yield* Stream.make(new TextEncoder().encode(wire)).pipe(
+    yield* Stream.make(new TextEncoder().encode(wire(messages))).pipe(
       Stream.concat(Stream.never),
       Stream.run(child.stdin),
       Effect.forkScoped
     );
 
-    const replies = yield* Stream.decodeText(child.stdout).pipe(
+    return yield* Stream.decodeText(child.stdout).pipe(
       Stream.splitLines,
       Stream.filter((line) => line.trim() !== ""),
       Stream.mapEffect((line) => decodeReply(line)),
       Stream.filter(({ id }) => id !== undefined),
-      Stream.take(6),
+      Stream.take(count),
       Stream.runCollect
     );
 
+});
+
+it.live("direct MCP names excess fields even on commands with no input", () =>
+  Effect.gen(function* () {
+    const replies = yield* exchange(["dist/main.js", "mcp"], [
+      ...requests.slice(0, 2),
+      call(2, "puppet__panic_reset", { typo: true }),
+      call(3, "puppet__panic_reset", {}),
+      { id: 4, method: "tools/list", params: {} },
+    ], 4);
+    const listing = replies.find(r => r.id === 4)?.result;
+    for (const name of ["puppet__panic_reset", "ratcam__live_status", "ratcam__gesture_release"]) {
+      expect(listing).toMatchObject({ tools: expect.arrayContaining([expect.objectContaining({
+        name, inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      })]) });
+    }
+    expect(replies.find(r => r.id === 2)?.error).toMatchObject({
+      code: -32602, message: expect.stringContaining("typo"),
+    });
+    expect(replies.find(r => r.id === 3)?.result).toMatchObject({ isError: false });
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+);
+
+it.live("the built server speaks MCP over stdio with two tools", () =>
+  Effect.gen(function* checkServer() {
+    const replies = yield* exchange(["dist/mcp.js"], requests, 6);
     const resultOf = (wanted: number) =>
       replies.find(({ id }) => id === wanted)?.result;
 

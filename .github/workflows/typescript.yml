@@ -1,0 +1,37 @@
+name: TypeScript
+
+on:
+  pull_request:
+    paths: &inputs
+      - 'packages/**'
+      - 'docs/catalogue.json'
+      - 'package.json'
+      - 'tsconfig.base.json'
+      - '.github/workflows/typescript.yml'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+  push:
+    branches: [main]
+    paths: *inputs
+
+permissions:
+  contents: read
+
+jobs:
+  cartridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm generate && git diff --exit-code
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test

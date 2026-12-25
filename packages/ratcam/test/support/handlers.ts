@@ -251,7 +251,7 @@ export const makeLegacyRat = ({ running = false, mouth = 0 } = {}) => {
       }
 
       case "state.dump": {
-        return { rig, preset, worn };
+        return { rig, preset, worn, performance: { playing: Array.isArray(cues) && cues.length > 0 } };
       }
 
       case "expression.list": {

@@ -29,7 +29,7 @@ import {
   ratcamSnapshotRenderContract,
 } from "./contracts.js";
 import { patchNames, performerGroups, under } from "./controls.js";
-import { InvalidPose, OnAirGuarded, RevisionConflict, UnsupportedByServer } from "./errors.js";
+import { RatcamRejected, OnAirGuarded, RevisionConflict, UnsupportedByServer } from "./errors.js";
 import { RatcamDriver } from "./driver.js";
 import { livePreset, programSettings, speechSettings } from "./live.js";
 import type { BatchCommand } from "./live.js";
@@ -118,7 +118,7 @@ const sceneRoutine = (state: typeof PuppetState.Type) =>
 // routine. Read again before retrying; never retry an ambiguous failure.
 const retryConflict = { times: 2, while: (error: { _tag: string }) => error._tag === "RevisionConflict" };
 
-const releasePerformer = Effect.fnUntraced(function* releasePerformer(ease_ms = policy.ease_ms) {
+const tryRelease = Effect.fnUntraced(function* tryRelease(ease_ms = policy.ease_ms) {
   const driver = yield* RatcamDriver;
   const state = yield* driver.state({});
   const release = driver.release({ controls: performerGroups, ease_ms });
@@ -131,32 +131,55 @@ const releasePerformer = Effect.fnUntraced(function* releasePerformer(ease_ms = 
     ...receipt, notes: [...receipt.notes, "Emergency reset already released the rat."],
   }));
   if (state.panic_ms > 0) return yield* alreadyFree;
+  // A long ease is valid for a release but exceeds the on-air script limit.
+  if (!state.script && state.on_air && ease_ms > policy.script_max_on_air_ms) return yield* release;
   // A group release alone leaves future beats queued. Replace the script
   // only if the same revision still owns the single routine slot.
   return yield* driver.choreograph({
     steps: [{ at_ms: 0, release: performerGroups, ease_ms }],
     ...(state.revision === null ? {} : { if_revision: state.revision }),
-  }).pipe(Effect.catchTag("PanicHold", () => alreadyFree));
+  }).pipe(
+    Effect.map(receipt => ({
+      ...receipt,
+      // A release-only beat reports no moved controls. The revision check
+      // ties this list of holds to the beat the server accepted.
+      controls: state.held.map(h => h.control).filter(name => performerGroups.some(group => under(name, group))),
+    })),
+    Effect.catchTag("PanicHold", () => alreadyFree)
+  );
 });
 
-const queuePerformer = Effect.fnUntraced(function* queuePerformer(routine: typeof PuppetChoreography.Type) {
+const releasePerformer = (ease_ms: number = policy.ease_ms) => tryRelease(ease_ms).pipe(
+  Effect.retry(retryConflict),
+  Effect.catchTag("RevisionConflict", () => Effect.gen(function* () {
+    const driver = yield* RatcamDriver;
+    const receipt = yield* driver.release({ controls: performerGroups, ease_ms });
+    return { ...receipt, notes: [...receipt.notes, "A running routine may move him again. To stop an unprotected routine, call puppet.choreograph([{at:0,release:['all']}])."] };
+  }))
+);
+
+const queuePerformer = Effect.fnUntraced(function* queuePerformer(routine: typeof PuppetChoreography.Type, busy = false) {
   const driver = yield* RatcamDriver;
   const state = yield* driver.state({});
   if (sceneRoutine(state)) {
-    return yield* InvalidPose.because([], "A producer's routine is running and holds the scene. Wait for it to finish or ask the host for RATCAM_GRANT=produce.");
+    return yield* RatcamRejected.because("puppet.choreograph", "scene_held", "A producer's routine is running and holds the scene. Wait for it to finish or ask the host for RATCAM_GRANT=produce.");
   }
   // A caller's precondition must match the state we just reviewed, not a
   // future revision which could belong to a different routine.
   if (state.revision !== null && routine.if_revision !== undefined && routine.if_revision !== state.revision) {
     return yield* RevisionConflict.between(routine.if_revision, state.revision);
   }
-  return yield* driver.choreograph({
+  const receipt = yield* driver.choreograph({
     ...routine,
-    ...(state.revision === null ? {} : { if_revision: state.revision }),
+    ...(busy || state.revision === null ? {} : { if_revision: state.revision }),
     steps: routine.steps.map(step => step.release?.includes("all")
       ? { ...step, release: performerGroups }
       : step),
   });
+  return busy ? {
+    ...receipt,
+    notes: [...receipt.notes, "The rat kept moving. Sent without a revision check after rechecking the scene."],
+  } : receipt;
 });
 
 const puppetCapabilities = [
@@ -179,7 +202,7 @@ const puppetCapabilities = [
 
       const controls = paths === undefined ? ["all"] : yield* toControlNames(paths);
       if (controls.includes("all") && (yield* CurrentGrant) !== "produce") {
-        return yield* releasePerformer(easeMs).pipe(Effect.retry(retryConflict));
+        return yield* releasePerformer(easeMs);
       }
       return yield* driver.release({
         controls,
@@ -196,7 +219,12 @@ const puppetCapabilities = [
 
       if ((yield* CurrentGrant) === "produce") return yield* driver.choreograph(routine);
       const queue = queuePerformer(routine);
-      return yield* (routine.if_revision === undefined ? queue.pipe(Effect.retry(retryConflict)) : queue);
+      if (routine.if_revision !== undefined) return yield* queue;
+      return yield* queue.pipe(
+        Effect.retry(retryConflict),
+        // Recheck scene ownership, but don't race every frame forever.
+        Effect.catchTag("RevisionConflict", () => queuePerformer(routine, true))
+      );
     })
   )),
   implement(
@@ -208,7 +236,7 @@ const puppetCapabilities = [
 
       return (yield* CurrentGrant) === "produce"
         ? yield* driver.reset({ ease_ms: ease })
-        : yield* releasePerformer(ease).pipe(Effect.retry(retryConflict));
+        : yield* releasePerformer(ease);
     })
   ),
   withGrantHint(implement(
@@ -231,7 +259,7 @@ const puppetCapabilities = [
     ratcamPuppetSchemaContract,
     Effect.fn("Ratcam.readSchema")(function* readSchema({ group = "all" }) {
       const driver = yield* RatcamDriver;
-      const report = yield* driver.schema;
+      const report = yield* (driver.refreshSchema ?? driver.schema);
 
       return {
         ...report,

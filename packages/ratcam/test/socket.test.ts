@@ -1,3 +1,4 @@
+import { symlink, unlink } from "node:fs/promises";
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
@@ -74,6 +75,41 @@ it.live("joins a reply that arrives in tiny pieces", () =>
     const { controls, server } = yield* driver.schema;
     expect(server).toBe("puppet");
     expect(controls.length).toBeGreaterThan(110);
+  })
+);
+
+it.live("shares one schema until a different server takes the socket path", () =>
+  Effect.gen(function* () {
+    const first = yield* startTdServer({ handler: puppetHandler(makeFakeRat()) });
+    const next = yield* startTdServer({ handler: makeLegacyRat().handler });
+    const path = first.path + ".link";
+    yield* Effect.promise(() => symlink(first.path, path));
+    const driver = makeSocketDriver({ endpoint: Endpoint.cases.Unix.make({ path }), timeoutMs: 5000 });
+    yield* Effect.all([driver.schema, driver.schema], { concurrency: 2 });
+    expect((yield* driver.schema).server).toBe("puppet");
+    expect(yield* first.requests).toHaveLength(1);
+    yield* Effect.promise(() => unlink(path).then(() => symlink(next.path, path)));
+    expect((yield* driver.schema).server).toBe("legacy");
+    expect((yield* driver.schema).server).toBe("legacy");
+    expect(yield* next.requests).toHaveLength(1);
+  })
+);
+
+it.live("explicit schema reads and clearance refusals refresh the cached policy", () =>
+  Effect.gen(function* () {
+    let denied: string[] = [];
+    const { driver } = yield* connect({
+      handler: method => method === "puppet.schema"
+        ? Effect.succeed({ controls: [], policy: { not_cleared_for_air: denied } })
+        : Effect.fail(new CommandFailed({ code: "locked", message: "Not cleared for air" })),
+    });
+    yield* driver.schema;
+    denied = ["eyes.blink"];
+    expect((yield* driver.schema).policy?.not_cleared_for_air).toEqual([]);
+    expect((yield* (driver.refreshSchema ?? driver.schema)).policy?.not_cleared_for_air).toEqual(denied);
+    denied = ["eyes.blink", "body.head_yaw_deg"];
+    yield* Effect.flip(driver.set({ patch: { body: { head_yaw_deg: 10 } } }));
+    expect((yield* driver.schema).policy?.not_cleared_for_air).toEqual(denied);
   })
 );
 
@@ -308,6 +344,26 @@ it.live("an older ratcam plays a routine on its own clock", () =>
   })
 );
 
+it.live("a named release preserves a head turn landing just after the playback read", () =>
+  Effect.gen(function* () {
+    const legacy = makeLegacyRat();
+    const { driver } = yield* connect({
+      handler: (method, params) => legacy.handler(method, params).pipe(
+        Effect.tap(() => method === "state.dump"
+          ? legacy.handler("rig.set", { head_yaw: 15 })
+          : Effect.void)
+      ),
+    });
+    yield* driver.set({ patch: { eyes: { blink: 0.8 } } });
+    yield* driver.choreograph({ steps: [
+      { at_ms: 500, patch: { body: { head_yaw_deg: 15 } } },
+    ] });
+    yield* driver.release({ controls: ["eyes"] });
+    expect((yield* legacy.look).rig).toMatchObject({ head_yaw: 15, lids: 0.12 });
+    expect((yield* legacy.look).cues).not.toHaveLength(0);
+  })
+);
+
 it.live("an older ratcam releases back to its live eye-contact pose", () =>
   Effect.gen(function* checkLegacyRelease() {
     const legacy = makeLegacyRat();
@@ -332,6 +388,7 @@ it.live("an older ratcam releases back to its live eye-contact pose", () =>
     });
 
     yield* driver.release({ controls: ["expressions.bruxing"] });
+    expect((yield* legacy.look).preset).toBe("eye-contact");
     expect((yield* driver.state({})).held).toEqual([]);
 
     yield* driver.set({ patch: { body: { head_yaw_deg: 20 } } });

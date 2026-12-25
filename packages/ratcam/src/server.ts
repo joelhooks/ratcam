@@ -1,6 +1,6 @@
 import { NodeServices } from "@effect/platform-node";
 import { toToolkit } from "@rat-stack/capability/toolkit";
-import { Effect, Layer, Logger } from "effect";
+import { Effect, Layer, Logger, Schema } from "effect";
 import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai";
 import { ratcamMounts } from "./capabilities.js";
 import { layerCodeModeSandbox, ratcamCodeMode } from "./codemode.js";
@@ -14,10 +14,16 @@ const runtime = Layer.unwrap(Effect.map(loadSettings(), settings =>
 const services = Layer.mergeAll(stdio, runtime, Layer.succeed(Logger.LogToStderr, true));
 
 const direct = toToolkit(ratcamMounts.mcp.entries);
-// Effect strips extra keys by default. Zero-argument tools already have a
-// closed raw JSON Schema, for which Effect does not support Tool.Strict.
+// Validate empty inputs with an Effect schema, but keep the explicit
+// properties object required by some clients in the advertised schema.
+const empty = Schema.Record(Schema.String, Schema.Never);
+const rawInput = (tool: Tool.Any): boolean => Tool.isDynamic(tool);
 const strict = Toolkit.make(...Object.values(direct.toolkit.tools).map(tool =>
-  Tool.isDynamic(tool) ? tool : tool.annotate(Tool.Strict, true)));
+  rawInput(tool)
+    ? Object.assign(tool.setParameters(empty), {
+        jsonSchema: { type: "object", properties: {}, additionalProperties: false },
+      })
+    : tool.annotate(Tool.Strict, true)));
 export const layerDirectMcp = McpServer.toolkit(strict).pipe(
   Layer.provide(direct.layer), Layer.provide(services), Layer.provide(NodeServices.layer),
 );

@@ -7,6 +7,8 @@ import {
   puppetNotes,
   ratcamExecute,
 } from "../src/codemode.js";
+import { RatcamDriver } from "../src/driver.js";
+import { BadReply, RatcamTimeout, SocketClosed } from "../src/errors.js";
 import { curiousRoutine, examples } from "../src/examples.js";
 import { makeFakeRat } from "../src/fake.js";
 import type { FakeRat } from "../src/fake.js";
@@ -219,6 +221,40 @@ it.live("failures say what to do", () =>
     expect(syntax).toMatchObject({ kind: "ParseError", line: 2 });
   })
 );
+
+it.live("release reports the rat's holds and accepts long eases outside a routine", () =>
+  Effect.gen(function* () {
+    for (const options of ["", "{easeMs:61000}"]) {
+      const rat = makeFakeRat({ onAir: true });
+      yield* rat.driver.set({ patch: { body: { head_yaw_deg: 10 } } });
+      const run = yield* execute(rat, `return (await puppet.release(${options})).controls`, { grant: "perform" });
+      expect(run.result).toEqual(["body.head_yaw_deg"]);
+    }
+  })
+);
+
+for (const error of [
+  RatcamTimeout.after("fit.equip", 100),
+  new SocketClosed({ method: "fit.equip", message: "Closed before reply" }),
+  BadReply.from("fit.equip", "invalid JSON"),
+]) {
+  it.live(`caught ${error._tag} still warns once per tool on a later failure`, () =>
+    Effect.gen(function* () {
+      const rat = makeFakeRat();
+      const layer = Layer.succeed(RatcamDriver, {
+        ...rat.driver, equip: () => Effect.fail(error),
+      });
+      const failure = yield* Effect.flip(execute({ ...rat, layer }, `
+        for (let i = 0; i < 3; i++) {
+          try { await puppet.equip("hat.wizard") } catch {}
+        }
+        throw new Error("later failure")
+      `));
+      expect(failure.message).toContain("later failure");
+      expect(failure.message).toContain("Calls sent to tools: ratcam.fit_equip. Changes may have landed");
+    })
+  );
+}
 
 it.live("a cut-off program identifies changes that may have landed", () =>
   Effect.gen(function* () {

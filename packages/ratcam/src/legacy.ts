@@ -319,6 +319,9 @@ const same = (
     ? Math.abs(a - b) < 1e-3
     : a === b;
 
+export const atRest = (rig: LegacyRig, idle: LegacyRig) =>
+  Object.keys(idle).every(field => same(rig[field], idle[field]));
+
 export const legacyHeld = (
   rig: LegacyRig,
   idle: LegacyRig

@@ -18,12 +18,23 @@ environment in your MCP client):
 RATCAM_GRANT=produce node packages/ratcam/dist/mcp.js
 ```
 
-The default grant is `perform`. perform moves the rat: body, face, eyes, voice-driven mouth, gestures and performances. Clothes, props, camera, lights, background and green screen require produce, on air or off.
-Under `perform`, `release()`, `reset()` and “all” beats let go of the rat, not the scene.
-Release-all and reset stop the running routine unless a producer's routine holds
-the camera, lighting or stage. Under `perform`, that routine keeps running and
-can move the rat again. You can't replace it with another routine. **Emergency exception:** `panicReset()`
-always resets the whole puppet, including scene holds, under `perform` and `produce`. `observe` cannot reset anything.
+The default grant is `perform`.
+
+- `perform` moves the rat: body, face, eyes, voice-driven mouth, gestures and performances.
+  `release()`, `reset()` and “all” beats let go of the rat, not the scene.
+- `produce` is required for clothes, props, camera, lights, background and green screen,
+  on air or off.
+- **Emergency exception:** `panicReset()` always resets the whole puppet, including
+  scene holds, under `perform` and `produce`. `observe` cannot reset anything.
+
+**For producers:** On servers with `puppet.*`, a producer's routine is protected only while it holds the camera, lighting or stage. To protect all of it, set one of those in the first beat.
+
+On those servers, release-all and reset normally stop the running routine.
+Under `perform`, a protected routine keeps running and can move the rat again.
+You can't replace it with another routine. If repeated changes prevent a
+performer from stopping an unprotected routine, release-all and reset let go
+of the rat's controls and say so in `notes`. To stop that routine, call
+`puppet.choreograph([{at:0,release:["all"]}])`.
 
 A running feed counts as on air, so also pass `allowProgramChange` for the hat.
 Acting settings such as `idle`, `look_aways` and `mouth_gain` stay under `perform`.
@@ -61,12 +72,26 @@ console.log(await Effect.runPromise(
 Both MCP servers use the local Unix socket (`RATCAM_SOCKET` overrides discovery).
 Use `RATCAM_GRANT=observe` for read-only access. The Node sandbox is for trusted
 local programs, not hostile code. Only explicitly mounted tools are available.
-Batches accept a fixed list of leaf commands. If one fails, clothes and rig roll back, but live settings and gestures can stick. Raw rig writes are off-air only.
-Set `RATCAM_SNAPSHOT_DIR` for stills. On servers without `puppet.*`, poses use
-rig, gaze and gesture commands without easing. There is only one routine queue: a short timed pose can end a longer pose or routine early and return the rat to idle. Idle means `eye-contact`, even if a producer had set `neutral`. Green screen and clothes persist until changed.
-Additive poses read the current rig before setting a clamped total. If two callers
-add at the same time, one addition can be lost. Use absolute poses in routines on these servers: the value at a future beat is unknown, so additive beats are refused. Read `unsupported` and `notes` in
-the reply. `puppet.schema()` reports `supported` on both protocols. It only includes status and on-air clearance when the running program supplies them. The simulator implements the puppet protocol, not geometry inspection.
+
+- Batches accept a fixed list of leaf commands. If one fails, clothes and rig roll
+  back, but live settings and gestures can stick. Raw rig writes are off-air only.
+- Set `RATCAM_SNAPSHOT_DIR` for stills.
+- Read `unsupported` and `notes` in the reply. `puppet.schema()` reports `supported`
+  on both protocols. It only includes status and on-air clearance when the running
+  program supplies them. The simulator implements the puppet protocol, not geometry inspection.
+
+On servers without `puppet.*`:
+
+- Poses use rig, gaze and gesture commands without easing.
+- Nothing protects a producer's routine. Any performer's release-all, reset, routine or timed pose ends it.
+- A named release that restores idle can overwrite a direct rig change made
+  between the read and the release.
+- There is only one routine queue. A short timed pose can end a longer pose or
+  routine early and return the rat to idle. Idle means `eye-contact`, even if a
+  producer had set `neutral`. Green screen and clothes persist until changed.
+- Additive poses read the current rig before setting a clamped total. If two callers
+  add at the same time, one addition can be lost. Use absolute poses in routines:
+  the value at a future beat is unknown, so additive beats are refused.
 
 Run `pnpm generate` after changing the catalogue. `pnpm typecheck && pnpm lint && pnpm test`
 checks the cartridge. The live proof looks for a debug build or `RATCAM_BIN`

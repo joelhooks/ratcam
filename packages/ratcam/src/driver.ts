@@ -1,3 +1,4 @@
+import { stat } from "node:fs/promises";
 import { Context, Effect, Layer, Schema } from "effect";
 
 import { Control, controls, namesOf, patchNames, performerGroups } from "./controls.js";
@@ -15,6 +16,7 @@ import type { RatcamFailure } from "./errors.js";
 import {
   addToRig,
   commandsOf,
+  atRest,
   legacyHeld,
   legacyNames,
   lostOptions,
@@ -79,6 +81,7 @@ type Read<Out extends Schema.Top> = Effect.Effect<Out["Type"], RatcamFailure>;
 
 export interface RatcamDriverService {
   readonly schema: Read<typeof SchemaReport>;
+  readonly refreshSchema?: Read<typeof SchemaReport>;
   readonly inspect?: Call<typeof RigInspectInput, typeof RigInspectOutput>;
   readonly rigSet?: Call<typeof RigSetInput, typeof RigSetOutput>;
   readonly state: Call<typeof PuppetStateQuery, typeof PuppetState>;
@@ -163,6 +166,10 @@ const decoders = {
   status: Schema.decodeUnknownEffect(WireStatus),
   wardrobe: Schema.decodeUnknownEffect(WireWardrobe),
   rig: Schema.decodeUnknownEffect(WireRig),
+  playback: Schema.decodeUnknownEffect(Schema.Struct({
+    rig: Rig,
+    performance: Schema.optionalKey(Schema.NullOr(Schema.Struct({ playing: Schema.Boolean }))),
+  })),
   presets: Schema.decodeUnknownEffect(WirePresets),
   snapshot: Schema.decodeUnknownEffect(Snapshot),
   batch: Schema.decodeUnknownEffect(BatchReceipt),
@@ -224,6 +231,9 @@ export const makeSocketDriver = ({
   timeoutMs,
   snapshotDir,
 }: SocketDriverOptions) => {
+  // RPC sockets last one request. The Unix listener identifies the server
+  // across calls, even if it restarts at the same path between two poses.
+  let schemaCache: { listener: string; read: Read<typeof SchemaReport> } | undefined;
   const call = Effect.fnUntraced(function* call(
     method: string,
     params: unknown = {}
@@ -232,7 +242,14 @@ export const makeSocketDriver = ({
       ? decodeInput(method, catalogue[method].contract.input, params)
       : toJson(params).pipe(Effect.orDie));
 
-    return yield* callRpc({ endpoint, timeoutMs }, method, json);
+    return yield* callRpc({ endpoint, timeoutMs }, method, json).pipe(
+      Effect.tapError(error => Effect.sync(() => {
+        if (error._tag !== "RatcamRejected" || error.code === "locked" ||
+            /not[_ -]cleared|isn't cleared/iu.test(`${error.code} ${error.message}`)) {
+          schemaCache = undefined;
+        }
+      }))
+    );
   });
 
   const ask = <A>(
@@ -378,7 +395,9 @@ export const makeSocketDriver = ({
         return yield* goIdle();
       }
 
-      const [idle, { running }] = yield* Effect.all([idleRig(), status()], { concurrency: 2 });
+      const [idle, { running }, { rig, performance }] = yield* Effect.all(
+        [idleRig(), status(), ask("state.dump", decoders.playback)], { concurrency: 3 }
+      );
 
       const rest = restOf(names, idle);
       const unsupported = names.filter(name => /^(stage|camera|lighting)(\.|$)/u.test(name));
@@ -386,7 +405,9 @@ export const makeSocketDriver = ({
 
       // Named releases must not stop a different caller's queued beats.
       if (releasesGesture(names)) yield* releaseGesture;
-      if (Object.keys(rest).length > 0) yield* runBatch(rigSet(rest));
+      if (Object.keys(rest).length > 0) {
+        yield* runBatch(!performance?.playing && atRest({ ...rig, ...rest }, idle) ? [idleCommand] : rigSet(rest));
+      }
 
       return legacyReceipt({
         drawn: running,
@@ -694,27 +715,49 @@ export const makeSocketDriver = ({
     });
   });
 
+  const oncePerServer = (read: Read<typeof SchemaReport>) => Effect.gen(function* () {
+    const info = yield* Effect.promise(() => stat(endpoint.path, { bigint: true }).catch(() => undefined));
+    if (!info) {
+      schemaCache = undefined;
+      return yield* read;
+    }
+    const listener = `${info.dev}:${info.ino}:${info.ctimeNs}`;
+    if (schemaCache?.listener !== listener) {
+      const cached = yield* Effect.cached(read.pipe(Effect.onExit(exit => Effect.sync(() => {
+        if (exit._tag === "Failure" && schemaCache?.listener === listener) schemaCache = undefined;
+      }))));
+      schemaCache = { listener, read: cached };
+    }
+    return yield* schemaCache.read;
+  });
+
+  const schema = oncePerServer(orLegacy(
+    Effect.map(
+      ask("puppet.schema", decoders.schema),
+      (reply): typeof SchemaReport.Type => ({
+        server: "puppet",
+        surface: reply.surface ?? null,
+        controls: controls.map(describeControls(reply)),
+        arm_poses: (reply.hand_poses ?? []).map(({ name, quickest_ms }) => ({ name, min_ease_ms: quickest_ms })),
+        ...(reply.policy ? { policy: reply.policy } : {}),
+      })
+    ),
+    Effect.sync((): typeof SchemaReport.Type => ({
+      server: "legacy", surface: null, arm_poses: [],
+      controls: controls.map(control => ({
+        ...control, supported: namesOf(control).some(name => legacyNames.has(name)),
+      })),
+    }))
+  ));
+
   return RatcamDriver.of({
     inspect: input => ask("rig.inspect", Schema.decodeUnknownEffect(RigInspectOutput), input),
     rigSet: input => ask("rig.set", Schema.decodeUnknownEffect(RigSetOutput), input),
-    schema: orLegacy(
-      Effect.map(
-        ask("puppet.schema", decoders.schema),
-        (reply): typeof SchemaReport.Type => ({
-          server: "puppet",
-          surface: reply.surface ?? null,
-          controls: controls.map(describeControls(reply)),
-          arm_poses: (reply.hand_poses ?? []).map(({ name, quickest_ms }) => ({ name, min_ease_ms: quickest_ms })),
-          ...(reply.policy ? { policy: reply.policy } : {}),
-        })
-      ),
-      Effect.sync((): typeof SchemaReport.Type => ({
-        server: "legacy", surface: null, arm_poses: [],
-        controls: controls.map(control => ({
-          ...control, supported: namesOf(control).some(name => legacyNames.has(name)),
-        })),
-      }))
-    ),
+    schema,
+    refreshSchema: Effect.suspend(() => {
+      schemaCache = undefined;
+      return schema;
+    }),
     state,
     status: Effect.suspend(status),
     set,
