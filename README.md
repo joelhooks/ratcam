@@ -1,73 +1,84 @@
 # Ratcam
 
-![A low-poly grey rat in a green crown with a red jewel, holding a scepter topped with a USB plug. Green lines show where his eyes point.](docs/throne.png)
+![The low-poly rat on his live feed, twice. On the left he wears a green crown. On the right he's in a blue wizard hat with his eyes half shut, one agent command later.](docs/live-swap.jpg)
 
-Ratcam is a 3D rat you can put on a video call. His name is ShitRat. He has a crown, a scepter made from a USB plug, and opinions about eye contact.
+**A 3D rat for video calls, driven by your coding agent.** Every control in the editor is also a named command. An agent can turn his eyes, change his hat or play a performance while he's live, then get a picture and exact measurements back to check its own work.
 
-This repo has the low-poly version, built entirely from shapes in Rust. Pose him in an editor, render a still from the command line, or send a live picture to OBS. You can change his expression, aim his eyes and swap his hat without downloading a model.
+His name is ShitRat. He's written in Rust and built entirely from code, so there's no model to download.
 
-## Make a picture
+## Point your coding agent here
 
-On Linux or macOS, start in the repository root with Git, a system linker and a recent Rust toolchain that supports the 2024 edition. The command interface uses Unix sockets. You don't need a display for these pictures. Building the editor also fetches [Rune](https://github.com/anomalyco/rune) at the revision in `Cargo.toml`.
+Paste this into Claude Code, Codex or Cursor:
+
+```text
+Clone https://github.com/joelhooks/ratcam and read AGENTS.md. Build ratcam-agent, render the rat at 1280x720 in the "Dark wizard" outfit looking at the camera, and show me the picture. Then start the live feed and give me its address.
+```
+
+**Agents:** start with [AGENTS.md](AGENTS.md), the full operating guide. The short version is below.
+
+### Build
+
+You need Git, a system linker and a recent Rust toolchain (2024 edition), on macOS or Linux. You don't need a display.
 
 ```sh
 cargo build -p ratcam-agent
 rat=./target/debug/ratcam
-"$rat" eval --target headless --data-dir examples/data --batch examples/throne-look.json --view persp --out throne.png
 ```
 
-Open `throne.png`. The terminal also prints JSON with the pose, the clothes he's wearing and the direction each eye points. Try a different outfit and compare the four views:
+Don't build `ratcam-cli` by mistake. It makes a different program that's also called `ratcam`.
+
+### 1. Discover
 
 ```sh
-"$rat" eval --target headless --data-dir examples/data --param outfit=Studio --param expression=curious-whisking --param gaze=persp --view quad --out studio.png
+"$rat" commands list --json        # every command, with JSON Schemas
+"$rat" commands describe rig.set   # just one
 ```
 
-Use `ratcam-agent` for these examples. The older `ratcam-cli` package builds a different program with the same name. In a new terminal, set `rat` again.
+The same list is in [docs/catalogue.json](docs/catalogue.json), so you can read it before you build.
 
-## Drive the rig
+### 2. Act
 
 ```sh
-"$rat" commands list
-"$rat" commands describe rig.set
-"$rat" run rig.set --target headless --params '{"gaze_yaw":20,"bruxing":0.8}'
+"$rat" live --data-dir examples/data &                                       # prints the feed's address
+"$rat" run fit.equip --target live --params '{"id":"hat.wizard"}'
+"$rat" run expression.apply --target live --params '{"preset":"happy-bruxing"}'
 ```
 
-Each headless run starts fresh. To keep several edits together, put them in a file like [the throne example](examples/throne-look.json) and pass it to `eval --batch`. For a running editor or feed, use `--target live`. Without a target the program tries the local socket first, then falls back to a new headless session.
+- **Live:** changes show up in the running feed or editor. The feed only listens on your own computer.
+- **Headless:** `--target headless` needs nothing running, but each run starts fresh. To make several changes together, put them in one file, like [this example](examples/throne-look.json), and pass it to `eval --batch`.
+- **Without the command line:** the feed and the editor also take JSON-RPC 2.0 on a local socket. `"$rat" socket` prints where it is.
 
-The [editor](docs/td-editor.md) has four views, expression presets and a wardrobe. To include a picture of the editor with `--editor-png`, build `ratcam-td` alongside `ratcam`. Try changing a hat in [the example fits](examples/data/fits/README.md). Each item names a place on the body and the slots it occupies. Two hats that need the same slot normally replace one another.
+A mistake gives you JSON with a reason and usually a hint, and the program exits with an error. An unknown field is never ignored.
 
-See [the command guide](AGENTS.md) for the control socket and [the catalogue](docs/catalogue.json) for parameters and result types.
-
-## Live picture
+### 3. Verify
 
 ```sh
-"$rat" live --data-dir examples/data
+"$rat" eval --target headless --data-dir examples/data \
+  --param "outfit=Dark wizard" --param expression=happy-bruxing --param gaze=persp \
+  --view persp --size 1280x720 --out rat.png
 ```
 
-Open the address it prints in a browser. The server listens on this computer only. It aims for 1280 by 720 at 30 frames a second. For an OBS Media Source use the same address with `/raw.mjpg` as the path, format `mjpeg` and frame rate 30. `/frame.jpg` gives you one frame. `/status` reports how long drawing and encoding take.
+You get `rat.png` and JSON. `inspect` in the JSON says where his eyes, ears, jaw and nose are, which way each eye points, and how much space each thing he's wearing takes up. So an agent can check that he's looking at you without having to judge a picture.
 
-The feed uses the built-in rat unless you supply a compatible character manifest and GLB file. There's no GLB in the repository. The feed is an MJPEG stream, not a system camera device.
+## Things to try
 
-## Desk clips
+- **Put him on a call.** In OBS, add a Media Source with the feed's address and `/raw.mjpg`, format `mjpeg`, 30 frames a second. Then use OBS's virtual camera.
+- **Make him a hat.** A hat is one small text file. [Here's the format](examples/data/fits/README.md).
+- **Open the editor.** It has four views, a wardrobe and a strip that shows what your agent is doing. [Editor guide](docs/td-editor.md).
+- **Make a short film.** The [desk tools](scripts/desk/README.md) are an MCP server that takes an agent from script to finished clip. You bring your own voice and renderer, and some steps cost money.
 
-The [desk tools](scripts/desk/README.md) make short films without changing the live picture. Approve a script, make a card, cue it to a word and check the finished cut. Run the MCP server with `uv`. It reads standard input and writes to standard output. You supply the style files. To draw the film you also need your own renderer and FFmpeg. Some optional services cost money. Check the dry run before sending anything.
+## Where the code is
 
-## Where the code lives
-
-| Crate | What to look for |
+| Crate | What's in it |
 | --- | --- |
-| `ratcam-avatar` | The 3D rat, rig, wardrobe and CPU rasterizer |
-| `ratcam-commands` | Command definitions, editor state, socket and live feed |
-| `ratcam-agent` | The command line used above |
-| `ratcam-td` | The Rune editor |
-| `ratcam-core` | Performance timing, rig controls and keypoint maths |
-| `ratcam-apple` | The Core ML renderer for the original experiment |
-| `ratcam-cli` | Render and benchmark that experiment |
+| `ratcam-commands` | The commands, the socket and the live feed |
+| `ratcam-agent` | The command line above |
+| `ratcam-avatar` | The rat, his joints, his wardrobe and the renderer |
+| `ratcam-td` | The editor |
+| `ratcam-core`, `ratcam-apple`, `ratcam-cli` | The first version, which moved a face in a single photo with LivePortrait on a Mac |
 
-## Where it started
+Curious about that first version? Its benchmarks and instructions are in the [original README](https://github.com/joelhooks/ratcam/blob/45754487e5acea8e4129c1ea94dd71f92f1174f8/README.md).
 
-The first renderer moved a face in a single picture with LivePortrait. On an M5 Max, rewriting the 3D warp as a stack of flat operations cut that step from 100 ms to 13 ms. The full frame took 32.2 ms at 512 by 512, with 30.4 frames a second measured end to end. Those numbers are for the portrait experiment, not the 3D feed. The [original README](https://github.com/joelhooks/ratcam/blob/45754487e5acea8e4129c1ea94dd71f92f1174f8/README.md) has the benchmarks, limits and instructions for repeating the test on a Mac.
+## Licence
 
-## Licences
-
-Ratcam code is [MIT](LICENSE). The ShitRat character art belongs to its owner and isn't covered by that licence. The LivePortrait code and Animals v1.1 weights are MIT under their own terms. The converted Core ML models are not included.
+The code is [MIT](LICENSE). The ShitRat character art belongs to its owner and isn't covered by that. LivePortrait and its Animals v1.1 weights have their own MIT terms, and the converted models aren't included here.
