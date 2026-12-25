@@ -99,8 +99,10 @@ On servers without `puppet.*`:
 With the public `ratcam live` running as above, run `pnpm ratcam timing` and
 open the printed address. Press **Play line** or change a slider to replay.
 This replaces the current performance and any pose you set by hand.
+Set `arm_l_raise` with `rig.set`; `rig.inspect` returns it as `pose.arms.0.raise` (0 is his left, 1 his right).
 The default `perform` grant is enough.
 **Robot** moves on every word. **Eye** is our taste, not a measurement.
+After the biggest sweep his arm sinks back if there's time. That doesn't count as another move.
 Playback aims for 30 pictures a second. At that rate, 100 ms moves landed up
 to one picture (33 ms) late in our tests. Check `fps` in
 `target/release/ratcam run live.status --target live`. Below 30, quick moves land later.

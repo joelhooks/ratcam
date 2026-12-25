@@ -101,6 +101,42 @@ it("keeps the wide crown gesture on time through jitter at 30 fps, even at 100 m
   }
 });
 
+it("gives the open sweep only to the first heaviest word, on either paw", () => {
+  const words = [0.2, 1, 1, 0.5].map((weight, i) => ({ word: "Hi", start: i + 1, weight }));
+  const cues = timingCues(planTiming(robot, words), words, false);
+  function held(frame: number): Record<string, number> {
+    return cues[frame]?.params ?? {};
+  }
+  expect(held(36).arm_l_raise).toBeLessThan(0.4);
+  expect(held(66).arm_r_raise).toBeGreaterThan(0.6);
+  expect(held(66).arm_r_out).toBeGreaterThan(0.85);
+  expect(held(66).paw_r_curl).toBe(0);
+  expect(held(96).arm_l_raise).toBeLessThan(0.4);
+  expect(held(126).arm_r_raise).toBeLessThan(0.4);
+});
+
+it("settles only in a long gap on that paw and preserves both landings", () => {
+  function sweep(end: number) {
+    const words = [1, 2, end].map((start, i) => ({ word: "Hi", start, weight: i ? 0.5 : 1 }));
+    const plan = planTiming(robot, words);
+    const cues = timingCues(plan, words, false);
+    expect(plan.hands).toHaveLength(3);
+    let drawn = 0;
+    return cues.map(({ params }) => {
+      const rig: Record<string, number> = params;
+      drawn += ((rig.arm_l_raise ?? 0) - drawn) * (1 - Math.exp(-14 / 30));
+      return drawn;
+    });
+  }
+  // A sink ends at 2.8. The next left stroke starts at 2.7 or 3.5.
+  const tight = sweep(3.2), roomy = sweep(4);
+  expect(roomy.slice(0, 55)).toEqual(tight.slice(0, 55));
+  expect(tight[81]).toBeCloseTo(0.64, 2);
+  expect(roomy[84]).toBeCloseTo(0.1, 2);
+  expect(roomy[105]).toBeCloseTo(0.1, 2);
+  expect(roomy[120]).toBeCloseTo(tight[96] ?? 0, 2);
+});
+
 it("starts a clipped head turn at rest without delaying its landing", () => {
   const words = [{ word: "Hi", start: 0.1, weight: 1 }];
   const plan = planTiming({ ...robot, headFromHandMs: -100 }, words);
