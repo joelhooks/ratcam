@@ -63,6 +63,7 @@ You get `rat.png` and JSON. The [portrait file](examples/portrait.json) dresses 
 
 ## Things to try
 
+- **[Make a seedling bow](examples/seedling/README.md).** Change one line of TypeScript and count how many of its 400 hairs get left behind. No build needed.
 - **Put him on a call.** In OBS, add a Media Source with the feed's address and `/raw.mjpg`, format `mjpeg`, 30 frames a second. Then use OBS's virtual camera.
 - **Make him a hat.** A hat is one small text file. [Here's the format](examples/data/fits/README.md).
 - **Open the editor.** It has four views, a wardrobe and a strip that shows what your agent is doing. [Editor guide](docs/td-editor.md).
